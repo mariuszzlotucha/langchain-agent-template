@@ -1,0 +1,44 @@
+{
+  "name": "langchain-agent-template",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Szkielet repozytorium dla agentów w TypeScript na LangChain v1, LangGraph i LangSmith",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/index.ts",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --env-file=.env dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "evals": "tsx --env-file=.env evals/run-evals.ts",
+    "db:up": "docker compose up -d postgres",
+    "db:setup": "tsx --env-file=.env scripts/db-setup.ts",
+    "langgraph:dev": "langgraphjs dev"
+  },
+  "dependencies": {
+    "@langchain/core": "1.4.1",
+    "@langchain/langgraph": "1.7.4",
+    "@langchain/langgraph-checkpoint-postgres": "1.1.4",
+    "@langchain/openai": "1.8.4",
+    "langchain": "1.6.6",
+    "langsmith": "0.12.0",
+    "pg": "8.23.1",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@langchain/langgraph-cli": "1.8.1",
+    "@types/node": "22.20.5",
+    "@types/pg": "8.23.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.1"
+  }
+}

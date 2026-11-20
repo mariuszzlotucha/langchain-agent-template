@@ -1,0 +1,6 @@
+{
+  "node_version": "22",
+  "dependencies": ["."],
+  "graphs": {},
+  "env": ".env"
+}

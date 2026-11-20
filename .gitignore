@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.langgraph_api/
+
+.env
+.env.*
+!.env.example
+
+*.log
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
