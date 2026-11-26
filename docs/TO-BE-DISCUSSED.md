@@ -1,0 +1,382 @@
+# Do omówienia
+
+Data: 2026-11-27.
+
+Ten dokument zbiera decyzje, których plan implementacji nie może podjąć sam. Każdy punkt ma pytanie, kontekst, opcje i rekomendację. Plan odwołuje się do punktów przez ich numer, np. „T3”.
+
+Rekomendacje przygotował Claude na prośbę autora. To propozycje do decyzji, nie decyzje. Każda rekomendacja ma części:
+- **Wybór:** polecana opcja;
+- **Dlaczego:** powody;
+- **Zmiana w planie:** co dopisać do `docs/PLAN-IMPLEMENTACJI.md` po przyjęciu rekomendacji. Brak tej części oznacza, że plan już realizuje rekomendację albo że czeka ona na pomiar;
+- **Wrócić, gdy:** warunek, który zmienia rekomendację.
+
+Pozycje odrzucone są w `docs/REJECTED.md`.
+
+---
+
+## Podsumowanie
+
+| # | Temat | Rekomendacja | Kiedy zdecydować | Kto decyduje |
+|---|---|---|---|---|
+| T1 | BM25 i polski stemmer | Zostać przy rozwiązaniu z zadania 11.6 | Po pomiarze w zadaniu 11.6 | Zespół |
+| T2 | Cross-encoder | Zmierzyć reranker LLM, dalej według reguły z pomiaru | Po pomiarze w zadaniu 11.9 | Zespół |
+| T3 | Zaufanie do bazy wiedzy i ticketu | Automatyczny zwrot tylko z kwotą i ticketem podanymi przez pracownika; przegląd treści przed ingestion | Przed zadaniem 11.15 | Właściciel produktu |
+| T4 | Dostęp do dokumentów | Teraz bez zmian; filtr przed pierwszym dokumentem wewnętrznym | Przy pierwszym dokumencie wewnętrznym | Właściciel produktu |
+| T5 | Środowisko docelowe | Cloud Run i Cloud SQL w regionie UE | Przed pierwszym wdrożeniem | Firma |
+| T6 | Metryka produktowa | Odsetek odpowiedzi bez eskalacji i dwie metryki kontrolne | Przed pierwszym eksperymentem | PM |
+| T7 | Audyt i usuwanie danych | Audyt 5 lat bez usuwania; skrypt usuwania danych pracownika; rozmowy 21 dni | Przed zadaniami 11.16 i 11.17 | Dział prawny |
+| T8 | Ocena online | Tak, próbka 5%, po T7 | Po T7 i 2 tygodniach ruchu | Zespół i osoba od kosztów |
+| T9 | Bramka względem `main` | Teraz stałe progi; oba warunki od 50 przykładów | Gdy dataset ma 50 przykładów | Zespół |
+| T10 | PL/EN | Bez zmian | Przy treściach albo klientach po angielsku | PM |
+| T11 | Model lokalny | Nie; model zapasowy u drugiego dostawcy chmurowego | Gdy potrzebna jest odporność na awarię dostawcy | Zespół |
+| T12 | Design doki i `AGENTS.md` | `context/changes/` z narzędzi `10x` i `AGENTS.md` | Teraz | Autor |
+| T13 | MCP przez HTTP | Nie teraz | Gdy pojawi się konsument | Zespół |
+| T14 | Prompty | W repozytorium | Teraz | Zespół |
+| T15 | Przebudowa indeksu | Treści w repozytorium i job po każdej zmianie | Przed pierwszym wdrożeniem | Zespół |
+| T16 | Progi alertów i budżetów | Wartości startowe jako ostrzeżenia; po 2 tygodniach progi z danych | Po 2 tygodniach ruchu | PM i osoba od kosztów |
+
+Kolejność: najpierw T3, T5 i T7, bo zmieniają zadania 11.15–11.17 i blokują wdrożenie. T12 i T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
+
+---
+
+## T1. Prawdziwe BM25 i polski stemmer
+
+- **Pytanie:** czy zostać przy wyszukiwaniu pełnotekstowym Postgres z zadania 11.6, czy przejść na prawdziwe BM25 z polskim stemmerem?
+- **Kontekst:**
+  - obraz `pgvector/pgvector:pg17` nie ma konfiguracji wyszukiwania dla polskiego (ustalenie 39 w planie);
+  - `ts_rank_cd` nie liczy IDF, więc to nie jest BM25;
+  - zadanie 11.6 skraca słowa do 5 znaków, co daje część fałszywych dopasowań.
+- **Opcje:**
+  1. Zostać przy rozwiązaniu z zadania 11.6.
+  2. Słownik ispell albo Hunspell dla polskiego w Postgres (`CREATE TEXT SEARCH DICTIONARY … TEMPLATE = ispell`). Wymaga plików słownika w obrazie bazy. Do sprawdzenia.
+  3. ParadeDB `pg_search`: BM25 w Postgres, ale inny obraz bazy i rozszerzenie spoza standardowej dystrybucji.
+  4. OpenSearch albo Elasticsearch z wtyczką `analysis-stempel`: polski stemmer i BM25, ale osobna usługa do utrzymania.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1.
+  - **Dlaczego:**
+    - w hybrydzie wyszukiwanie leksykalne ma znaleźć to, czego nie znajdują embeddingi: kody błędów, numery i nazwy własne, np. `ERR-4021`. Do tego nie trzeba stemmera ani IDF;
+    - RRF łączy rankingi według pozycji, więc słabszy ranking leksykalny nie przeważa nad wektorowym;
+    - opcje 2–4 zmieniają bazę albo dodają usługę, zanim pomiar pokaże problem.
+  - **Wrócić, gdy:** pomiar z kroku 5 zadania 11.6 pokaże, że hybryda nie poprawia `must_cite`, a w trace'ach widać fałszywe dopasowania prefiksów. Przykład: z „faktura” powstaje termin `faktu`, który pasuje też do „faktu” (dopełniacz od „fakt”).
+  - **Co wtedy:**
+    - opcja 2 tylko przy własnym Postgresie. Słownik ispell to pliki w katalogu `tsearch_data` serwera bazy. Zarządzane bazy (T5) zwykle nie pozwalają ich dodać, więc trzeba to sprawdzić u dostawcy;
+    - opcja 3 dopiero po próbie polskiego stemmera. Dokumentacja ParadeDB podaje dwie różne listy języków: starsza zawiera polski, aktualna nie;
+    - opcja 4 na końcu, bo osobna usługa ma najwyższy koszt utrzymania.
+  - **Źródła:** [ParadeDB, stemming (aktualna dokumentacja)](https://docs.paradedb.com/documentation/token-filters/stemming), [ParadeDB, token filters (starsza dokumentacja)](https://docs.paradedb.com/legacy/indexing/token-filters).
+- **Dotyczy:** zadanie 11.6, ADR 0005.
+
+## T2. Reranker typu cross-encoder
+
+- **Pytanie:** czy po pomiarze z zadania 11.9 zastąpić reranker LLM cross-encoderem?
+- **Opcje:**
+  1. Reranker LLM z zadania 11.9.
+  2. Lokalny cross-encoder w Node przez `@huggingface/transformers` (ONNX), np. model wielojęzyczny. Dane zostają w firmie. Koszt: model od kilkudziesięciu do kilkuset MB, pamięć i czas startu.
+  3. API rerankera (np. Cohere, Voyage, Jina). Nowy dostawca, fragmenty trafiają do niego, potrzebna umowa powierzenia danych.
+  4. Osobna usługa w Pythonie. Odrzucone (`REJECTED.md`, R1).
+- **Rekomendacja:**
+  - **Wybór:** opcja 1. O cross-encoderze zdecydować dopiero po pomiarze z kroku 5 zadania 11.9.
+  - **Dlaczego:** reranker LLM nie wymaga nowej zależności ani nowego dostawcy. Pomiar pokaże, czy rerank w ogóle poprawia wyniki na tej bazie wiedzy.
+  - **Reguła po pomiarze:**
+    1. Rerank nie poprawia `must_cite` ani `groundedness` → `RERANK_PERCENT` zostaje 0, wynik trafia do ADR 0006, punkt jest zamknięty.
+    2. Poprawia, a P95 tury i koszt na turę mieszczą się w progach alertów `AgentTurnLatencyP95High` (20 s) i `CostPerTurnHigh` (0,05 USD) → włączać stopniowo przez `RERANK_PERCENT` (10, 50, 100) i porównywać `user_score` (zadanie 11.16).
+    3. Poprawia, ale przekracza któryś próg → opcja 2. Model wielojęzyczny z wersją ONNX i z licencją, która pozwala na użycie komercyjne. Część popularnych rerankerów ma licencję niekomercyjną, więc trzeba sprawdzić kartę modelu. Pomiar tym samym evalem.
+  - **Nie polecam:** opcji 3 bez umowy powierzenia danych, bo fragmenty bazy wiedzy trafiałyby do nowego podmiotu.
+- **Dotyczy:** zadanie 11.9, ADR 0006.
+
+## T3. Czy baza wiedzy i temat ticketu są niezaufane
+
+- **Pytanie:** czy treść bazy wiedzy i temat ticketu (tekst od klienta) traktować jak wynik narzędzia MCP, czyli wymagać zatwierdzenia każdego zwrotu w turze, w której się pojawiły?
+- **Kontekst:**
+  - zadanie 11.15 wymusza zatwierdzenie zwrotu po użyciu narzędzia MCP, ale nie po `search_knowledge_base` ani `get_ticket`;
+  - gdyby wymuszało, prawie każdy zwrot wymagałby zatwierdzenia, bo agent zwykle najpierw czyta ticket albo zasady zwrotów;
+  - ryzyko przy obecnym wyborze: dokument z ukrytym poleceniem albo temat ticketu może skłonić model do jednego automatycznego zwrotu do `REFUND_AUTO_APPROVE_LIMIT_MINOR` w biegu;
+  - ryzyko ograniczają: limit kwoty, `refundRunLimit: 1`, rola `support:agent`, kwota pozostała do zwrotu, audyt i przypadki złośliwe w evalach (zadania 10.8 i 11.8).
+- **Opcje:**
+  1. Jak teraz.
+  2. Zatwierdzenie także po `search_knowledge_base` i `research_knowledge_base`.
+  3. Zatwierdzenie po `get_ticket` (tekst klienta), baza wiedzy zaufana.
+  4. Opcja 1 i przegląd treści przed ingestion: do indeksu trafiają tylko zatwierdzone dokumenty.
+  5. Zwrot poniżej limitu wykonuje się bez zatwierdzenia tylko wtedy, gdy pracownik sam podał dane zwrotu: kwotę w ostatniej wiadomości i numer ticketu w którejś swojej wiadomości w rozmowie. W pozostałych przypadkach zwrot czeka na zatwierdzenie. Reguła dla narzędzi MCP z zadania 11.15 zostaje. Opcję dopisano razem z rekomendacją.
+- **Rekomendacja:**
+  - **Wybór:** opcje 5 i 4 razem.
+  - **Dlaczego:**
+    - najbardziej prawdopodobny atak idzie przez temat ticketu, bo pisze go klient, który chce dostać zwrot. Sama opcja 4 tego nie zamyka;
+    - opcja 3 zamyka tę drogę, ale wymusza zatwierdzenie prawie każdego zwrotu, bo agent czyta ticket także w turze ze zwrotem (przykład z zadania 11.19);
+    - przy opcji 5 tekst z ticketu ani z dokumentu nie zleci zwrotu i nie zmieni kwoty ani ticketu. Automat zostaje tam, gdzie pracownik sam polecił zwrot i podał kwotę;
+    - opcja 4 zamyka drogę przez bazę wiedzy. W praktyce przeglądem jest PR w repozytorium z treściami (T15).
+  - **Zmiana w planie:**
+    - zadanie 11.15: funkcja `humanAuthorizedRefund(messages: readonly BaseMessage[], refund: { ticketId: string; amountMinor: number }): boolean` w `src/agents/support/untrusted.ts`. Kwota musi być w ostatniej wiadomości pracownika (formaty `50 zł`, `50,00 zł`, `50 PLN`), a numer ticketu w którejkolwiek wiadomości pracownika. Warunek `when` dla `request_refund` dostaje `|| !humanAuthorizedRefund(req.state.messages, …)`;
+    - podsumowanie z `summarizationMiddleware` to `HumanMessage` z `additional_kwargs.lc_source: "summarization"` (`langchain` 1.6.6, `dist/agents/middleware/summarization.js`). Może zawierać tekst z wyników narzędzi, więc nie liczy się jako wiadomość pracownika. Ta sama zasada dotyczy granicy tury w `turnTouchedUntrustedTools`: gdy w turze nie ma wiadomości pracownika poza podsumowaniem, tura jest niezaufana;
+    - testy: „Zwróć 50 zł za T-1001” i zwrot 5000 dla T-1001 → bez przerwania; „Obsłuż T-1001” → przerwanie; „Zwróć 50 zł za T-1001” i zwrot 9900 → przerwanie; zwrot 5000 dla T-2002 → przerwanie; ostatnia wiadomość pracownika to podsumowanie z kwotą → przerwanie;
+    - scenariusz 2 z zadania 5.4 i dwa przykłady zwrotów bez zatwierdzenia z zadania 8.2 podają w wiadomości kwotę i numer ticketu. Przykład z zadania 11.19 („To zwróć 50 zł…” po „Co z T-1001?”) już spełnia regułę.
+  - **Decyzja właściciela produktu:** czy pracownik musi podać kwotę, żeby zwrot wykonał się bez kliknięcia. Poprzednia wersja tego dokumentu polecała opcję 4 z pisemną akceptacją ryzyka. Opcja 4 nie chroni jednak przed tematem ticketu.
+- **Dotyczy:** zadania 5.4, 8.2, 11.8, 11.15 i 11.19.
+
+## T4. Kontrola dostępu do dokumentów
+
+- **Pytanie:** czy baza wiedzy będzie miała dokumenty dostępne tylko dla części ról, np. wewnętrzne procedury dla `support:lead`?
+- **Kontekst:**
+  - dziś wyszukiwanie izoluje tylko tenantów;
+  - `langchainjs-app` zapisuje poziom dostępu przy indeksacji i filtruje po nim (`PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`, sekcja „Gdzie lepszy `langchainjs-app`”, p. 2);
+  - filtr po wyszukiwaniu może dać zero wyników (ta sama analiza, sekcja „Oba słabe”, p. 11).
+- **Opcje:**
+  1. Bez zmian.
+  2. Kolumna `access_level`, mapowanie ról na dozwolone poziomy i filtr w SQL przed `ORDER BY`, w wyszukiwaniu wektorowym i leksykalnym. Do tego eval negatywny: zakazane źródło nie pojawia się w wynikach.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1 teraz. Opcja 2 przed pierwszym dokumentem wewnętrznym, nie po nim.
+  - **Dlaczego:** dziś nie ma dokumentów wewnętrznych, więc filtr niczego by nie chronił. Dokument zaindeksowany bez filtra może trafić w odpowiedzi do każdego pracownika tenanta, a takiego wycieku nie da się cofnąć.
+  - **Do tego czasu:** do bazy wiedzy trafiają tylko dokumenty dostępne dla wszystkich ról tenanta. Pilnuje tego przegląd treści z T3 (opcja 4).
+  - **Koszt opcji 2 jest mały:**
+    - filtr stoi w tym samym `WHERE` co `tenant_id`. Zapytanie wektorowe już ustawia `hnsw.iterative_scan = relaxed_order` (zadanie 4.2), więc indeks szuka dalej, aż znajdzie dość dozwolonych fragmentów, zamiast zwrócić pusty wynik;
+    - poziom dostępu można zapisać w front matter pliku Markdown;
+    - serwer MCP z zadania 11.14 dostaje najniższy poziom dostępu.
+  - **Wrócić, gdy:** pojawi się pierwszy dokument, którego nie powinien widzieć każdy pracownik tenanta.
+
+## T5. Środowisko docelowe
+
+- **Pytanie:** gdzie i jak aplikacja będzie wdrażana?
+- **Od tej decyzji zależą:**
+  - wdrożenie po merge i migracje jako osobny krok;
+  - canary i blue-green na poziomie infrastruktury (flagi z zadania 11.6 dzielą ruch tylko w aplikacji);
+  - smoke test po wdrożeniu (`runSmoke` z zadania 11.21 przyjmuje dowolny adres);
+  - harmonogram `npm run purge` (zadanie 11.17);
+  - Prometheus i Grafana: własne czy usługa zarządzana (zadanie 11.20);
+  - przechowywanie sekretów.
+- **Opcje:**
+  1. Usługa kontenerowa z podziałem ruchu między rewizje, np. Cloud Run, App Runner, Fly.io albo Render.
+  2. Kubernetes: pełna kontrola, więcej pracy.
+  3. Maszyna wirtualna z `docker compose`.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1. Domyślnie Google Cloud Run i Cloud SQL for PostgreSQL z pgvector, w regionie UE, np. `europe-central2` (Warszawa).
+  - **Dlaczego:**
+    - podział ruchu między rewizje daje canary bez Kubernetesa;
+    - rewizja z tagiem ma własny adres, więc `runSmoke` z zadania 11.21 sprawdza nową wersję, zanim dostanie ruch;
+    - `INDEX_VERSION` i procenty flag to zmienne rewizji, więc nowy indeks (T15) też przechodzi przez canary;
+    - migracje i `purge` działają jako Cloud Run Jobs uruchamiane przez Cloud Scheduler, a sekrety są w Secret Manager.
+  - **Zmiana w planie:**
+    - obraz zawiera skrypty migracji i `purge`. Dziś uruchamia się je z repozytorium (zadania 10.9 i 11.17);
+    - w produkcji metryki zbiera sidecar Managed Service for Prometheus w każdej instancji. Scrape przez adres usługi trafiałby w losową instancję. Alerty z `alerts.yml` przechodzą do Cloud Monitoring jako alerty PromQL;
+    - CPU przydzielone stale (rozliczanie za instancję), bo trace'y LangSmith są wysyłane partiami w tle, także po odpowiedzi. Przy rozliczaniu za żądanie CPU jest dławione zaraz po odpowiedzi.
+  - **Wrócić, gdy:** firma ma już inną chmurę. Wtedy jej odpowiednik, np. na AWS: ECS na Fargate, RDS for PostgreSQL i EventBridge Scheduler. Opcja 2 tylko wtedy, gdy firma już utrzymuje Kubernetes. Opcja 3 tylko na demo.
+
+## T6. Metryka produktowa
+
+- **Pytanie:** po czym poznamy, że agent pomaga użytkownikom?
+- **Kontekst:** plan mierzy technikę (opóźnienie, koszt, trafność retrievalu, poprawność JSON). Zadanie 11.16 dodaje ocenę `user_score` i flagi wariantów w metadanych. Nie ma jeszcze metryki efektu.
+- **Kandydaci:**
+  - odsetek rozmów bez eskalacji (`needsHuman: false`);
+  - czas obsługi zgłoszenia;
+  - odsetek zwrotów zatwierdzonych bez edycji;
+  - odsetek odpowiedzi z oceną 1;
+  - liczba powtórzonych pytań w tej samej rozmowie.
+- **Rekomendacja:**
+  - **Wybór:**
+    - metryka główna: odsetek tur zakończonych odpowiedzią (`outcome="final"`) z `needsHuman: false`;
+    - metryki kontrolne: odsetek ocen 0 wśród ocenionych tur (zadanie 11.16) i odsetek zwrotów odrzuconych albo poprawionych przy zatwierdzaniu (audyt `approval.decided`).
+  - **Dlaczego:**
+    - metrykę główną da się policzyć z danych, które plan już zbiera, bez systemu ticketów;
+    - agent nie poprawi jej zmyśloną odpowiedzią, bo niezweryfikowane cytowania ustawiają `needsHuman: true` (zadanie 10.6);
+    - metryki kontrolne pokażą agenta, który przestaje eskalować kosztem jakości.
+  - **Zmiana w planie:** licznik z etykietą `needs_human`, np. `agent_answers_total{agent, needs_human}`, w zadaniu 11.3 i panel w zadaniu 11.20. Metryka `agent_turn` ma dziś tylko `outcome`.
+  - **Wartość docelowa:** ustalić z PM-em po 2 tygodniach pomiaru bazowego, przed pierwszym eksperymentem.
+  - **Wrócić, gdy:** będą dane z systemu ticketów. Wtedy metryką główną powinien być czas obsługi zgłoszenia z agentem i bez niego, bo to bezpośredni efekt dla pracownika.
+- **Dotyczy:** zadanie 11.16.
+
+## T7. Okres przechowywania audytu i prawo do usunięcia danych
+
+- **Pytanie:** jak długo przechowujemy `audit_events` i czyje dane usuwamy na żądanie?
+- **Kontekst:**
+  - audyt zwrotów to zapis finansowy, a aktor jest pseudonimem (`actorIdHash`);
+  - czat obsługuje pracownik, ale w rozmowie są dane klienta końcowego, częściowo zredagowane;
+  - zadanie 11.17 usuwa rozmowy po okresie retencji, ale nie rusza audytu.
+- **Opcje:**
+  1. Okres przechowywania audytu z wymogów prawnych i księgowych.
+  2. Endpoint usuwania danych pracownika: rozmowy i preferencje po `userIdHash`.
+  3. Procedura dla danych klienta końcowego: wyszukanie po ticketach i usunięcie rozmów, w których występują.
+- **Rekomendacja:** propozycja do zatwierdzenia przez dział prawny.
+  - **Wybór:**
+    1. `audit_events`: 5 lat od początku roku następującego po roku zdarzenia, jak dowody księgowe (ustawa o rachunkowości, art. 74). Bez usuwania na żądanie, bo RODO pozwala odmówić usunięcia danych potrzebnych do wypełnienia obowiązku prawnego albo do obrony roszczeń (art. 17 ust. 3 lit. b i e).
+    2. Dane pracownika (wariant opcji 2): skrypt `npm run erase-user`, nie endpoint HTTP. Usuwa rozmowy według `user_id_hash` z `conversation_activity` i preferencje z `PostgresStore`. Takie żądania są rzadkie i obsługuje je administrator, więc endpoint, który usuwa cudze dane, byłby niepotrzebnym ryzykiem.
+    3. Dane klienta końcowego (zamiast opcji 3): bez wyszukiwania po ticketach. Wystarczy automatyczne usuwanie, jeśli mieści się w miesięcznym terminie odpowiedzi na żądanie (RODO, art. 12 ust. 3). Przy 30 dniach retencji i codziennym `purge` rozmowa aktywna w dniu żądania może zniknąć dopiero po 31 dniach, czyli po terminie. Dlatego `CONVERSATION_RETENTION_DAYS` = 21.
+  - **Dlaczego:** pseudonim w `actorIdHash` to nadal dane osobowe (RODO, motyw 26), więc audyt też potrzebuje okresu przechowywania i minimum danych. Trace'y w LangSmith zawierają te same rozmowy, więc muszą znikać nie później niż rozmowy.
+  - **Zmiana w planie:**
+    - zadanie 11.16: `createFeedback` z `extendTraceRetention: false`. W `langsmith` 0.12.0 feedback wysyłany partiami (z `traceId`) zawsze przedłuża retencję trace (komentarz w `lib/client.mjs`). Domyślne zachowanie serwera dokumentacja opisuje niespójnie;
+    - projekt LangSmith z retencją podstawową (14 dni), krótszą niż retencja rozmów. Zapis w `docs/DANE-I-RETENCJA.md`;
+    - zadanie 11.17: domyślne `CONVERSATION_RETENTION_DAYS` = 21 i skrypt `erase-user`;
+    - zadanie 10.2: `details.reason` w `refund.executed` to wolny tekst od modelu (do 300 znaków). Przed zapisem przechodzi przez `redactText`, a opis pola w narzędziu mówi „bez danych osobowych”, bo audyt jest przechowywany latami.
+  - **Wrócić, gdy:** dział prawny wskaże inny okres albo czat zostanie udostępniony klientom końcowym.
+  - **Źródła:** [LangSmith, usage and billing](https://docs.langchain.com/langsmith/usage-and-billing), [LangChain Support, automatyczne przedłużanie retencji](https://support.langchain.com/articles/3206725817-why-are-my-traces-being-automatically-upgraded-to-extended-retention).
+- **Dotyczy:** zadania 10.2, 11.16 i 11.17, `docs/DANE-I-RETENCJA.md`.
+
+## T8. Ocena online na próbce ruchu
+
+- **Pytanie:** czy oceniać próbkę prawdziwego ruchu sędzią LLM, np. pod kątem groundedness, przez reguły ewaluacji online w LangSmith?
+- **Kontekst:** ocenę w każdym żądaniu odrzucono (`REJECTED.md`, R6). Ocena próbki działa poza ścieżką żądania.
+- **Koszt i ryzyko:** wywołanie sędziego dla każdego elementu próbki; dane z trace, po anonimizacji, trafiają do dostawcy modelu sędziego.
+- **Rekomendacja:**
+  - **Wybór:** tak, po decyzji T7 i po pierwszych 2 tygodniach ruchu.
+  - **Jak:**
+    - reguła online w LangSmith na biegach `support-agent` bez błędu, próbka 5%;
+    - sędzia groundedness z tym samym promptem co w evalu offline (zadanie 8.1), wynik jako feedback `groundedness_online`. Przed włączeniem sprawdzić na kilku trace'ach, że sędzia dostaje odpowiedź i wyniki `search_knowledge_base`;
+    - przegląd raz w tygodniu według `docs/RUNBOOK.md`: średnia z 7 dni w porównaniu z wynikiem offline z `main`. Spadek o więcej niż 0,1 → zgłoszenie;
+    - przypadki z wynikiem 0 po przejrzeniu trafiają do datasetu `support-qa` jako nowe przykłady, przepisane bez danych z rozmowy, bo dataset jest w repozytorium. Tak dataset rośnie o pytania z prawdziwego ruchu (T9).
+  - **Dlaczego:** evale offline sprawdzają znane pytania. Próbka ruchu pokazuje pytania, których dataset nie ma, a sędzia działa poza ścieżką żądania.
+  - **Uwaga:** reguły automatyzacji w LangSmith mogą przedłużać retencję trace'ów, które obejmują (źródła w T7). Trzeba to sprawdzić przed włączeniem, bo zmienia ustalenia z T7.
+  - **Zmiana w planie:** sekcja przeglądu w `docs/RUNBOOK.md` (zadanie 11.20), po decyzji T7.
+  - **Wrócić, gdy:** koszt sędziego przekroczy budżet (wtedy mniejsza próbka) albo wynik online będzie stabilnie wysoki przez miesiąc (wtedy próbka 1%).
+
+## T9. Bramka względem bazowego eksperymentu
+
+- **Pytanie:** czy bramka evali w CI ma porównywać wynik z eksperymentem z gałęzi `main` zamiast ze stałymi progami?
+- **Kontekst:** dziś progi są stałe (zadania 8.1, 11.18 i 11.19). `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 24) opisuje porównanie z wersją produkcyjną jako bramkę PR.
+- **Opcje:**
+  1. Stałe progi.
+  2. Różnica względem ostatniego eksperymentu z `main`, np. spadek o więcej niż 0,05 blokuje PR. Wymaga zapisu identyfikatora eksperymentu i pobrania wyników przez API LangSmith.
+  3. Oba warunki.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1 teraz. Opcja 3, gdy dataset `support-qa` ma 50 przykładów.
+  - **Dlaczego:** przy 15 przykładach (minimum po zadaniu 11.8) jeden przykład zmienia średnią o 0,067. Próg spadku 0,05 reagowałby więc na zmianę jednego wyniku. Stałe progi już teraz łapią duże regresje.
+  - **Jak ustawić próg spadku:** dwa przebiegi evali na `main` bez zmian, z `EVAL_REPETITIONS=3` (zadanie 11.19). Próg to dwukrotność największej różnicy klucza między przebiegami, ale nie mniej niż 0,05. Wtedy bramka nie reaguje na losowość modelu.
+  - **Eksperyment bazowy:** nocny przebieg na `main`, z nazwą eksperymentu zapisaną w metadanych. Przebieg po każdym merge kosztowałby więcej, a dokładność nocnego przebiegu wystarcza.
+  - **Zmiana w planie:** nowe zadanie po etapie 11, gdy dataset dojdzie do 50 przykładów.
+
+## T10. Produkt dwujęzyczny PL/EN
+
+- **Pytanie:** czy produkt ma w pełni obsługiwać dwa języki?
+- **Kontekst:**
+  - preferencja `language` (`pl`, `en`) zmienia język odpowiedzi (zadanie 5.3);
+  - baza wiedzy i teksty stałe są po polsku;
+  - wyszukiwanie leksykalne działa tylko w języku dokumentów (zadanie 11.6);
+  - eval wyboru narzędzi ma przykłady po angielsku (zadanie 11.18).
+- **Opcje:**
+  1. Jak teraz.
+  2. Odpowiedź w języku pytania zamiast języka z preferencji.
+  3. Baza wiedzy w dwóch językach z polem `language` i filtrem.
+  4. Tłumaczenie zapytania przed wyszukiwaniem leksykalnym.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1.
+  - **Dlaczego:**
+    - preferencja `language` to jawny wybór pracownika. Opcja 2 zgadywałaby język z jednego pytania, a to zawodzi przy krótkich pytaniach i kodach, np. „T-1001?”;
+    - pytanie po angielsku i tak znajduje polskie dokumenty, bo `text-embedding-3-small` jest wielojęzyczny. Ranking leksykalny dopasuje wtedy tylko kody i nazwy, a resztę zrobi ranking wektorowy;
+    - opcja 3 ma sens dopiero przy treściach po angielsku.
+  - **Nie polecam:** opcji 4, bo to dodatkowe wywołanie modelu przy każdym wyszukiwaniu.
+  - **Wrócić, gdy:**
+    - pojawią się dokumenty po angielsku → opcja 3;
+    - pojawią się klienci piszący po angielsku → szkic odpowiedzi w triage (`draft_reply`, zadanie 6.1) w języku ticketu, a nie w języku pracownika.
+
+## T11. Model lokalny
+
+- **Pytanie:** czy dodać model lokalny, np. przez Ollama, jako model zapasowy albo do evali?
+- **Za:** działa przy awarii dostawcy, nie ma kosztu za token, dane nie wychodzą z firmy.
+- **Przeciw:** wymaga sprzętu (GPU), wywołania narzędzi działają gorzej, opóźnienie jest inne, potrzebny jest dodatkowy pakiet integracji.
+- **Rekomendacja:**
+  - **Wybór:** nie dodawać modelu lokalnego.
+  - **Dlaczego:** model zapasowy przejmuje ruch z tymi samymi narzędziami i tym samym formatem odpowiedzi. Model lokalny gorzej wywołuje narzędzia, więc przy awarii dostawcy dałby gorszą obsługę zamiast jasnego błędu.
+  - **Jeśli celem jest odporność na awarię dostawcy:** `FALLBACK_MODEL` u drugiego dostawcy chmurowego. Najmniejsza zmiana to ten sam model przez Azure OpenAI. `AzureChatOpenAI` jest w `@langchain/openai`, więc nie trzeba nowego pakietu, a przy tej samej wersji modelu wywołania narzędzi działają tak samo. Wymaga konta Azure, umowy powierzenia danych i dwóch zmian w planie:
+    - regex `MODEL` z zadania 0.2 (`^[a-z0-9-]+:.+$`) nie dopuszcza podkreślnika z prefiksu `azure_openai`;
+    - fabryka modeli z zadania 1.1 potrzebuje opcji Azure: instancji, deploymentu i wersji API.
+  - **Wrócić, gdy:** dane nie mogą opuścić firmy. Wtedy model lokalny jako główny, po evalach na tych samych datasetach, a nie jako zapasowy.
+
+## T12. Format krótkich design doców i plik dla agentów
+
+- **Pytanie:** jaki format krótkich design doców przyjąć i czy dodać do repozytorium `AGENTS.md` albo `CLAUDE.md`?
+- **Kontekst:**
+  - repozytorium ma ADR-y i plan implementacji;
+  - `agents-v2` używa OpenSpec (`proposal`, `apply`, `archive`);
+  - dostępne narzędzia `10x` używają folderu `context/changes/<id>/`;
+  - `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 31) poleca `CLAUDE.md` z architekturą, twardymi zasadami i znanymi ograniczeniami.
+- **Opcje:**
+  1. OpenSpec.
+  2. `context/changes/<id>/` z narzędzi `10x`.
+  3. Własny szablon `docs/changes/_SZABLON.md`: problem, zakres, czego nie robimy, metryka sukcesu, trade-offy.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2 i `AGENTS.md`.
+  - **Dlaczego:**
+    - ten format jest już w kilku innych projektach autora, a narzędzia `10x` (`/10x-new`, `/10x-plan`, `/10x-implement`, `/10x-archive`) obsługują cały cykl zmiany. Nie trzeba nowego szablonu ani nowego narzędzia;
+    - ADR-y zostają dla decyzji architektonicznych, a folder zmiany opisuje jedną zmianę: problem, zakres, plan i weryfikację;
+    - `PLAN-IMPLEMENTACJI.md` zostaje do końca etapu 11. Zmiany po nim idą przez `context/changes/`.
+  - **`AGENTS.md`:** polecenia (`npm test`, `npm run test:integration`, `npm run evals`), mapa katalogów, twarde zasady z README (sekcja 2), znane ograniczenia z `docs/REJECTED.md` i odnośnik do tego dokumentu. `CLAUDE.md` zawiera jedną linię `@AGENTS.md`, więc Claude Code czyta ten sam plik.
+  - **Zmiana w planie:** jedno małe zadanie dokumentacyjne przy zadaniu 9.2.
+
+## T13. Serwer MCP przez HTTP
+
+- **Pytanie:** czy serwer MCP ma być dostępny zdalnie dla innych agentów i zespołów?
+- **Kontekst:** zadanie 11.14 robi tylko serwer stdio z tenantem z linii poleceń. `@modelcontextprotocol/server` ma transport Streamable HTTP (ustalenie 43).
+- **Wymagania wersji HTTP:** uwierzytelnianie (OAuth albo klucz dla każdego klienta), tenant i role z tożsamości, limit żądań, audyt.
+- **Rekomendacja:**
+  - **Wybór:** nie teraz. Zostaje serwer stdio z zadania 11.14.
+  - **Dlaczego:** serwer HTTP to nowy punkt wejścia do bazy wiedzy wszystkich tenantów. Bez konsumenta nie wiadomo, jakich narzędzi i jakiej tożsamości potrzebuje.
+  - **Gdy pojawi się konsument:** endpoint w tej samej aplikacji Nest (`src/api/mcp/`) za tymi samymi guardami co reszta API (`ApiKeyIdentityGuard`, `RateLimitGuard`), z tenantem i rolami z tożsamości i z audytem. Autoryzacja w specyfikacji MCP jest opcjonalna, więc dla klientów z firmy wystarczy klucz API. OAuth ma sens dla klientów zewnętrznych.
+  - **Wrócić, gdy:** inny zespół albo agent poprosi o dostęp do bazy wiedzy.
+
+## T14. Prompty w repozytorium czy w LangSmith
+
+- **Pytanie:** gdzie przechowywać prompty?
+- **Kontekst:** zadanie 11.5 trzyma prompty w repozytorium z plikiem blokady. `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 7) opisuje pakiet promptów z aliasami `dev`, `staging` i `prod` oraz promocją i wycofaniem. LangSmith ma repozytorium promptów z wersjami i tagami.
+- **Opcje:**
+  1. Repozytorium.
+  2. LangSmith z tagami środowisk, pobieranie przy starcie aplikacji.
+  3. Repozytorium jako źródło prawdy i synchronizacja do LangSmith do porównań.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1.
+  - **Dlaczego:**
+    - zmiana promptu przechodzi przez PR, przegląd i bramkę evali, a `prompts.lock.json` (zadanie 11.5) wykrywa zmianę treści bez nowej wersji;
+    - wersje da się porównać bez repozytorium promptów w LangSmith, bo biegi i eksperymenty mają `promptVersion` w metadanych (zadanie 11.5);
+    - przy opcji 2 start aplikacji zależy od LangSmith, a prompt w produkcji można zmienić bez evali.
+  - **Wrócić, gdy:** ktoś chce stroić prompty w Playground LangSmith. Wtedy opcja 3: synchronizacja w jedną stronę, repozytorium zostaje źródłem prawdy. Opcja 2 tylko wtedy, gdy prompty zmieniają osoby spoza zespołu deweloperskiego, i tylko z evalami po każdej zmianie.
+
+## T15. Automatyczna przebudowa indeksu
+
+- **Pytanie:** skąd pochodzi baza wiedzy i jak często przebudowywać indeks?
+- **Kontekst:** zadanie 11.4 daje wersje indeksu i ręczną procedurę. Ingestion czyta katalog plików Markdown.
+- **Opcje:**
+  1. Job w CI po zmianie w repozytorium z treściami.
+  2. Harmonogram z eksportem z CMS.
+  3. Webhook z systemu, w którym powstają treści.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1. Treści w repozytorium, job po każdej zmianie.
+  - **Dlaczego:**
+    - PR z treścią to przegląd przed ingestion, czyli opcja 4 z T3, i miejsce na poziom dostępu z T4;
+    - job robi ingestion do nowej wersji indeksu, uruchamia evale i przełącza wersję dopiero po zielonej bramce;
+    - przełączenie to nowa rewizja z nowym `INDEX_VERSION`, więc przechodzi przez canary (T5). Stara wersja zostaje do wycofania i jest usuwana (`index-versions delete`) dopiero po okresie obserwacji.
+  - **Evale dla treści produkcyjnych:** dataset z zadania 8.2 sprawdza fixture'y z repozytorium aplikacji. Treści produkcyjne potrzebują własnego zestawu pytań z `mustCiteSources`, utrzymywanego w repozytorium z treściami.
+  - **Bezpieczeństwo:** job w CI uruchamia ingestion jako zadanie w środowisku docelowym, np. Cloud Run Job. Runner CI nie łączy się bezpośrednio z bazą produkcyjną.
+  - **Zmiana w planie:** nowe zadanie po etapie 11, po decyzji T5.
+  - **Wrócić, gdy:** treści powstają w CMS, a autorzy nie pracują w gicie. Wtedy opcja 2: eksport z CMS uruchamia ten sam job z tym samym przeglądem, evalami i przełączeniem.
+
+## T16. Progi alertów i budżetów
+
+- **Pytanie:** jakie wartości progów przyjąć w produkcji?
+- **Kontekst:** zadania 11.11 i 11.20 mają wartości startowe:
+  - P95 czasu tury: 20 s;
+  - koszt na turę: 0,05 USD;
+  - trafność retrievalu: 0,6;
+  - udział odpowiedzi bez poprawnego JSON za pierwszym razem: 5%;
+  - `RUN_TOKEN_BUDGET`: 60 000;
+  - budżet dzienny tenanta: wyłączony.
+- **Rekomendacja:**
+  - **Wybór:** wartości startowe zostają na pierwsze 2 tygodnie ruchu. Potem progi z danych.
+  - **Na start:** wszystkie alerty jako `warning`, bez budzenia. Wyjątek: `PromptLeakDetected` od razu `critical`, bo oznacza możliwy wyciek promptu systemowego.
+  - **Po 2 tygodniach:**
+    - `RUN_TOKEN_BUDGET` i budżet dzienny tenanta mają łapać anomalie, nie normalny ruch. Wartość: około 2× P99 zmierzonego zużycia (tokeny na bieg z LangSmith, dzienne zużycie tenanta z `usage_daily`). Budżet tenanta włączyć z tą wartością;
+    - `AgentTurnLatencyP95High`: próg z SLO uzgodnionego z PM-em, np. „95% tur poniżej 20 s”. Gdy zmierzone P95 jest dużo niższe, obniżyć próg, żeby alert wcześniej łapał regresję;
+    - `CostPerTurnHigh`: próg wyprowadzony z miesięcznego budżetu uzgodnionego z osobą od kosztów;
+    - `RetrievalHitRateLow` i `StructuredOutputInvalidHigh`: zmierzona wartość z zapasem na wahania dzienne.
+  - **Wrócić, gdy:** zmieni się model, prompt albo wersja indeksu. Wtedy sprawdzić progi ponownie.
+
+---
+
+## Zmiany w planie po przyjęciu rekomendacji
+
+| Punkt | Zadania | Zmiana |
+|---|---|---|
+| T3 | 5.4, 8.2, 11.15 | `humanAuthorizedRefund` i warunek w `when`; podsumowanie nie jest wiadomością pracownika; kwota i ticket w wiadomościach przykładów z automatycznym zwrotem |
+| T5 | 10.9, 11.17, 11.20 | Skrypty migracji i `purge` w obrazie; w produkcji metryki przez sidecar |
+| T6 | 11.3, 11.20 | Licznik z etykietą `needs_human` i panel |
+| T7 | 10.2, 11.16, 11.17 | `redactText` dla `details.reason`; `extendTraceRetention: false`; `CONVERSATION_RETENTION_DAYS` = 21; skrypt `erase-user` |
+| T8 | 11.20 | Sekcja przeglądu oceny online w runbooku, po T7 |
+| T11 | 0.2, 1.1 | Tylko przy modelu zapasowym u drugiego dostawcy: prefiks `azure_openai` i opcje Azure |
+| T12 | 9.2 | `AGENTS.md` i `CLAUDE.md` |
+| T9, T15 | nowe zadania po etapie 11 | Bramka względem `main`; job przebudowy indeksu |
+
+Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

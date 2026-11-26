@@ -254,3 +254,45 @@ Plan już ma z tego repo: zakazane narzędzia w evalu (`forbidden_tools`, zadani
 - Model lokalny jako model zapasowy albo do evali.
 - Fine-tuning (LoRA): poza zakresem szablonu, ale warto opisać w ADR, kiedy byłby uzasadniony zamiast promptu lub RAG.
 - Produkt dwujęzyczny PL/EN: dataset evali w obu językach.
+
+---
+
+## 4. Status po aktualizacji planu (2026-11-27)
+
+Punkty z tego dokumentu trafiły do etapu 11 w `docs/PLAN-IMPLEMENTACJI.md`, do `docs/REJECTED.md` (numery `R…`) albo do `docs/TO-BE-DISCUSSED.md` (numery `T…`).
+
+| Punkt | Gdzie |
+|---|---|
+| 2.1 BM25 + dense | Zadanie 11.6: wyszukiwanie pełnotekstowe Postgres jako drugi ranking w RRF, ADR 0005. Prawdziwe BM25: T1. |
+| 2.2 Reranker | Zadanie 11.9: rerank LLM z fallbackiem za flagą, ADR 0006. Cross-encoder: T2. |
+| 2.3 Metryki, dashboard, alerty | Zadania 11.3 i 11.20. |
+| 2.4 Prompt injection | Zadanie 11.8 (dokumenty jako dane, canary, przypadki w evalach) i 11.15 (zatwierdzenie zwrotu po wyniku MCP). Zaufanie do bazy wiedzy i tematu ticketu: T3. |
+| 2.5 Budżet kosztów i tokenów | Zadanie 11.11. |
+| 2.6 Circuit breaker i cache | Circuit breaker: zadanie 11.10. Cache odpowiedzi i embeddingów: R4, R5. Bufor promptu u dostawcy: zadanie 11.12. |
+| 2.7 Wersjonowanie | Zadania 11.4 (indeks) i 11.5 (prompty, model, dataset). Prompty w LangSmith: T14. Automatyczna przebudowa indeksu: T15. |
+| 2.8 Flagi, canary, rollback | Flagi rolloutu: zadania 11.6 i 11.9. Procedury wycofania: zadanie 11.20 (runbook). Canary i blue-green w infrastrukturze: T5. |
+| 2.9 Eksperymenty online i feedback | Zadanie 11.16. Metryka produktowa: T6. Ocena online: T8. |
+| 2.10 Retencja i GDPR | Zadanie 11.17. Audyt i prawo do usunięcia: T7. |
+| 2.11 Runbook | Zadanie 11.20. |
+| 2a.1 MCP | Zadania 11.14 (serwer stdio) i 11.15 (klient HTTP). Serwer przez HTTP: T13. Klient stdio i narzędzia z efektem ubocznym: R25, R26. |
+| 2a.2 Współpraca wielu agentów | Zadanie 11.13: subagent badawczy jako narzędzie, ADR 0007. Supervisor i handoff: R24. |
+| 2a.3 Optymalizacja kontekstu | Zadanie 11.12. |
+| 2a.4 Automatyzacja wdrożeń | Zadanie 11.21 (smoke test kontenera, publikacja obrazu). Wdrożenie na środowisko: T5. |
+| 2b.1 Eval wyboru narzędzi | Zadanie 11.18. |
+| 2b.2 Eval od środka rozmowy | Zadanie 11.19. |
+| 2b.3 Odpowiedzi narzędzi w datasecie | Zadanie 11.19 (`withScriptedResponses`). |
+| 2b.4 Częściowa kolejność narzędzi | Zadanie 11.19 (`tool_trajectory_partial`). |
+| 2b.5 Zużycie okna kontekstu | Zadanie 11.12: zużycie względem budżetu `trimMaxTokens`. Procent okna modelu: R8. |
+| 2b.6 OpenSpec | T12. |
+| 2b, „czego nie przenosić” | R9–R13. |
+| 3. Druga baza wektorowa | R3. |
+| 3. Model lokalny | T11. |
+| 3. Fine-tuning | R2. |
+| 3. PL/EN | Przykłady po angielsku w zadaniu 11.18. Pełna obsługa dwóch języków: T10. |
+| Serwis w Pythonie | R1. |
+
+Przy aktualizacji planu wyszły też dwa błędy w istniejących zadaniach. Naprawiają je pierwsze zadania etapu 11:
+- **Zadanie 11.1:** wbudowany limit wywołań modelu z `exitBehavior: "end"` blokował kolejne wiadomości w tej samej rozmowie, a angielski komunikat limitu trafiał do klienta jako odpowiedź.
+- **Zadanie 11.2:** dwa wyszukiwania w jednej turze dawały dwa różne fragmenty pod tym samym identyfikatorem `S1`.
+
+Przegląd pozostałych dokumentów w `docs/` dodał zadanie 11.7 (podział Markdown po nagłówkach, `OCENA-I-DOBRE-PRAKTYKI.md`, sekcja 3, p. 18) i canary w prompcie (`OCENA-LANGCHAIN-NAUKA.md`, sekcja 6, p. 8) w zadaniu 11.8.
