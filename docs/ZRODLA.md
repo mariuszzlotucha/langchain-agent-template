@@ -1,0 +1,84 @@
+# Źródła
+
+Data: 2026-11-27.
+
+Ten dokument wymienia źródła, z których korzystały analizy w `docs/` i plan implementacji. Szczegóły i wnioski są w dokumentach podanych w kolumnie „Gdzie użyte”.
+
+---
+
+## 1. Repozytoria z ćwiczeń z książki
+
+Ścieżki są względne wobec katalogu `ksiażki/`.
+
+| Źródło | Zakres | Gdzie użyte |
+|---|---|---|
+| `langchainjs-app` (Express, rozdziały 3–13) | Commity do `f5aa3fb` („roz 13”), w porównaniu trzech repozytoriów kod od `77d1a5d` | `OCENA-I-DOBRE-PRAKTYKI.md`, `PORÓWNANIE-TRZECH-REPO.md`, `PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`, `LANGGRAPH-I-LANGSMITH.md` |
+| `production-ai-agent` (Fastify, pgvector, rozdziały 2–11) | Commity do `e360d88` („roz 11”) i nieśledzony katalog `src/prompts/` | Te same dokumenty |
+| `support-operations-agent` | Całe repozytorium. Rozwinięcie `production-ai-agent`, bez gita | `PORÓWNANIE-TRZECH-REPO.md`, `LANGGRAPH-I-LANGSMITH.md` |
+
+## 2. Pozostałe projekty z `~/code/langchain nauka`
+
+Ocena wszystkich folderów jest w `OCENA-LANGCHAIN-NAUKA.md`.
+
+| Grupa | Projekty |
+|---|---|
+| Najbliższe produkcji | `order-agent-core`, `agents-app-nest-react`, `github-mcp-server`, `leocode landing-page-agent`, `skill-workshop` |
+| Aplikacje z kursu | `0 hello_agent_complete`, `1 json_structured_output_complete`, `2 search_tool_langchain_complete`, `3 light_rag_complete`, `4 langgraph_task_manager_agent_complete`, `5 policy_agent_with_vector_db_complete` |
+| Kursy LangChain Academy | `lca-deepagents`, `lca-langchainV1-essentials`, `lca-langgraph-essentials`, `course_llm_agent_apps_with_langchain_and_langgraph` |
+| Mniejsze projekty i pliki | `garmin-agent`, `weather-agents`, `langchain-test`, `lnc1`, `mcp-nauka/mcp-eden`, luźne pliki, `Prezentacje/wszystkie-moduly.md`, `agentic-ai-full-course` |
+
+## 3. Zewnętrzne repozytoria na GitHubie
+
+| Źródło | Co wzięto | Gdzie użyte |
+|---|---|---|
+| [Hendrixer/agents-v2](https://github.com/Hendrixer/agents-v2) | Koncepcje bez LangChain: wskaźnik zużycia kontekstu, evale, design doki (OpenSpec) | `DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md` (sekcja 2b), zadanie 11.12, `REJECTED.md` (R8–R13), T12 |
+| [Hendrixer/ai-engineering-fundamentals](https://github.com/Hendrixer/ai-engineering-fundamentals) | Lekcje 4–8: evale regression i capability, pass^k, commit w metadanych, prompt podsumowania, ocena kategoryczna, przykłady w opisach narzędzi | Zadanie 11.23, T8, T17–T21, `REJECTED.md` (R27–R30) |
+| [sgoldfarb2-fem/practical-ai-agents-code-exercise](https://github.com/sgoldfarb2-fem/practical-ai-agents-code-exercise) | Taksonomia wzorców: workflow kontra agent, evaluator-optimizer, plan-and-execute, dispatcher, supervisor, swarm | Zadanie 11.22 (`docs/WZORCE-AGENTOWE.md`), T22, `REJECTED.md` (R24, R31–R33) |
+
+## 4. Ogłoszenia o pracę
+
+| Źródło | Gdzie użyte |
+|---|---|
+| Ogłoszenie „AI Engineer”, wklejone 2026-11-26, bez adresu. Punkt o doświadczeniu w ochronie zdrowia usunięty przed wklejeniem. | `DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md`, sekcje 1–3 |
+| Drugie ogłoszenie, wklejone 2026-11-26, bez adresu | Ten sam dokument, sekcja 2a |
+
+## 5. Dokumentacja
+
+| Źródło | Gdzie użyte |
+|---|---|
+| [LangChain JS: migracja do v1](https://docs.langchain.com/oss/javascript/migrate/langchain-v1) | `OCENA-LANGCHAIN-NAUKA.md` (sekcja 9), plan |
+| [LangChain JS: modele](https://docs.langchain.com/oss/javascript/langchain/models) | Jak wyżej |
+| [LangChain JS: wbudowane middleware](https://docs.langchain.com/oss/javascript/langchain/middleware/built-in) | Jak wyżej |
+| [LangChain JS: structured output](https://docs.langchain.com/oss/javascript/langchain/structured-output) | Jak wyżej |
+| [LangChain JS: pamięć krótkoterminowa](https://docs.langchain.com/oss/javascript/langchain/short-term-memory) | Jak wyżej |
+| [LangChain JS: retrieval](https://docs.langchain.com/oss/javascript/langchain/retrieval) | `OCENA-I-DOBRE-PRAKTYKI.md` |
+| [LangSmith: usage and billing](https://docs.langchain.com/langsmith/usage-and-billing) | T7, T8 |
+| [LangChain Support: automatyczne przedłużanie retencji trace](https://support.langchain.com/articles/3206725817-why-are-my-traces-being-automatically-upgraded-to-extended-retention) | T7, T8 |
+| [ParadeDB: stemming (aktualna)](https://docs.paradedb.com/documentation/token-filters/stemming) | T1 |
+| [ParadeDB: token filters (starsza)](https://docs.paradedb.com/legacy/indexing/token-filters) | T1 |
+
+## 6. Kod pakietów i próby
+
+Ustalenia z weryfikacji w planie (tabele „Ustalenia z weryfikacji”) podają plik i linię albo opis próby.
+
+| Źródło | Wersja | Gdzie użyte |
+|---|---|---|
+| `langchain` (`node_modules`), m.in. `dist/agents/middleware/summarization.js` | 1.6.6 | Ustalenia w planie, m.in. 47 |
+| `@langchain/core` | 1.4.1 | Ustalenia w planie |
+| `@langchain/langgraph`, `@langchain/langgraph-checkpoint-postgres` | 1.7.4, 1.1.4 | Ustalenia w planie |
+| `langsmith` (`lib/client.d.mts`, `lib/client.mjs`) | 0.12.0 | Ustalenia 16, 44 i 48 |
+| `@langchain/mcp-adapters`, `@modelcontextprotocol/server`, `@modelcontextprotocol/client` (pliki `.d.ts` z `npm pack`) | 2.0.3, 2.4.0, 2.4.0 | Ustalenie 43 |
+| `prom-client` (`npm view`) | 15.1.3 | Ustalenie 45 |
+| Obraz Dockera `pgvector/pgvector:pg17` | PostgreSQL 17.12 | Ustalenie 39, zadanie 11.6 |
+| Node.js | 24.21.0 | Ustalenie 46 i próby z prototypami |
+
+## 7. Przepisy
+
+Użyte w propozycji T7. Wymaga potwierdzenia przez dział prawny.
+
+| Źródło | Co |
+|---|---|
+| Ustawa o rachunkowości, art. 74 | Okres przechowywania dowodów księgowych |
+| RODO, art. 12 ust. 3 | Miesięczny termin odpowiedzi na żądanie |
+| RODO, art. 17 ust. 3 lit. b i e | Wyjątki od prawa do usunięcia danych |
+| RODO, motyw 26 | Dane spseudonimizowane to nadal dane osobowe |

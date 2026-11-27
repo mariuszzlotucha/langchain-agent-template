@@ -56,7 +56,7 @@ Numery punktów odnoszą się do `docs/OCENA-I-DOBRE-PRAKTYKI.md`, sekcja 7.1, c
 | R21 | `llmToolSelectorMiddleware` i wybór narzędzi przez embeddingi (p. 11) | Agent ma 5 narzędzi. | Gdy narzędzi będzie ponad 15, np. po podłączeniu kilku serwerów MCP. |
 | R22 | `openAIModerationMiddleware` (sekcja 9) | Czat służy pracownikom obsługi (zadanie 10.3). Moderacja treści to inne zagrożenie niż prompt injection i wiąże szablon z jednym dostawcą. | Gdy czat zostanie udostępniony klientom końcowym. |
 | R23 | Rejestr agentów z `GET /agents` (`OCENA-LANGCHAIN-NAUKA.md`, sekcja 6, p. 1) | API ma jednego agenta rozmowy. | Gdy klient będzie wybierał spośród kilku agentów. |
-| R24 | Supervisor i handoff między agentami | ADR 0007 wybiera subagenta jako narzędzie: mniej wspólnego stanu i prostsze testy. Handoff wymaga przekazania rozmowy i wspólnego stanu. | Gdy pojawi się drugi agent z własnymi narzędziami i własnym rodzajem spraw, np. agent rozliczeń. |
+| R24 | Supervisor i handoff między agentami | ADR 0007 wybiera subagenta jako narzędzie: mniej wspólnego stanu i prostsze testy. Handoff wymaga przekazania rozmowy i wspólnego stanu. | Gdy pojawi się drugi agent z własnymi narzędziami i własnym rodzajem spraw, np. agent rozliczeń. Wtedy dispatcher (przekazanie sprawy jednemu specjaliście), a nie supervisor ani swarm (R32): wiadomo, który agent prowadzi sprawę, więc HITL i audyt zostają proste. |
 
 ## 5. MCP
 
@@ -75,3 +75,13 @@ Przegląd z 2026-11-27. Przyjęte koncepcje są w zadaniu 11.23 i w punktach T8 
 | R28 | Narzędzia wsadowe do edycji wielu elementów w jednym wywołaniu | U nich to edycja kanwy. U nas jedyna akcja z efektem ubocznym to zwrot, a limit `refundRunLimit: 1` celowo pozwala na jeden zwrot na bieg. | Gdy pojawi się akcja na wielu obiektach bez efektu finansowego, np. zmiana statusu kilku ticketów. |
 | R29 | Braintrust jako platforma evali | Plan używa LangSmith do trace'ów, datasetów, eksperymentów i feedbacku. Druga platforma to drugi dostawca danych i druga umowa powierzenia. | Gdy zespół docelowy używa już Braintrust. |
 | R30 | Kompaktowanie historii według liczby znaków z podsumowaniem jako wiadomością systemową | Plan ma `summarizationMiddleware` z licznikiem tokenów i własnym promptem (zadanie 11.23). Podsumowanie jako wiadomość systemowa nadałoby tekstowi z wyników narzędzi rangę instrukcji systemu. | — |
+
+## 7. Z repozytorium `sgoldfarb2-fem/practical-ai-agents-code-exercise`
+
+Przegląd z 2026-11-27. Mapa wzorców jest w zadaniu 11.22 (`docs/WZORCE-AGENTOWE.md`), a evaluator-optimizer dla triage w `docs/TO-BE-DISCUSSED.md`, punkt T22.
+
+| # | Pozycja | Dlaczego nie | Kiedy wrócić |
+|---|---|---|---|
+| R31 | Plan-and-execute (cały plan na początku, bez ponownego planowania, tańszy model jako wykonawca) | Sprawy obsługi to 2–3 wywołania narzędzi, więc plan niczego nie porządkuje. Plan bez ponownego planowania psuje się, gdy krok się nie uda, np. ticketu nie ma albo zwrot jest odrzucony. ReAct w `createAgent` reaguje na wynik każdego kroku. | Gdy pojawią się zadania z kilkunastoma krokami o przewidywalnej kolejności, np. obsługa reklamacji z kilkoma systemami. |
+| R32 | Swarm, czyli agenci przekazujący sobie rozmowę w dowolnym kierunku | Nie ma jednego agenta odpowiedzialnego za sprawę, więc trudniej przypisać decyzję HITL, audyt i limity biegu. Wspólna historia wszystkich agentów rośnie z każdym przekazaniem. | — Przy drugim agencie dispatcher (R24). |
+| R33 | Głosowanie, czyli kilka równoległych wywołań na to samo pytanie i wybór większości | Mnoży koszt każdego żądania. Dla guardrailu i klasyfikacji triage jedno wywołanie ze schematem i evalem wystarcza. | Gdy eval pokaże niestabilną klasyfikację, której nie poprawia prompt, a koszt błędu jest wysoki. |

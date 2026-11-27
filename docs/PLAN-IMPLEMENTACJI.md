@@ -2557,7 +2557,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 | 11.19 | Evale zachowania od środka rozmowy | 8.1, 8.2, 8.3 |
 | 11.20 | Dashboard, alerty i runbook | 10.9 |
 | 11.21 | CI/CD: zabezpieczenia workflow, smoke test, publikacja obrazu | 8.3, 10.9 |
-| 11.22 | Powód zwrotu w audycie, prefiks dostawcy z podkreślnikiem, `AGENTS.md` | 0.2, 5.2, 9.2, 10.2 |
+| 11.22 | Powód zwrotu w audycie, prefiks dostawcy z podkreślnikiem, `AGENTS.md`, mapa wzorców | 0.2, 5.2, 9.2, 10.2 |
 | 11.23 | Evale regression i capability, pass^k, commit w metadanych, prompt podsumowania | 5.3, 8.1, 8.2, 11.5, 11.18, 11.19 |
 
 Po etapie 11 działa:
@@ -3986,13 +3986,13 @@ Zasady:
 - [ ] **Step 5:** Po wypchnięciu gałęzi: `gh run watch` → joby `check`, `integration`, `docker` i `ops` zielone. Job `publish` uruchamia się dopiero na `main`.
 - [ ] **Step 6: Commit** — `ci: harden the workflow, smoke-test the container and publish the image`
 
-### Zadanie 11.22: Powód zwrotu w audycie, prefiks dostawcy z podkreślnikiem, `AGENTS.md`
+### Zadanie 11.22: Powód zwrotu w audycie, prefiks dostawcy z podkreślnikiem, `AGENTS.md`, mapa wzorców
 
-Trzy drobne zmiany z decyzji w `docs/TO-BE-DISCUSSED.md` (T7, T11 i T12). Żadna nie zależy od innych zadań etapu 11.
+Trzy drobne zmiany z decyzji w `docs/TO-BE-DISCUSSED.md` (T7, T11 i T12) i mapa wzorców agentowych. Żadna nie zależy od innych zadań etapu 11, ale mapę wzorców pisze się po zadaniach 11.9 i 11.13, bo je opisuje.
 
 **Files:**
 - Modify: `src/config/env.ts`, `src/tools/request-refund.tool.ts`, `README.md`
-- Create: `AGENTS.md`, `CLAUDE.md`
+- Create: `AGENTS.md`, `CLAUDE.md`, `docs/WZORCE-AGENTOWE.md`
 - Modify (testy): `tests/unit/config/env.test.ts`, `tests/unit/tools/request-refund.test.ts`, `tests/unit/workflows/refund.workflow.test.ts`
 
 **Interfaces:**
@@ -4015,15 +4015,27 @@ Zasady:
   - nowe zmiany: folder `context/changes/<id>/` z narzędzi `10x`; decyzje architektoniczne: ADR w `docs/adr/`;
   - odnośniki do `docs/PLAN-IMPLEMENTACJI.md`, `docs/REJECTED.md` i `docs/TO-BE-DISCUSSED.md`.
 - **`CLAUDE.md`** zawiera jedną linię `@AGENTS.md`, więc Claude Code czyta ten sam plik.
-- **README**, sekcja 1: `AGENTS.md` i `CLAUDE.md` w drzewie.
+- **README**, sekcja 1: `AGENTS.md`, `CLAUDE.md` i `docs/WZORCE-AGENTOWE.md` w drzewie.
+- **`docs/WZORCE-AGENTOWE.md`** (źródło taksonomii: `sgoldfarb2-fem/practical-ai-agents-code-exercise`, lista w `docs/ZRODLA.md`):
+  - podział: **workflow**, gdy kod decyduje o krokach, i **agent**, gdy LLM wybiera następny krok w pętli;
+  - tabela „Wzorzec | Gdzie w kodzie | Kto decyduje o krokach | Dlaczego ten wzorzec”:
+    - prompt chain i routing: graf triage (`classify` → `draft_reply` albo eskalacja, zadanie 6.1);
+    - parallel: zapytania z multi-query i ranking leksykalny w jednym wyszukiwaniu (zadania 3.1 i 11.6);
+    - ReAct: agent obsługi z `createAgent` (zadanie 5.4);
+    - orchestrator-workers: subagent badawczy jako narzędzie (zadanie 11.13, ADR 0007);
+    - workflow deterministyczny z trwałym stanem: workflow zwrotu w Functional API (zadanie 5.1);
+    - człowiek jako ewaluator: HITL przy zwrocie i eskalacji w triage (zadania 5.3 i 6.1);
+    - rerank jako krok LLM w workflow retrievalu (zadanie 11.9);
+  - sekcja „Czego nie używamy”: evaluator-optimizer (`TO-BE-DISCUSSED.md`, T22), plan-and-execute, dispatcher, supervisor, swarm i głosowanie (`REJECTED.md`, R20, R24, R31–R33), każdy z jednym zdaniem powodu;
+  - każda nazwa pliku lub funkcji w dokumencie istnieje w repozytorium.
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
   - `loadEnv({ ...base, FALLBACK_MODEL: "azure_openai:gpt-4.1-mini" })` przechodzi; `MODEL: "OpenAI:gpt-4.1"` → błąd na ścieżce `MODEL`.
   - `request_refund` z `reason: "Klient jan@example.com, uszkodzony towar"` → workflow dostaje `reason: "Klient [EMAIL], uszkodzony towar"`, a audyt `refund.executed` ma ten sam `details.reason`.
 - [ ] **Step 2:** Run `npm test` → FAIL.
-- [ ] **Step 3:** Zaimplementuj i napisz `AGENTS.md`, `CLAUDE.md` oraz zmianę w README.
-- [ ] **Step 4:** Run `npm test && npm run lint` → PASS. Ręcznie: każda ścieżka z `AGENTS.md` jest w `git ls-files`.
-- [ ] **Step 5: Commit** — `fix(refunds): redact refund reasons, allow underscore provider prefixes and add AGENTS.md`
+- [ ] **Step 3:** Zaimplementuj i napisz `AGENTS.md`, `CLAUDE.md`, `docs/WZORCE-AGENTOWE.md` oraz zmianę w README.
+- [ ] **Step 4:** Run `npm test && npm run lint` → PASS. Ręcznie: każda ścieżka z `AGENTS.md` i `docs/WZORCE-AGENTOWE.md` jest w `git ls-files`.
+- [ ] **Step 5: Commit** — `fix(refunds): redact refund reasons, allow underscore provider prefixes, add AGENTS.md and an agent pattern map`
 
 ### Zadanie 11.23: Evale regression i capability, pass^k, commit w metadanych, prompt podsumowania
 

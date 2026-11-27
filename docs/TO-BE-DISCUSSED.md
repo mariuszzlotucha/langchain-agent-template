@@ -39,6 +39,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T19 | Commit w metadanych evali | `gitSha` i `gitDirty` w `metadata` | Przyjęte, zadanie 11.23 | Zespół |
 | T20 | Przykłady w opisach narzędzi | Dodać tylko, gdy eval z 11.18 pokaże błędy wyboru | Po pierwszym przebiegu 11.18 | Zespół |
 | T21 | Prompt podsumowania rozmowy | Własny `summaryPrompt`, który przepisuje ticket, kwoty i decyzje dosłownie | Przyjęte, zadanie 11.23 | Zespół |
+| T22 | Evaluator-optimizer dla szkicu w triage | Tylko po pomiarze: eval szkiców, najwyżej 2 rundy | Po evalu szkiców triage | Zespół |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -443,6 +444,23 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T3, T6, T
   - **Dlaczego:** utrata numeru ticketu albo informacji o wykonanym zwrocie daje błędną odpowiedź albo próbę drugiego zwrotu. Prompt w rejestrze ma wersję i blokadę jak pozostałe.
   - **Zmiana w planie:** `PROMPTS.summary` (wersja 1) w zadaniu 11.5, przekazany do `summarizationMiddleware` z zadania 5.3. Eval zachowania z zadania 11.19: rozmowa z wymuszonym podsumowaniem (niski próg `trigger`), potem „Ile już zwróciliśmy dla tego zgłoszenia?” → odpowiedź zawiera numer ticketu i kwotę.
 
+## T22. Evaluator-optimizer dla szkicu odpowiedzi w triage
+
+- **Pytanie:** czy szkic odpowiedzi do klienta z węzła `draft_reply` (zadanie 6.1) ma przechodzić przez pętlę ewaluator → poprawka?
+- **Kontekst:**
+  - źródło: `sgoldfarb2-fem/practical-ai-agents-code-exercise`, `workflows/careerEvaluatorOptimizerWorkflow.js`. Generator pisze szkic, ewaluator zwraca `PASS` albo `NEEDS_IMPROVEMENT` z uwagami, a kod decyduje o kolejnej rundzie i pilnuje limitu `MAX_ROUNDS`. Wzorzec ma sens przy jasnych kryteriach oceny i gdy uwagi faktycznie poprawiają kolejną wersję;
+  - pętlę refleksji w czacie odrzuciłem (`REJECTED.md`, R20), bo wydłuża odpowiedź. Triage nie jest interaktywny, więc opóźnienie mniej przeszkadza;
+  - szkic idzie do klienta, a kryteria da się zapisać: zgodność z zasadami z bazy wiedzy, brak obietnic ponad zasady (np. zwrot po terminie), język ticketu, brak danych wewnętrznych.
+- **Opcje:**
+  1. Bez zmian: jeden szkic, a człowiek i tak go czyta przed wysłaniem.
+  2. Ewaluator po szkicu, bez poprawki: wynik `PASS` albo `NEEDS_IMPROVEMENT` z uwagami trafia do stanu grafu i do pracownika.
+  3. Pełna pętla: najwyżej 2 rundy poprawki, potem szkic z uwagami ewaluatora.
+- **Rekomendacja:**
+  - **Wybór:** najpierw eval szkiców triage z kryteriami jak wyżej, z sędzią LLM ze schematem tak/nie i uzasadnieniem. Gdy eval pokaże powtarzalne błędy, opcja 2. Opcja 3 dopiero wtedy, gdy eval pokaże, że poprawka z uwag podnosi wynik.
+  - **Dlaczego:** dziś nie wiadomo, czy szkice są złe. Opcja 2 kosztuje jedno wywołanie modelu na ticket i daje pracownikowi informację, na co patrzeć. Opcja 3 podwaja lub potraja koszt, a bez pomiaru nie wiadomo, czy coś daje.
+  - **Zmiana w planie:** nowy dataset szkiców triage i ewaluator kryteriów, gdy zespół zdecyduje o evalu. Węzeł ewaluatora jako krok workflow (kod decyduje o pętli), z `PROMPTS.draft_review` w rejestrze z zadania 11.5.
+  - **Wrócić, gdy:** pracownicy często poprawiają szkice przed wysłaniem albo odrzucają je.
+
 ---
 
 ## Zmiany w planie po przyjęciu rekomendacji
@@ -462,5 +480,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T3, T6, T
 | T19 | 11.5 | `gitSha`, `gitBranch`, `gitDirty` w metadanych evali | W planie: zadanie 11.23 |
 | T20 | 5.2 | Przykłady w opisach narzędzi po wyniku 11.18 | Czeka na pomiar |
 | T21 | 5.3, 11.5, 11.19 | `PROMPTS.summary` i eval po podsumowaniu | W planie: zadanie 11.23 |
+| T22 | 6.1, 11.5 | Eval szkiców triage, potem ewaluator bez pętli | Czeka na eval |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
