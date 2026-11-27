@@ -34,6 +34,7 @@ Ocena wszystkich folderów jest w `OCENA-LANGCHAIN-NAUKA.md`.
 | [Hendrixer/agents-v2](https://github.com/Hendrixer/agents-v2) | Koncepcje bez LangChain: wskaźnik zużycia kontekstu, evale, design doki (OpenSpec) | `DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md` (sekcja 2b), zadanie 11.12, `REJECTED.md` (R8–R13), T12 |
 | [Hendrixer/ai-engineering-fundamentals](https://github.com/Hendrixer/ai-engineering-fundamentals) | Lekcje 4–8: evale regression i capability, pass^k, commit w metadanych, prompt podsumowania, ocena kategoryczna, przykłady w opisach narzędzi | Zadanie 11.23, T8, T17–T21, `REJECTED.md` (R27–R30) |
 | [sgoldfarb2-fem/practical-ai-agents-code-exercise](https://github.com/sgoldfarb2-fem/practical-ai-agents-code-exercise) | Taksonomia wzorców: workflow kontra agent, evaluator-optimizer, plan-and-execute, dispatcher, supervisor, swarm | Zadanie 11.22 (`docs/WZORCE-AGENTOWE.md`), T22, `REJECTED.md` (R24, R31–R33) |
+| [Hendrixer/harness-engineering](https://github.com/Hendrixer/harness-engineering) (commit `61f1a0c`) | Lekcje 1–7: komunikat po odrzuceniu, wznowienie tylko w tej samej wersji kodu, limit czasu zatwierdzenia, Code Mode, trwałe wykonanie, handoff a najmniejsze uprawnienia | Zadanie 11.24, ustalenia 49 i 50, T23, `REJECTED.md` (R34–R38) |
 
 ## 4. Ogłoszenia o pracę
 
@@ -63,7 +64,7 @@ Ustalenia z weryfikacji w planie (tabele „Ustalenia z weryfikacji”) podają 
 
 | Źródło | Wersja | Gdzie użyte |
 |---|---|---|
-| `langchain` (`node_modules`), m.in. `dist/agents/middleware/summarization.js` | 1.6.6 | Ustalenia w planie, m.in. 47 |
+| `langchain` (`node_modules`), m.in. `dist/agents/middleware/summarization.js`, `hitl.js`, `toolCallLimit.js` | 1.6.6 | Ustalenia w planie, m.in. 47, 49 i 50 |
 | `@langchain/core` | 1.4.1 | Ustalenia w planie |
 | `@langchain/langgraph`, `@langchain/langgraph-checkpoint-postgres` | 1.7.4, 1.1.4 | Ustalenia w planie |
 | `langsmith` (`lib/client.d.mts`, `lib/client.mjs`) | 0.12.0 | Ustalenia 16, 44 i 48 |

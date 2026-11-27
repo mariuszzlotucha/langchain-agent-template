@@ -85,3 +85,24 @@ Przegląd z 2026-11-27. Mapa wzorców jest w zadaniu 11.22 (`docs/WZORCE-AGENTOW
 | R31 | Plan-and-execute (cały plan na początku, bez ponownego planowania, tańszy model jako wykonawca) | Sprawy obsługi to 2–3 wywołania narzędzi, więc plan niczego nie porządkuje. Plan bez ponownego planowania psuje się, gdy krok się nie uda, np. ticketu nie ma albo zwrot jest odrzucony. ReAct w `createAgent` reaguje na wynik każdego kroku. | Gdy pojawią się zadania z kilkunastoma krokami o przewidywalnej kolejności, np. obsługa reklamacji z kilkoma systemami. |
 | R32 | Swarm, czyli agenci przekazujący sobie rozmowę w dowolnym kierunku | Nie ma jednego agenta odpowiedzialnego za sprawę, więc trudniej przypisać decyzję HITL, audyt i limity biegu. Wspólna historia wszystkich agentów rośnie z każdym przekazaniem. | — Przy drugim agencie dispatcher (R24). |
 | R33 | Głosowanie, czyli kilka równoległych wywołań na to samo pytanie i wybór większości | Mnoży koszt każdego żądania. Dla guardrailu i klasyfikacji triage jedno wywołanie ze schematem i evalem wystarcza. | Gdy eval pokaże niestabilną klasyfikację, której nie poprawia prompt, a koszt błędu jest wysoki. |
+
+## 8. Z repozytorium `Hendrixer/harness-engineering`
+
+Przegląd z 2026-11-27. Domyślny komunikat odrzucenia, odpowiedź po zablokowanym wywołaniu i zgodność czekających zatwierdzeń są w zadaniu 11.24 (ustalenia 49 i 50). Czas życia czekającego zatwierdzenia jest w `docs/TO-BE-DISCUSSED.md`, punkt T23.
+
+Koncepcje, które projekt już ma:
+- checkpoint po każdym kroku i wznowienie po restarcie: `PostgresSaver` i test trwałości przerwania (zadanie 5.3);
+- efekt uboczny dokładnie raz: `refundId` równy `toolCallId` i idempotentne `recordRefund` (zadania 2.2, 5.1 i 5.2);
+- trwałe zatwierdzenie przez człowieka: HITL `per_call` i endpoint decyzji (zadania 5.3 i 7.5);
+- kompaktowanie według tokenów: `summarizationMiddleware` z `trigger: { tokens }` i własnym promptem (zadania 5.3 i 11.23, R30);
+- limit kroków: `recursionLimit` i limity wywołań (zadanie 11.1);
+- subagent z własnym kontekstem, który przy błędzie zwraca `RESEARCH_FAILED` zamiast przerywać bieg (zadanie 11.13);
+- wieloagentowość tylko, gdy evale pokażą zysk: R24.
+
+| # | Pozycja | Dlaczego nie | Kiedy wrócić |
+|---|---|---|---|
+| R34 | Code Mode: model pisze program, który woła narzędzia w sandboxie (`node:vm`, e2b, Cloudflare Sandbox) | Sprawy obsługi to 2–3 wywołania narzędzi, więc mniej rund nic nie daje. Kwoty liczy kod domenowy w groszach (zadanie 2.1), nie program od modelu. Sandbox to nowa powierzchnia ataku, a program od modelu może nieść polecenie wstrzyknięte z bazy wiedzy. `node:vm` nie jest granicą bezpieczeństwa i nie przerywa kodu asynchronicznego. | Gdy pojawią się pytania analityczne po wielu rekordach, np. raport zwrotów z miesiąca. Wtedy hostowany sandbox tylko z narzędziami do odczytu. |
+| R35 | Osobny silnik trwałego wykonania (DBOS, Temporal, Inngest, Restate) | Checkpointer LangGraph w Postgresie już zapisuje każdy krok i wznawia bieg po restarcie. Drugi silnik to drugi zapis stanu tej samej rozmowy i druga infrastruktura. | Gdy proces wyjdzie poza jeden graf, np. zwrot czeka na webhook operatora płatności przez kilka dni albo obejmuje kilka systemów z kompensacją. |
+| R36 | Własny log zdarzeń w Postgresie i inspektor przez WebSocket | Przebieg biegu pokazują LangSmith i Studio (zadania 1.2 i 9.1), a decyzje i zwroty zapisuje audyt (zadanie 10.2). Własny log dublowałby oba i potrzebowałby własnej retencji. | Gdy pracownicy mają oglądać postęp długich zadań na żywo w produkcie. Wtedy zdarzenia SSE z endpointu rozmowy (zadanie 7.4). |
+| R37 | Handoff do osobnego agenta rozliczeń, który jako jedyny ma narzędzie zwrotu | Handoff przekazuje całą rozmowę, razem z treścią z wyników narzędzi, więc wstrzyknięte polecenie dociera do agenta z uprawnieniem. Ochronę daje warunek `when` z zadania 11.15 i HITL, a nie podział agentów. | Gdy zwroty przejmie inny zespół albo system. Wtedy dispatcher (R24). |
+| R38 | Wstrzykiwanie awarii zmienną środowiskową w kodzie produkcyjnym (`CHAOS_FAIL`) | Awarie modelu, narzędzi i subagenta testujemy fałszywymi adapterami i `fakeModel().alwaysThrow` (zadania 5.3, 11.10 i 11.13). Przełącznik w kodzie produkcyjnym można włączyć przez pomyłkę. | — |

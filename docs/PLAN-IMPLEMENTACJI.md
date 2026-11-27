@@ -2460,6 +2460,8 @@ Numeracja jest ciągiem dalszym tabeli „Ustalenia z weryfikacji (2026-11-21)�
 | 46 | `node --env-file` nie nadpisuje zmiennych, które już są w środowisku procesu. Przy `FOO=env` i `FOO=file` w pliku proces widzi `env`. | próba na Node 24.21 | Zadanie 11.21 |
 | 47 | `summarizationMiddleware` zastępuje starsze wiadomości jednym `HumanMessage` z treścią podsumowania i `additional_kwargs: { lc_source: "summarization" }`, a potem dokleja zachowany ogon. Gdy granica cięcia wypada w bieżącej turze, ostatnim `HumanMessage` jest podsumowanie. Może ono zawierać tekst z wyników narzędzi. | `langchain/dist/agents/middleware/summarization.js:263-271` | Zadanie 11.15 |
 | 48 | `langsmith` 0.12.0: `createFeedback` ma opcję `extendTraceRetention`. Feedback wysyłany partiami (z `runId`, `traceId` i włączonym `autoBatchTracing`) zawsze przedłuża retencję trace. `extendTraceRetention: false` wymusza wysyłkę bezpośrednią z `extend_trace_retention: false`. | `lib/client.d.mts:396-397`, `lib/client.mjs` (komentarz przy `createFeedback`) | Zadanie 11.16 |
+| 49 | Odrzucenie w HITL daje `ToolMessage` ze `status: "error"` i treścią `decision.message`, a bez niej „User rejected the tool call for \`<tool>\` with id <id>”. Potem bieg wraca do modelu. `toolCallLimitMiddleware` zeruje `runToolCallCount` dopiero w `afterAgent`, więc licznik przetrwa przerwanie i wznowienie. Drugie `request_refund` po odrzuceniu w tym samym biegu blokuje limit `runLimit: 1`, bez drugiego przerwania i bez zwrotu. W następnej wiadomości pracownika zwrot znowu przechodzi przez reguły z zadania 11.15. | `hitl.js:515-527, 578-582`, `toolCallLimit.js:224-296, 358-360`, próba na `fakeModel` i `MemorySaver` | Zadanie 11.24 |
+| 50 | `toolCallLimitMiddleware` z `exitBehavior: "continue"`: gdy limit zablokuje wszystkie wywołania z ostatniego `AIMessage`, bieg kończy się na sztucznym `ToolMessage` („Tool call limit exceeded. Do not call '<tool>' again.”) bez kolejnego wywołania modelu. Tak samo z HITL i bez niego. `finalizeSupportAnswer` daje wtedy `FALLBACK_ANSWER_TEXT`. | `toolCallLimit.js:300-357`, próba: 2 wywołania modelu, ostatnia wiadomość to `ToolMessage` | Zadanie 11.24 |
 
 ### Nowe zmienne środowiskowe
 
@@ -2531,6 +2533,12 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 16. **Temat ticketu albo dokument każe agentowi wykonać zwrot, a pracownik o zwrot nie prosił.**
     - Oczekiwane: zwrot poniżej limitu czeka na zatwierdzenie. Tak samo przy innej kwocie albo innym tickecie niż w poleceniu pracownika i gdy polecenie zastąpiło podsumowanie rozmowy.
     - Test: zadanie 11.15.
+17. **Pracownik odrzuca zwrot, a model w tej samej turze próbuje go jeszcze raz.**
+    - Oczekiwane: drugi zwrot nie czeka na zatwierdzenie i się nie wykonuje. Pracownik dostaje odpowiedź, że zwrot nie został wykonany, a nie komunikat o błędzie.
+    - Test: zadanie 11.24.
+18. **Wdrożenie zmienia schemat `request_refund`, gdy zatwierdzenie z poprzedniej wersji czeka w checkpoincie.**
+    - Oczekiwane: zatwierdzenie po wdrożeniu wykonuje zwrot z zapisanymi argumentami.
+    - Test: zadanie 11.24.
 
 ### Zadania etapu 11
 
@@ -2559,6 +2567,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 | 11.21 | CI/CD: zabezpieczenia workflow, smoke test, publikacja obrazu | 8.3, 10.9 |
 | 11.22 | Powód zwrotu w audycie, prefiks dostawcy z podkreślnikiem, `AGENTS.md`, mapa wzorców | 0.2, 5.2, 9.2, 10.2 |
 | 11.23 | Evale regression i capability, pass^k, commit w metadanych, prompt podsumowania | 5.3, 8.1, 8.2, 11.5, 11.18, 11.19 |
+| 11.24 | Odrzucony zwrot, limit narzędzia bez odpowiedzi, zgodność czekających zatwierdzeń | 5.2, 5.3, 5.4, 7.5, 11.8, 11.22 |
 
 Po etapie 11 działa:
 - `/metrics`, dashboard w Grafanie i alerty w Prometheusie;
@@ -4027,7 +4036,7 @@ Zasady:
     - workflow deterministyczny z trwałym stanem: workflow zwrotu w Functional API (zadanie 5.1);
     - człowiek jako ewaluator: HITL przy zwrocie i eskalacji w triage (zadania 5.3 i 6.1);
     - rerank jako krok LLM w workflow retrievalu (zadanie 11.9);
-  - sekcja „Czego nie używamy”: evaluator-optimizer (`TO-BE-DISCUSSED.md`, T22), plan-and-execute, dispatcher, supervisor, swarm i głosowanie (`REJECTED.md`, R20, R24, R31–R33), każdy z jednym zdaniem powodu;
+  - sekcja „Czego nie używamy”: evaluator-optimizer (`TO-BE-DISCUSSED.md`, T22), plan-and-execute, dispatcher, supervisor, swarm, głosowanie, Code Mode i handoff do agenta z uprawnieniem do zwrotu (`REJECTED.md`, R20, R24, R31–R34, R37), każdy z jednym zdaniem powodu;
   - każda nazwa pliku lub funkcji w dokumencie istnieje w repozytorium.
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
@@ -4090,3 +4099,51 @@ Zasady:
 - [ ] **Step 3:** Zaimplementuj, dopisz pola do datasetów i uruchom `npm run prompts:lock`.
 - [ ] **Step 4:** Run `npm test` → PASS. Ręcznie (z kluczami): `EVAL_REPETITIONS=3 npm run evals` → w LangSmith eksperyment ma `gitSha`, `repetitions: 3` i `capabilityScores`.
 - [ ] **Step 5: Commit** — `feat(evals): split regression and capability suites, add pass^k, git metadata and a summary prompt`
+
+### Zadanie 11.24: Odrzucony zwrot, limit narzędzia bez odpowiedzi, zgodność czekających zatwierdzeń
+
+Źródło: `Hendrixer/harness-engineering`, lekcje 2 i 7 (lista w `docs/ZRODLA.md`). W kursie odrzucony zwrot wraca do modelu z poleceniem „nie ponawiaj, powiedz, że sprawa wymaga ręcznej weryfikacji”. Kurs pokazuje też, że DBOS wznawia przepływ tylko w tej samej wersji kodu. U nas czekające zatwierdzenie leży w checkpoincie, a po wdrożeniu wznawia je nowy kod, więc schemat narzędzia musi przyjąć argumenty zapisane przez poprzednią wersję. Próba z ustaleń 49 i 50 pokazała, że po odrzuceniu i drugiej próbie zwrotu pracownik dostałby dziś `FALLBACK_ANSWER_TEXT`. Zadanie idzie po 11.22, bo dopisuje zasadę do `AGENTS.md`, i po 11.8, bo rozszerza `AnswerWarning`.
+
+**Files:**
+- Create: `tests/fixtures/pending-approvals/request-refund.v1.json`, `tests/unit/tools/pending-approval-compat.test.ts`
+- Modify: `src/api/conversations/approvals.service.ts`, `src/agents/support/finalize.ts`, `AGENTS.md`
+- Modify (testy): `tests/graph/support-agent.test.ts`, `tests/api/approvals.test.ts`
+
+**Interfaces:**
+- Consumes: schemat `request_refund` (5.2, 11.22), `APPROVAL_POLICY` (5.3), `toolCallLimitMiddleware` z pozycji 6 i 7 stosu (5.3), `finalizeSupportAnswer`, `FALLBACK_ANSWER_TEXT` (5.4), `AnswerWarning` (11.8), `ApprovalsService.decide` (7.5).
+- Produces:
+
+```ts
+function defaultRejectMessage(toolName: string): string;
+// "Pracownik odrzucił wywołanie `<toolName>`. Nie ponawiaj go w tej turze. Powiedz pracownikowi, że sprawa wymaga ręcznej weryfikacji."
+// decide, reject: resume with { type: "reject", message: body.message ?? defaultRejectMessage(toolName) }
+const TOOL_LIMIT_ANSWER_TEXT = "Ta operacja nie została wykonana. Sprawa wymaga ręcznej weryfikacji przez konsultanta.";
+type AnswerWarning = "UNKNOWN_CITATION" | "MISSING_CITATIONS" | "NO_STRUCTURED_RESPONSE" | "NO_RELEVANT_CONTEXT" | "PROMPT_LEAK" | "TOOL_CALL_LIMIT";
+// finalizeSupportAnswer: no structuredResponse and last message is a ToolMessage with status "error"
+//   → { answer: TOOL_LIMIT_ANSWER_TEXT, citations: [], needsHuman: true, warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"] }
+// tests/fixtures/pending-approvals/<tool>.v<n>.json: { tool: string; version: number; args: Record<string, unknown> }
+```
+
+Zasady:
+- **Odrzucenie (ustalenie 49).** Bez `message` model dostaje angielskie „User rejected the tool call…” i nie wie, co powiedzieć pracownikowi. Domyślny komunikat mówi, czego nie robić i co odpowiedzieć. Komunikat pracownika, gdy jest, idzie bez zmian. Drugą próbę zwrotu w tym samym biegu blokuje już limit `runLimit: 1`. Test przypina to zachowanie, żeby aktualizacja `langchain` nie zmieniła go po cichu.
+- **Bieg zakończony limitem (ustalenie 50).** Dotyczy obu limitów narzędzi z `exitBehavior: "continue"` (pozycje 6 i 7 stosu). Zostajemy przy `"continue"`, bo `"end"` rzuca błąd, gdy w tym samym `AIMessage` są wywołania innych narzędzi. Zamiast tego `finalizeSupportAnswer` rozpoznaje ostatni `ToolMessage` z błędem i daje stały tekst z `needsHuman: true`.
+- **Zgodność czekających zatwierdzeń.**
+  - Każde narzędzie z `APPROVAL_POLICY` ma w `tests/fixtures/pending-approvals/` plik z argumentami dla każdej wersji schematu, która mogła zostawić czekające zatwierdzenie.
+  - Zmiana schematu dopuszcza tylko nowe pola opcjonalne albo z wartością domyślną.
+  - Usunięcie pola albo zmiana typu wymaga nowego narzędzia pod nową nazwą. Stare narzędzie zostaje w `APPROVAL_POLICY` i w agencie do końca retencji rozmów (T7, T23).
+  - Plik starej wersji zostaje, dopóki mogą istnieć rozmowy z tej wersji.
+- **`AGENTS.md`**, twarde zasady: jedno zdanie o zgodności schematów narzędzi z `APPROVAL_POLICY` z odnośnikiem do `tests/fixtures/pending-approvals/`.
+
+- [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
+  - `tests/graph/support-agent.test.ts`, skrypt `fakeModel`: `request_refund` na 25000 dla T-1001 → przerwanie; wznowienie z `{ type: "reject" }`; model wywołuje `request_refund` na 25000 drugi raz. Oczekiwane: drugi `ToolMessage` ma `status: "error"` i treść z limitu, `__interrupt__` jest puste, repozytorium nie ma zwrotu, a `finalizeSupportAnswer(result)` daje `{ answer: TOOL_LIMIT_ANSWER_TEXT, needsHuman: true }` z ostrzeżeniem `TOOL_CALL_LIMIT`.
+  - Ten sam wątek, następna wiadomość „Zwróć 250 zł dla T-1001” → nowe przerwanie dla `request_refund`.
+  - `finalizeSupportAnswer` z ostatnim `ToolMessage` ze `status: "success"` i bez `structuredResponse` → nadal `FALLBACK_ANSWER_TEXT` bez `TOOL_CALL_LIMIT`.
+  - `tests/api/approvals.test.ts`: odrzucenie bez `message` → `ToolMessage` dla `request_refund` ma treść `defaultRejectMessage("request_refund")`. Odrzucenie z `message: "Klient dostał już zwrot przelewem"` → dokładnie ta treść.
+  - `tests/unit/tools/pending-approval-compat.test.ts`:
+    - dla każdego pliku z `tests/fixtures/pending-approvals/` schemat narzędzia `tool` przyjmuje `args`;
+    - każde narzędzie z `APPROVAL_POLICY` ma co najmniej jeden plik.
+  - `request-refund.v1.json`: `{ "tool": "request_refund", "version": 1, "args": { "ticketId": "T-1001", "amountMinor": 25000, "reason": "Podwójne obciążenie za tę samą fakturę" } }`.
+- [ ] **Step 2:** Run `npm test` → FAIL.
+- [ ] **Step 3:** Zaimplementuj i dopisz zasadę do `AGENTS.md`.
+- [ ] **Step 4:** Run `npm test && npm run lint` → PASS.
+- [ ] **Step 5: Commit** — `fix(approvals): answer after a blocked tool call, default reject message, pin pending approval args`

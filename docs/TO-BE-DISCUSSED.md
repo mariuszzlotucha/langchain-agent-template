@@ -40,8 +40,9 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T20 | Przykłady w opisach narzędzi | Dodać tylko, gdy eval z 11.18 pokaże błędy wyboru | Po pierwszym przebiegu 11.18 | Zespół |
 | T21 | Prompt podsumowania rozmowy | Własny `summaryPrompt`, który przepisuje ticket, kwoty i decyzje dosłownie | Przyjęte, zadanie 11.23 | Zespół |
 | T22 | Evaluator-optimizer dla szkicu w triage | Tylko po pomiarze: eval szkiców, najwyżej 2 rundy | Po evalu szkiców triage | Zespół |
+| T23 | Czas życia czekającego zatwierdzenia | 7 dni, potem odrzucenie z audytem; audyt także przy usuwaniu rozmowy | Przed zadaniem 11.17 | Właściciel produktu |
 
-Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
+Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeba rozstrzygnąć przed zadaniem 11.17, bo usuwanie rozmów kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
 ---
 
@@ -461,6 +462,29 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T3, T6, T
   - **Zmiana w planie:** nowy dataset szkiców triage i ewaluator kryteriów, gdy zespół zdecyduje o evalu. Węzeł ewaluatora jako krok workflow (kod decyduje o pętli), z `PROMPTS.draft_review` w rejestrze z zadania 11.5.
   - **Wrócić, gdy:** pracownicy często poprawiają szkice przed wysłaniem albo odrzucają je.
 
+## T23. Czas życia czekającego zatwierdzenia
+
+- **Pytanie:** jak długo zwrot może czekać na zatwierdzenie i co dzieje się potem?
+- **Kontekst:**
+  - źródło: `Hendrixer/harness-engineering`, lekcja 7. Przepływ czeka na decyzję najwyżej dobę (`DBOS.recv` z `APPROVAL_TIMEOUT_S = 86_400`). Brak decyzji w tym czasie oznacza odrzucenie;
+  - u nas przerwanie czeka w checkpoincie bez limitu. Zadanie 11.17 usuwa rozmowy nieaktywne dłużej niż `CONVERSATION_RETENTION_DAYS` (w T7 proponuję 21 dni). Razem z rozmową znika czekający zwrot, a audyt nie zapisuje, co się z nim stało;
+  - narzędzie przy wykonaniu sprawdza status ticketu i pozostałą kwotę (zadanie 5.2), więc stara decyzja nie zwróci więcej, niż zostało. Nie wie jednak, że klient dostał pieniądze innym kanałem albo że sprawa się zmieniła;
+  - wiek przerwania daje `createdAt` ostatniego checkpointu z `getState()`.
+- **Opcje:**
+  1. Bez limitu: zatwierdzenie czeka do usunięcia rozmowy.
+  2. Limit `APPROVAL_TTL_HOURS`. Decyzja dla starszego przerwania wznawia bieg z odrzuceniem „Zatwierdzenie wygasło” i zwraca `409 APPROVAL_EXPIRED`. Audyt `approval.decided` dostaje `outcome: "expired"`.
+  3. Tylko widoczność: metryka wieku najstarszego czekającego zatwierdzenia i alert, bez wygaszania.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2 z limitem 168 godzin (7 dni). Dodatkowo skrypt usuwania z zadania 11.17 zapisuje `approval.decided` z `outcome: "expired"` dla każdej usuwanej rozmowy z czekającym zatwierdzeniem.
+  - **Dlaczego:** decyzja po tygodniu opiera się na obrazie sprawy sprzed tygodnia. 7 dni obejmuje weekend i krótki urlop osoby zatwierdzającej. Audyt przy usuwaniu zamyka lukę, w której zwrot znika bez śladu. Opcja 3 wymaga zapytania po wszystkich wątkach, a nic nie rozstrzyga.
+  - **Zmiana w planie:**
+    - `APPROVAL_TTL_HOURS` (int 1–8760, domyślnie `168`) w `envSchema`, `.env.example` i `buildStartupSummary`;
+    - w `decide` (zadanie 7.5) między krokiem 1 a 2 sprawdzenie wieku przerwania;
+    - `outcome: "expired"` w audycie `approval.decided` i kod `APPROVAL_EXPIRED` w tabeli błędów (409);
+    - w `purgeExpiredConversations` (zadanie 11.17) audyt przed `deleteThread` dla wątków z `getPendingApprovals` ≠ `[]`, z `actorIdHash: "system"`;
+    - testy: decyzja po 169 godzinach (`Clock` z zadania 2.2) → 409, brak zwrotu, audyt `expired`; usunięcie rozmowy z czekającym zatwierdzeniem → audyt `expired`.
+  - **Wrócić, gdy:** osoby zatwierdzające działają rzadziej niż raz w tygodniu albo pracownicy zgłaszają wygasłe zatwierdzenia.
+
 ---
 
 ## Zmiany w planie po przyjęciu rekomendacji
@@ -481,5 +505,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T3, T6, T
 | T20 | 5.2 | Przykłady w opisach narzędzi po wyniku 11.18 | Czeka na pomiar |
 | T21 | 5.3, 11.5, 11.19 | `PROMPTS.summary` i eval po podsumowaniu | W planie: zadanie 11.23 |
 | T22 | 6.1, 11.5 | Eval szkiców triage, potem ewaluator bez pętli | Czeka na eval |
+| T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Czeka na decyzję |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
