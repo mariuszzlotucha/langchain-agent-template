@@ -12,3 +12,8 @@ coverage/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# om-setup-agent-pipeline: QA run artifacts
+.ai/qa/artifacts_*/
+.ai/qa/test-env.json
+.ai/qa/test-env.env
