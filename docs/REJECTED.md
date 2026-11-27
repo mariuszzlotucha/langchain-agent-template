@@ -64,3 +64,14 @@ Numery punktów odnoszą się do `docs/OCENA-I-DOBRE-PRAKTYKI.md`, sekcja 7.1, c
 |---|---|---|---|
 | R25 | Klient MCP przez stdio | Konfiguracja ze zmiennych środowiskowych uruchamiałaby dowolne procesy na serwerze. Zadanie 11.15 łączy się tylko przez HTTP. | Gdy serwer MCP będzie częścią obrazu aplikacji, a komenda będzie wpisana w kod, nie w konfigurację. |
 | R26 | Narzędzia MCP z efektem ubocznym | Wymagają HITL, idempotencji i audytu po stronie systemu zewnętrznego. Zadanie 11.15 ładuje tylko narzędzia z listy dozwolonych i zakłada, że tylko odczytują dane. | Gdy pojawi się konkretna akcja w systemie zewnętrznym. Wtedy narzędzie z `interruptOn` i kluczem idempotencji. |
+
+## 6. Z repozytorium `Hendrixer/ai-engineering-fundamentals`
+
+Przegląd z 2026-11-27. Przyjęte koncepcje są w zadaniu 11.23 i w punktach T8 i T17–T21 w `docs/TO-BE-DISCUSSED.md`. Rejestr narzędzi i sandbox do kodu repozytorium też odrzuca; u nas to R21 i R12.
+
+| # | Pozycja | Dlaczego nie | Kiedy wrócić |
+|---|---|---|---|
+| R27 | Narzędzia wykonywane po stronie klienta (narzędzie bez `execute`, które pauzuje pętlę agenta do odpowiedzi przeglądarki) | Szablon nie ma frontendu, a stan potrzebny agentowi (tickety, zwroty, baza wiedzy) jest na serwerze. Pauzę pętli na decyzję człowieka już daje HITL z checkpointerem. | Gdy powstanie interfejs, w którym agent musi odczytać stan istniejący tylko u klienta, np. otwarty formularz albo zaznaczenie. |
+| R28 | Narzędzia wsadowe do edycji wielu elementów w jednym wywołaniu | U nich to edycja kanwy. U nas jedyna akcja z efektem ubocznym to zwrot, a limit `refundRunLimit: 1` celowo pozwala na jeden zwrot na bieg. | Gdy pojawi się akcja na wielu obiektach bez efektu finansowego, np. zmiana statusu kilku ticketów. |
+| R29 | Braintrust jako platforma evali | Plan używa LangSmith do trace'ów, datasetów, eksperymentów i feedbacku. Druga platforma to drugi dostawca danych i druga umowa powierzenia. | Gdy zespół docelowy używa już Braintrust. |
+| R30 | Kompaktowanie historii według liczby znaków z podsumowaniem jako wiadomością systemową | Plan ma `summarizationMiddleware` z licznikiem tokenów i własnym promptem (zadanie 11.23). Podsumowanie jako wiadomość systemowa nadałoby tekstowi z wyników narzędzi rangę instrukcji systemu. | — |
