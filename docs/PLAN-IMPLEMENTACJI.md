@@ -213,7 +213,8 @@ Każdy etap kończy się zielonym `npm run typecheck && npm run lint && npm test
   - `ARCHITECTURE_RULES: readonly ImportRule[]`
   - `listImports(source: string): string[]`
   - `findViolations(files: ReadonlyArray<{ path: string; source: string }>, rules: readonly ImportRule[]): string[]`
-  - `readSourceFiles(dir: string): Promise<Array<{ path: string; source: string }>>` — ścieżki POSIX względne do katalogu głównego repozytorium
+  - `REPO_ROOT: string` — katalog główny repozytorium liczony z `import.meta.url`, niezależny od katalogu roboczego
+  - `readSourceFiles(dir: string, root: string = REPO_ROOT): Promise<Array<{ path: string; source: string }>>` — pliki `.ts`, `.mts`, `.cts` i `.tsx` bez `node_modules`; ścieżki POSIX względne do `root`
 
 - [ ] **Step 1: Podziel testy na projekty Vitest**
 
@@ -273,18 +274,18 @@ Expected: FAIL, bo moduł `../support/import-graph.js` nie istnieje.
 
 - [ ] **Step 4: Zaimplementuj `tests/support/import-graph.ts`**
 
-`listImports` łapie `import … from "x"`, `export … from "x"`, `import "x"` oraz `import("x")`. Reguły:
+`listImports` łapie `import … from "x"` (także `import type` i import na kilka linii), `export … from "x"`, `import "x"`, `import("x")` (także z atrybutami importu, komentarzem przed literałem i literałem w backtickach bez interpolacji) oraz `import x = require("x")`. Reguły:
 - `^src/(?!api/)` zabrania `^@nestjs/`;
-- `^src/domain/` zabrania `^(langchain|@langchain/|@nestjs/|langsmith|pg$)`;
+- `^src/domain/` zabrania `^(langchain|@langchain/|@nestjs/|langsmith|pg(?:/|$))`, więc także podścieżek `pg/…`;
 - `^src/` zabrania `(^|/)tests/`;
-- `^src/graphs/` zabrania tekstu `\bAnnotation\b`.
+- `^src/graphs/` zabrania tekstu `\b\w*Annotation\b`, więc także `MessagesAnnotation`.
 
 Format komunikatu dla importu: `` `${path}: "${spec}" (${reason})` ``. Dla tekstu: `` `${path}: ${match} (${reason})` ``.
 
 - [ ] **Step 5: Uruchom testy**
 
 Run: `npm test`
-Expected: PASS, 6 testów.
+Expected: PASS, 20 testów (testy z kroku 2 oraz testy form importu, `readSourceFiles` i `REPO_ROOT` z `.ai/specs/2026-11-27-architecture-boundary-tests.md`).
 
 - [ ] **Step 6: Commit** — `test: add architecture boundary rules and split unit/integration projects`
 

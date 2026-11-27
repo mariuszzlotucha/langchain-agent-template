@@ -89,5 +89,5 @@ Użyte w propozycji T7. Wymaga potwierdzenia przez dział prawny.
 
 | Narzędzie | Do czego | Gdzie opisane |
 |---|---|---|
-| Cezar (`@open-mercato/cezar` 0.20.0) | Kokpit do zadań agentów, raporty wpływu zmian (`cezar impact`, skill `change-impact`) | `CLAUDE.md`, zadanie 11.22 (`AGENTS.md`) |
-| Skille Open Mercato (`om-*`, 74 skille w `~/.claude/skills`) | Proces od specyfikacji przez implementację do PR i przeglądu | `CLAUDE.md`, zadanie 11.22 (`AGENTS.md`) |
+| Cezar (`@open-mercato/cezar` 0.20.0) | Kokpit do zadań agentów, raporty wpływu zmian (`cezar impact`, skill `change-impact`) | `CLAUDE.md`, `docs/CEZAR-I-OPEN-MERCATO.md`, zadanie 11.22 (`AGENTS.md`) |
+| Skille Open Mercato (`om-*`, 74 skille w `~/.claude/skills`) | Proces od specyfikacji przez implementację do PR i przeglądu | `CLAUDE.md`, `docs/CEZAR-I-OPEN-MERCATO.md`, zadanie 11.22 (`AGENTS.md`) |

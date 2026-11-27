@@ -4,6 +4,7 @@
 
 - **Cezar** (`@open-mercato/cezar`, CLI `cezar`): lokalny kokpit do zadań agentów w tym repozytorium. Zadania uruchamiamy przez `cezar` (GUI) albo `cezar run "<zadanie>"`. Raport wpływu zmiany: `cezar impact` i skill `change-impact`.
 - **Skille Open Mercato** (`om-*`): proces od specyfikacji do PR. Gdy nie wiadomo, którego użyć, zacznij od `om-help`.
+- Jak pracować z oboma narzędziami, liniowo i równolegle: `docs/CEZAR-I-OPEN-MERCATO.md`.
 
 ## Przegląd nowego źródła
 
