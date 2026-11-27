@@ -3992,7 +3992,8 @@ Trzy drobne zmiany z decyzji w `docs/TO-BE-DISCUSSED.md` (T7, T11 i T12) i mapa 
 
 **Files:**
 - Modify: `src/config/env.ts`, `src/tools/request-refund.tool.ts`, `README.md`
-- Create: `AGENTS.md`, `CLAUDE.md`, `docs/WZORCE-AGENTOWE.md`
+- Create: `AGENTS.md`, `docs/WZORCE-AGENTOWE.md`
+- Modify: `CLAUDE.md`
 - Modify (testy): `tests/unit/config/env.test.ts`, `tests/unit/tools/request-refund.test.ts`, `tests/unit/workflows/refund.workflow.test.ts`
 
 **Interfaces:**
@@ -4014,7 +4015,7 @@ Zasady:
   - twarde zasady: odnośnik do README, sekcja 2, i trzy najważniejsze: uprawnienia w kodzie narzędzia, nie w prompcie; zwrot z efektem ubocznym tylko przez workflow i HITL; nowe zmienne środowiskowe w `envSchema`, `.env.example` i `buildStartupSummary`;
   - nowe zmiany: folder `context/changes/<id>/` z narzędzi `10x`; decyzje architektoniczne: ADR w `docs/adr/`;
   - odnośniki do `docs/PLAN-IMPLEMENTACJI.md`, `docs/REJECTED.md` i `docs/TO-BE-DISCUSSED.md`.
-- **`CLAUDE.md`** zawiera jedną linię `@AGENTS.md`, więc Claude Code czyta ten sam plik.
+- **`CLAUDE.md`** istnieje już z zasadą przeglądu nowych źródeł. Na początku dochodzi linia `@AGENTS.md`, więc Claude Code czyta ten sam plik.
 - **README**, sekcja 1: `AGENTS.md`, `CLAUDE.md` i `docs/WZORCE-AGENTOWE.md` w drzewie.
 - **`docs/WZORCE-AGENTOWE.md`** (źródło taksonomii: `sgoldfarb2-fem/practical-ai-agents-code-exercise`, lista w `docs/ZRODLA.md`):
   - podział: **workflow**, gdy kod decyduje o krokach, i **agent**, gdy LLM wybiera następny krok w pętli;
@@ -4033,7 +4034,7 @@ Zasady:
   - `loadEnv({ ...base, FALLBACK_MODEL: "azure_openai:gpt-4.1-mini" })` przechodzi; `MODEL: "OpenAI:gpt-4.1"` → błąd na ścieżce `MODEL`.
   - `request_refund` z `reason: "Klient jan@example.com, uszkodzony towar"` → workflow dostaje `reason: "Klient [EMAIL], uszkodzony towar"`, a audyt `refund.executed` ma ten sam `details.reason`.
 - [ ] **Step 2:** Run `npm test` → FAIL.
-- [ ] **Step 3:** Zaimplementuj i napisz `AGENTS.md`, `CLAUDE.md`, `docs/WZORCE-AGENTOWE.md` oraz zmianę w README.
+- [ ] **Step 3:** Zaimplementuj, napisz `AGENTS.md` i `docs/WZORCE-AGENTOWE.md`, dopisz `@AGENTS.md` do `CLAUDE.md` i zmień README.
 - [ ] **Step 4:** Run `npm test && npm run lint` → PASS. Ręcznie: każda ścieżka z `AGENTS.md` i `docs/WZORCE-AGENTOWE.md` jest w `git ls-files`.
 - [ ] **Step 5: Commit** — `fix(refunds): redact refund reasons, allow underscore provider prefixes, add AGENTS.md and an agent pattern map`
 
