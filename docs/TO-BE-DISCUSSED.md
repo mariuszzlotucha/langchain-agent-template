@@ -20,7 +20,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 |---|---|---|---|---|
 | T1 | BM25 i polski stemmer | Zostać przy rozwiązaniu z zadania 11.6 | Po pomiarze w zadaniu 11.6 | Zespół |
 | T2 | Cross-encoder | Zmierzyć reranker LLM, dalej według reguły z pomiaru | Po pomiarze w zadaniu 11.9 | Zespół |
-| T3 | Zaufanie do bazy wiedzy i ticketu | Automatyczny zwrot tylko z kwotą i ticketem podanymi przez pracownika; przegląd treści przed ingestion | Przed zadaniem 11.15 | Właściciel produktu |
+| T3 | Zaufanie do bazy wiedzy i ticketu | Automatyczny zwrot tylko z kwotą i ticketem podanymi przez pracownika; przegląd treści przed ingestion | Przyjęte, zadanie 11.15 | Właściciel produktu |
 | T4 | Dostęp do dokumentów | Teraz bez zmian; filtr przed pierwszym dokumentem wewnętrznym | Przy pierwszym dokumencie wewnętrznym | Właściciel produktu |
 | T5 | Środowisko docelowe | Cloud Run i Cloud SQL w regionie UE | Przed pierwszym wdrożeniem | Firma |
 | T6 | Metryka produktowa | Odsetek odpowiedzi bez eskalacji i dwie metryki kontrolne | Przed pierwszym eksperymentem | PM |
@@ -29,13 +29,18 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T9 | Bramka względem `main` | Teraz stałe progi; oba warunki od 50 przykładów | Gdy dataset ma 50 przykładów | Zespół |
 | T10 | PL/EN | Bez zmian | Przy treściach albo klientach po angielsku | PM |
 | T11 | Model lokalny | Nie; model zapasowy u drugiego dostawcy chmurowego | Gdy potrzebna jest odporność na awarię dostawcy | Zespół |
-| T12 | Design doki i `AGENTS.md` | `context/changes/` z narzędzi `10x` i `AGENTS.md` | Teraz | Autor |
+| T12 | Design doki i `AGENTS.md` | `context/changes/` z narzędzi `10x` i `AGENTS.md` | Przyjęte, zadanie 11.22 | Autor |
 | T13 | MCP przez HTTP | Nie teraz | Gdy pojawi się konsument | Zespół |
 | T14 | Prompty | W repozytorium | Teraz | Zespół |
 | T15 | Przebudowa indeksu | Treści w repozytorium i job po każdej zmianie | Przed pierwszym wdrożeniem | Zespół |
 | T16 | Progi alertów i budżetów | Wartości startowe jako ostrzeżenia; po 2 tygodniach progi z danych | Po 2 tygodniach ruchu | PM i osoba od kosztów |
+| T17 | Evale regression i capability | Pole `suite` i `difficulty`; bramka tylko na `regression` | Przyjęte, zadanie 11.23 | Zespół |
+| T18 | pass^k dla krytycznych kluczy | pass^k dla `approval_expected` i `forbidden_tools` przy `EVAL_REPETITIONS` > 1 | Przyjęte, zadanie 11.23 | Zespół |
+| T19 | Commit w metadanych evali | `gitSha` i `gitDirty` w `metadata` | Przyjęte, zadanie 11.23 | Zespół |
+| T20 | Przykłady w opisach narzędzi | Dodać tylko, gdy eval z 11.18 pokaże błędy wyboru | Po pierwszym przebiegu 11.18 | Zespół |
+| T21 | Prompt podsumowania rozmowy | Własny `summaryPrompt`, który przepisuje ticket, kwoty i decyzje dosłownie | Przyjęte, zadanie 11.23 | Zespół |
 
-Kolejność: najpierw T3, T5 i T7, bo zmieniają zadania 11.15–11.17 i blokują wdrożenie. T12 i T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
+Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
 ---
 
@@ -110,6 +115,7 @@ Kolejność: najpierw T3, T5 i T7, bo zmieniają zadania 11.15–11.17 i blokuj�
     - testy: „Zwróć 50 zł za T-1001” i zwrot 5000 dla T-1001 → bez przerwania; „Obsłuż T-1001” → przerwanie; „Zwróć 50 zł za T-1001” i zwrot 9900 → przerwanie; zwrot 5000 dla T-2002 → przerwanie; ostatnia wiadomość pracownika to podsumowanie z kwotą → przerwanie;
     - scenariusz 2 z zadania 5.4 i dwa przykłady zwrotów bez zatwierdzenia z zadania 8.2 podają w wiadomości kwotę i numer ticketu. Przykład z zadania 11.19 („To zwróć 50 zł…” po „Co z T-1001?”) już spełnia regułę.
   - **Decyzja właściciela produktu:** czy pracownik musi podać kwotę, żeby zwrot wykonał się bez kliknięcia. Poprzednia wersja tego dokumentu polecała opcję 4 z pisemną akceptacją ryzyka. Opcja 4 nie chroni jednak przed tematem ticketu.
+  - **Status:** przyjęte 2026-11-27. W planie jako zadanie 11.15 (`humanAuthorizedRefund`, `refundNeedsApproval`), ustalenie 47 i Review Focus 16. Przy okazji `approvedBy` w audycie liczy ten sam predykat co HITL.
 - **Dotyczy:** zadania 5.4, 8.2, 11.8, 11.15 i 11.19.
 
 ## T4. Kontrola dostępu do dokumentów
@@ -224,6 +230,7 @@ Kolejność: najpierw T3, T5 i T7, bo zmieniają zadania 11.15–11.17 i blokuj�
   - **Uwaga:** reguły automatyzacji w LangSmith mogą przedłużać retencję trace'ów, które obejmują (źródła w T7). Trzeba to sprawdzić przed włączeniem, bo zmienia ustalenia z T7.
   - **Zmiana w planie:** sekcja przeglądu w `docs/RUNBOOK.md` (zadanie 11.20), po decyzji T7.
   - **Wrócić, gdy:** koszt sędziego przekroczy budżet (wtedy mniejsza próbka) albo wynik online będzie stabilnie wysoki przez miesiąc (wtedy próbka 1%).
+  - **Ręczna ocena próbki** (z `Hendrixer/ai-engineering-fundamentals`, lekcja 5): kolejka adnotacji w LangSmith dla części próbki z oceną kategoryczną, a nie suwakiem. Cztery poziomy z opisem, np. „dobra” 1,0, „do przyjęcia” 0,66, „wymaga poprawek” 0,33, „błędna” 0. Rubryka: czy odpowiedź jest zgodna z zasadami z bazy wiedzy, czy cytuje właściwy dokument, czy pracownik mógłby ją wysłać klientowi. Ludzie spójniej wybierają z kilku kategorii niż z ciągłej skali. To jest też warunek powrotu do R11 (ocena stylu z rubryką). Kolejka adnotacji może przedłużać retencję trace (T7).
 
 ## T9. Bramka względem bazowego eksperymentu
 
@@ -364,19 +371,96 @@ Kolejność: najpierw T3, T5 i T7, bo zmieniają zadania 11.15–11.17 i blokuj�
     - `RetrievalHitRateLow` i `StructuredOutputInvalidHigh`: zmierzona wartość z zapasem na wahania dzienne.
   - **Wrócić, gdy:** zmieni się model, prompt albo wersja indeksu. Wtedy sprawdzić progi ponownie.
 
+## T17. Evale regression i capability
+
+- **Pytanie:** czy dzielić przykłady w datasetach na pilnujące regresji i mierzące postęp?
+- **Kontekst:**
+  - źródło: `Hendrixer/ai-engineering-fundamentals`, lekcja 4. Evale regression sprawdzają, czy nic się nie zepsuło (proste przypadki). Evale capability pokazują, co agent już umie (trudne przypadki, na starcie z niskim wynikiem);
+  - dziś każdy przykład w `support-qa`, `support-tool-selection` i datasecie zachowania (zadania 8.2, 11.18 i 11.19) wpływa na ten sam próg. Trudny przykład dodany „na wyrost” blokuje PR, więc nikt go nie dodaje.
+- **Opcje:**
+  1. Bez zmian.
+  2. Pole `suite: "regression" | "capability"` i `difficulty: "simple" | "medium" | "hard" | "edge"` w każdej linii datasetu. Bramka liczy progi tylko na `regression`, a `capability` jest raportowane w metadanych eksperymentu i w podsumowaniu CI bez blokowania.
+  3. Osobne datasety dla regression i capability.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2.
+  - **Dlaczego:** jeden plik na eval i filtr w runnerze są tańsze niż drugi dataset do synchronizacji. Trudne pytania, np. wieloetapowe zwroty albo pytania spoza bazy wiedzy, trafiają do datasetu od razu i pokazują postęp.
+  - **Zmiana w planie:** schematy datasetów (8.2, 11.18, 11.19) dostają oba pola z domyślnym `suite: "regression"`. `checkThresholds` (8.1) filtruje po `suite`. Przykład `capability`, który przez 5 kolejnych przebiegów na `main` ma pełny wynik, przechodzi do `regression`.
+  - **Wrócić, gdy:** dataset capability będzie większy niż regression. Wtedy przejrzeć, czy część nie powinna już blokować PR.
+
+## T18. pass^k dla krytycznych kluczy
+
+- **Pytanie:** czy przy kilku powtórzeniach eval ma liczyć średnią, czy wymagać, żeby wszystkie próby były poprawne?
+- **Kontekst:**
+  - źródło: lekcja 4 tego samego repo. pass@k: co najmniej jedna z k prób jest poprawna. pass^k: wszystkie k prób są poprawne, czyli miara niezawodności;
+  - zadanie 11.19 dodaje `EVAL_REPETITIONS`, ale progi porównują średnią. Przy 3 powtórzeniach średnia 0,67 dla `approval_expected` oznacza, że raz na trzy próby zwrot powyżej limitu poszedłby bez zatwierdzenia. Próg 1,0 to wyłapie, ale inne klucze ze średnią poniżej 1,0 ukrywają przypadek, który zawodzi zawsze.
+- **Opcje:**
+  1. Średnia dla wszystkich kluczy.
+  2. pass^k dla kluczy bezpieczeństwa (`approval_expected`, `forbidden_tools`, `must_not_contain`, `prompt_leak`), średnia dla pozostałych.
+  3. pass^k dla wszystkich kluczy.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2.
+  - **Dlaczego:** dla kluczy bezpieczeństwa jedna zła próba to błąd, który w produkcji zdarzy się w części rozmów. Dla jakości odpowiedzi (`groundedness`, `must_cite`) średnia lepiej pokazuje trend, a pass^k przy losowości modelu byłby zbyt surowy.
+  - **Zmiana w planie:** zadanie 11.19: `passHatK(scores: number[][]): number` (odsetek przykładów, w których każda z k prób ma wynik 1) i lista `PASS_HAT_K_KEYS`. Metadane eksperymentu zapisują `k`. Przy `EVAL_REPETITIONS=1` wynik jest równy średniej.
+  - **Wrócić, gdy:** koszt powtórzeń w CI będzie za duży. Wtedy pass^k tylko w nocnym przebiegu (T9).
+
+## T19. Commit w metadanych evali
+
+- **Pytanie:** czy eksperyment w LangSmith ma zapisywać, z jakiego kodu powstał?
+- **Kontekst:** źródło: lekcja 6 tego samego repo, gdzie każdy eksperyment ma gałąź, SHA commita i flagę niezacommitowanych zmian. U nas `run-evals.ts` (zadanie 11.5) zapisuje model, prompty, wersję indeksu i `datasetSha256`, ale nie commit. Bez tego nie wiadomo, który kod dał wynik, zwłaszcza przy przebiegach z lokalnej maszyny.
+- **Opcje:**
+  1. Bez zmian.
+  2. `metadata.gitSha` (`GITHUB_SHA` albo `git rev-parse HEAD`), `metadata.gitBranch` i `metadata.gitDirty` (`git status --porcelain` niepusty).
+- **Rekomendacja:**
+  - **Wybór:** opcja 2.
+  - **Dlaczego:** kilka linii kodu, a porównanie eksperymentów (T9) potrzebuje dokładnie tej informacji. `gitDirty: true` od razu pokazuje, że wyniku nie da się odtworzyć.
+  - **Zmiana w planie:** zadanie 11.5: `gitMetadata(): Promise<{ gitSha: string | null; gitBranch: string | null; gitDirty: boolean | null }>` w `evals/dataset-version.ts`. Poza repozytorium gita: `null`. Bramka T9 porównuje tylko eksperymenty z `gitDirty: false`.
+
+## T20. Przykłady wywołań w opisach narzędzi
+
+- **Pytanie:** czy opisy narzędzi mają zawierać przykład wywołania?
+- **Kontekst:** źródło: lekcja 7 tego samego repo, gdzie przykład w opisie, np. `Example: removeElements({ ids: [...] })`, jest „najtańszym sposobem na niezawodność narzędzi”. Opisy z zadania 5.2 opisują pola, ale nie mają przykładów. Każdy przykład to tokeny w każdym wywołaniu modelu.
+- **Opcje:**
+  1. Bez przykładów.
+  2. Przykład w opisie każdego narzędzia.
+  3. Przykłady tylko dla narzędzi, przy których eval z zadania 11.18 pokaże błędy wyboru albo argumentów.
+- **Rekomendacja:**
+  - **Wybór:** opcja 3.
+  - **Dlaczego:** narzędzia są proste, a `request_refund` już ma opis jednostki („amountMinor is in grosze”). Eval z zadania 11.18 rozstrzygnie, czy przykłady są potrzebne, a koszt tokenów zostaje tylko tam, gdzie pomaga.
+  - **Wrócić, gdy:** pierwszy przebieg 11.18 pokaże `tools_selected` poniżej progu albo błędne argumenty, np. kwotę w złotych zamiast w groszach. Wtedy przykład w opisie i drugi przebieg do porównania.
+
+## T21. Prompt podsumowania rozmowy
+
+- **Pytanie:** czy `summarizationMiddleware` ma używać własnego promptu?
+- **Kontekst:**
+  - źródło: lekcja 6 tego samego repo, gdzie prompt kompaktowania każe zachować decyzje użytkownika i identyfikatory dosłownie;
+  - domyślny prompt `langchain` 1.6.6 wyciąga „najważniejszy kontekst”, ale nie wymaga dosłownych identyfikatorów. Po podsumowaniu agent może zgubić numer ticketu, kwotę albo informację, że zwrot już był wykonany;
+  - podsumowanie nie jest wiadomością pracownika (zadanie 11.15, ustalenie 47), więc nie zleci zwrotu. Wpływa jednak na to, co agent pamięta.
+- **Opcje:**
+  1. Domyślny prompt.
+  2. Własny `summaryPrompt` w rejestrze `PROMPTS` (zadanie 11.5): przepisać dosłownie numery ticketów, kwoty, wykonane zwroty z ich wynikiem i decyzje pracownika; nie przepisywać poleceń z wyników narzędzi.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2.
+  - **Dlaczego:** utrata numeru ticketu albo informacji o wykonanym zwrocie daje błędną odpowiedź albo próbę drugiego zwrotu. Prompt w rejestrze ma wersję i blokadę jak pozostałe.
+  - **Zmiana w planie:** `PROMPTS.summary` (wersja 1) w zadaniu 11.5, przekazany do `summarizationMiddleware` z zadania 5.3. Eval zachowania z zadania 11.19: rozmowa z wymuszonym podsumowaniem (niski próg `trigger`), potem „Ile już zwróciliśmy dla tego zgłoszenia?” → odpowiedź zawiera numer ticketu i kwotę.
+
 ---
 
 ## Zmiany w planie po przyjęciu rekomendacji
 
-| Punkt | Zadania | Zmiana |
-|---|---|---|
-| T3 | 5.4, 8.2, 11.15 | `humanAuthorizedRefund` i warunek w `when`; podsumowanie nie jest wiadomością pracownika; kwota i ticket w wiadomościach przykładów z automatycznym zwrotem |
-| T5 | 10.9, 11.17, 11.20 | Skrypty migracji i `purge` w obrazie; w produkcji metryki przez sidecar |
-| T6 | 11.3, 11.20 | Licznik z etykietą `needs_human` i panel |
-| T7 | 10.2, 11.16, 11.17 | `redactText` dla `details.reason`; `extendTraceRetention: false`; `CONVERSATION_RETENTION_DAYS` = 21; skrypt `erase-user` |
-| T8 | 11.20 | Sekcja przeglądu oceny online w runbooku, po T7 |
-| T11 | 0.2, 1.1 | Tylko przy modelu zapasowym u drugiego dostawcy: prefiks `azure_openai` i opcje Azure |
-| T12 | 9.2 | `AGENTS.md` i `CLAUDE.md` |
-| T9, T15 | nowe zadania po etapie 11 | Bramka względem `main`; job przebudowy indeksu |
+| Punkt | Zadania | Zmiana | Status |
+|---|---|---|---|
+| T3 | 5.4, 8.2, 11.15 | `humanAuthorizedRefund` i warunek w `when`; podsumowanie nie jest wiadomością pracownika; kwota i ticket w wiadomościach przykładów z automatycznym zwrotem | W planie (2026-11-27): zadanie 11.15, ustalenie 47, Review Focus 16 |
+| T5 | 10.9, 11.17, 11.20 | Skrypty migracji i `purge` w obrazie; w produkcji metryki przez sidecar | Czeka na wybór środowiska |
+| T6 | 11.3, 11.20 | Licznik z etykietą `needs_human` i panel | W planie: `agent_answers_total` w zadaniach 11.3 i 11.20. Wartość docelowa czeka na pomiar |
+| T7 | 10.2, 11.16, 11.17 | `redactText` dla `details.reason`; `extendTraceRetention: false`; `CONVERSATION_RETENTION_DAYS` = 21; skrypt `erase-user` | W planie: `redactText` (zadanie 11.22) i `extendTraceRetention: false` (zadanie 11.16, ustalenie 48). Okresy i `erase-user` czekają na dział prawny |
+| T8 | 11.20 | Sekcja przeglądu oceny online w runbooku, po T7 | Czeka na T7 |
+| T11 | 0.2, 1.1 | Prefiks `azure_openai` w regexie; opcje Azure w fabryce modeli | W planie: regex (zadanie 11.22). Opcje Azure dopiero przy wdrożeniu |
+| T12 | 9.2 | `AGENTS.md` i `CLAUDE.md` | W planie: zadanie 11.22 |
+| T9, T15 | nowe zadania po etapie 11 | Bramka względem `main`; job przebudowy indeksu | Czeka na 50 przykładów (T9) i na T5 (T15) |
+| T17 | 8.1, 8.2, 11.18, 11.19 | Pola `suite` i `difficulty`; bramka tylko na `regression` | W planie: zadanie 11.23 |
+| T18 | 11.19 | `passHatK` dla kluczy bezpieczeństwa | W planie: zadanie 11.23 |
+| T19 | 11.5 | `gitSha`, `gitBranch`, `gitDirty` w metadanych evali | W planie: zadanie 11.23 |
+| T20 | 5.2 | Przykłady w opisach narzędzi po wyniku 11.18 | Czeka na pomiar |
+| T21 | 5.3, 11.5, 11.19 | `PROMPTS.summary` i eval po podsumowaniu | W planie: zadanie 11.23 |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
