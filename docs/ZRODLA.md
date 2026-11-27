@@ -84,3 +84,10 @@ Użyte w propozycji T7. Wymaga potwierdzenia przez dział prawny.
 | RODO, art. 12 ust. 3 | Miesięczny termin odpowiedzi na żądanie |
 | RODO, art. 17 ust. 3 lit. b i e | Wyjątki od prawa do usunięcia danych |
 | RODO, motyw 26 | Dane spseudonimizowane to nadal dane osobowe |
+
+## 8. Narzędzia pracy
+
+| Narzędzie | Do czego | Gdzie opisane |
+|---|---|---|
+| Cezar (`@open-mercato/cezar` 0.20.0) | Kokpit do zadań agentów, raporty wpływu zmian (`cezar impact`, skill `change-impact`) | `CLAUDE.md`, zadanie 11.22 (`AGENTS.md`) |
+| Skille Open Mercato (`om-*`, 74 skille w `~/.claude/skills`) | Proces od specyfikacji przez implementację do PR i przeglądu | `CLAUDE.md`, zadanie 11.22 (`AGENTS.md`) |

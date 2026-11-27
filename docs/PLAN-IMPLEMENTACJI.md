@@ -4035,6 +4035,7 @@ Zasady:
   - mapa katalogów z README, sekcja 1, w skrócie;
   - twarde zasady: odnośnik do README, sekcja 2, i trzy najważniejsze: uprawnienia w kodzie narzędzia, nie w prompcie; zwrot z efektem ubocznym tylko przez workflow i HITL; nowe zmienne środowiskowe w `envSchema`, `.env.example` i `buildStartupSummary`;
   - nowe zmiany: folder `context/changes/<id>/` z narzędzi `10x`; decyzje architektoniczne: ADR w `docs/adr/`;
+  - narzędzia agentów: Cezar (`cezar`, `cezar run`, `cezar impact`) i skille Open Mercato (`om-*`, start od `om-help`), tak jak w `CLAUDE.md`;
   - odnośniki do `docs/PLAN-IMPLEMENTACJI.md`, `docs/REJECTED.md` i `docs/TO-BE-DISCUSSED.md`.
 - **`CLAUDE.md`** istnieje już z zasadą przeglądu nowych źródeł. Na początku dochodzi linia `@AGENTS.md`, więc Claude Code czyta ten sam plik.
 - **README**, sekcja 1: `AGENTS.md`, `CLAUDE.md` i `docs/WZORCE-AGENTOWE.md` w drzewie.

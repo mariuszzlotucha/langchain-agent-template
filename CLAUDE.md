@@ -1,5 +1,10 @@
 # Zasady pracy w tym repozytorium
 
+## Narzędzia
+
+- **Cezar** (`@open-mercato/cezar`, CLI `cezar`): lokalny kokpit do zadań agentów w tym repozytorium. Zadania uruchamiamy przez `cezar` (GUI) albo `cezar run "<zadanie>"`. Raport wpływu zmiany: `cezar impact` i skill `change-impact`.
+- **Skille Open Mercato** (`om-*`): proces od specyfikacji do PR. Gdy nie wiadomo, którego użyć, zacznij od `om-help`.
+
 ## Przegląd nowego źródła
 
 Gdy dostajesz nowe źródło do porównania z projektem (repozytorium, ogłoszenie o pracę, artykuł, dokumentację), każdy wniosek z przeglądu trafia do jednego z trzech miejsc:
