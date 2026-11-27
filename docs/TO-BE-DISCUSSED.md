@@ -41,6 +41,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T21 | Prompt podsumowania rozmowy | Własny `summaryPrompt`, który przepisuje ticket, kwoty i decyzje dosłownie | Przyjęte, zadanie 11.23 | Zespół |
 | T22 | Evaluator-optimizer dla szkicu w triage | Tylko po pomiarze: eval szkiców, najwyżej 2 rundy | Po evalu szkiców triage | Zespół |
 | T23 | Czas życia czekającego zatwierdzenia | 7 dni, potem odrzucenie z audytem; audyt także przy usuwaniu rozmowy | Przed zadaniem 11.17 | Właściciel produktu |
+| T24 | Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji | Teraz bez unieważniania: reguły przy zapisie (11.25) i stan ticketu w pakiecie decyzji (11.26) | Po pierwszym przypadku zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwych płatności | Właściciel produktu |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeba rozstrzygnąć przed zadaniem 11.17, bo usuwanie rozmów kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -469,7 +470,8 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   - źródło: `Hendrixer/harness-engineering`, lekcja 7. Przepływ czeka na decyzję najwyżej dobę (`DBOS.recv` z `APPROVAL_TIMEOUT_S = 86_400`). Brak decyzji w tym czasie oznacza odrzucenie;
   - u nas przerwanie czeka w checkpoincie bez limitu. Zadanie 11.17 usuwa rozmowy nieaktywne dłużej niż `CONVERSATION_RETENTION_DAYS` (w T7 proponuję 21 dni). Razem z rozmową znika czekający zwrot, a audyt nie zapisuje, co się z nim stało;
   - narzędzie przy wykonaniu sprawdza status ticketu i pozostałą kwotę (zadanie 5.2), więc stara decyzja nie zwróci więcej, niż zostało. Nie wie jednak, że klient dostał pieniądze innym kanałem albo że sprawa się zmieniła;
-  - wiek przerwania daje `createdAt` ostatniego checkpointu z `getState()`.
+  - wiek przerwania daje `createdAt` ostatniego checkpointu z `getState()`;
+  - `Hendrixer/background-agents`, lekcja 4: zatwierdzenie to uprawnienie o zakresie (ta sprawa, ta akcja, ten stan, ten termin). Propozycja bez odpowiedzi wygasa, a sprawa idzie do eskalacji.
 - **Opcje:**
   1. Bez limitu: zatwierdzenie czeka do usunięcia rozmowy.
   2. Limit `APPROVAL_TTL_HOURS`. Decyzja dla starszego przerwania wznawia bieg z odrzuceniem „Zatwierdzenie wygasło” i zwraca `409 APPROVAL_EXPIRED`. Audyt `approval.decided` dostaje `outcome: "expired"`.
@@ -484,6 +486,24 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
     - w `purgeExpiredConversations` (zadanie 11.17) audyt przed `deleteThread` dla wątków z `getPendingApprovals` ≠ `[]`, z `actorIdHash: "system"`;
     - testy: decyzja po 169 godzinach (`Clock` z zadania 2.2) → 409, brak zwrotu, audyt `expired`; usunięcie rozmowy z czekającym zatwierdzeniem → audyt `expired`.
   - **Wrócić, gdy:** osoby zatwierdzające działają rzadziej niż raz w tygodniu albo pracownicy zgłaszają wygasłe zatwierdzenia.
+
+## T24. Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji
+
+- **Pytanie:** czy zatwierdzenie ma tracić ważność, gdy ticket zmienił się między propozycją a decyzją, nawet jeśli zwrot nadal mieści się w regułach?
+- **Kontekst:**
+  - źródło: `Hendrixer/background-agents`, lekcje 4 i 5. Propozycja zapisuje wersję stanu, którą widział agent. Po zatwierdzeniu harness czyta stan jeszcze raz i porównuje wersję, a serwis sprawdza ją ponownie przy zapisie. Inna wersja oznacza nieaktualne zatwierdzenie, nawet gdy zmieniło się inne pole;
+  - u nas reguły domeny sprawdza `recordRefund` w chwili zapisu (zadanie 11.25), więc stare zatwierdzenie nie zwróci więcej, niż zostało. Może jednak wykonać zwrot, którego osoba zatwierdzająca by nie dała, gdyby wiedziała o zwrocie z innej rozmowy;
+  - pakiet decyzji z zadania 11.26 pokazuje stan ticketu w chwili propozycji i teraz (`ticketNow`);
+  - automatyczne porównanie potrzebuje stanu z chwili propozycji poza tekstem opisu, np. tabeli `approval_snapshots` z kluczem `interruptId` albo opcjonalnego pola w argumentach narzędzia (zgodność z zadania 11.24).
+- **Opcje:**
+  1. Bez unieważniania: reguły przy zapisie i oba stany w pakiecie decyzji.
+  2. Wersja ticketu (`refunds.length` albo suma zwrotów) zapisana przy propozycji. Inna wersja przy `decide` → wznowienie z odrzuceniem „Ticket zmienił się od propozycji” i `409 APPROVAL_STALE`.
+  3. Jak 2, ale tylko wtedy, gdy zmieniła się pozostała kwota do zwrotu albo status.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1 teraz.
+  - **Dlaczego:** dziś tickety są w repozytorium demonstracyjnym w pamięci, a zwroty z dwóch rozmów dla jednego ticketu są mało prawdopodobne. Reguły przy zapisie chronią przed zwrotem ponad kwotę zamówienia. Osoba zatwierdzająca widzi zmianę w `ticketNow`. Opcja 2 wymaga nowego magazynu stanu propozycji i nowego kodu błędu.
+  - **Zmiana w planie:** brak przy opcji 1. Przy opcji 3: tabela `approval_snapshots` (`interrupt_id`, `ticket_id`, `remaining_minor`, `status`), zapis w fabryce opisu z zadania 11.26, porównanie w `decide` między krokiem 1 a 2, kod `APPROVAL_STALE` (409) i audyt `approval.decided` z `outcome: "stale"`.
+  - **Wrócić, gdy:** pojawi się pierwszy przypadek zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwego systemu płatności. Wtedy opcja 3.
 
 ---
 
@@ -506,5 +526,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 | T21 | 5.3, 11.5, 11.19 | `PROMPTS.summary` i eval po podsumowaniu | W planie: zadanie 11.23 |
 | T22 | 6.1, 11.5 | Eval szkiców triage, potem ewaluator bez pętli | Czeka na eval |
 | T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Czeka na decyzję |
+| T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Opcja 1 nie zmienia planu |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

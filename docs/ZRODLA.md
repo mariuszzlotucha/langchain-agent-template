@@ -35,6 +35,7 @@ Ocena wszystkich folderów jest w `OCENA-LANGCHAIN-NAUKA.md`.
 | [Hendrixer/ai-engineering-fundamentals](https://github.com/Hendrixer/ai-engineering-fundamentals) | Lekcje 4–8: evale regression i capability, pass^k, commit w metadanych, prompt podsumowania, ocena kategoryczna, przykłady w opisach narzędzi | Zadanie 11.23, T8, T17–T21, `REJECTED.md` (R27–R30) |
 | [sgoldfarb2-fem/practical-ai-agents-code-exercise](https://github.com/sgoldfarb2-fem/practical-ai-agents-code-exercise) | Taksonomia wzorców: workflow kontra agent, evaluator-optimizer, plan-and-execute, dispatcher, supervisor, swarm | Zadanie 11.22 (`docs/WZORCE-AGENTOWE.md`), T22, `REJECTED.md` (R24, R31–R33) |
 | [Hendrixer/harness-engineering](https://github.com/Hendrixer/harness-engineering) (commit `61f1a0c`) | Lekcje 1–7: komunikat po odrzuceniu, wznowienie tylko w tej samej wersji kodu, limit czasu zatwierdzenia, Code Mode, trwałe wykonanie, handoff a najmniejsze uprawnienia | Zadanie 11.24, ustalenia 49 i 50, T23, `REJECTED.md` (R34–R38) |
+| [Hendrixer/background-agents](https://github.com/Hendrixer/background-agents) (commit `0ea35da`) | Lekcje 1–6 i capstone: ponowienie ze stałym identyfikatorem zwraca zapisany wynik, warunek wstępny u właściciela efektu, zatwierdzenie jako uprawnienie o zakresie, pakiet decyzji, osobna ocena skutku, przebiegu i granicy człowieka, zdarzenie jako dzwonek | Zadania 11.25 i 11.26, ustalenie 51, T23, T24, `REJECTED.md` (R39–R41) |
 
 ## 4. Ogłoszenia o pracę
 
@@ -64,7 +65,7 @@ Ustalenia z weryfikacji w planie (tabele „Ustalenia z weryfikacji”) podają 
 
 | Źródło | Wersja | Gdzie użyte |
 |---|---|---|
-| `langchain` (`node_modules`), m.in. `dist/agents/middleware/summarization.js`, `hitl.js`, `toolCallLimit.js` | 1.6.6 | Ustalenia w planie, m.in. 47, 49 i 50 |
+| `langchain` (`node_modules`), m.in. `dist/agents/middleware/summarization.js`, `hitl.js`, `hitl.d.ts`, `toolCallLimit.js` | 1.6.6 | Ustalenia w planie, m.in. 47 i 49–51 |
 | `@langchain/core` | 1.4.1 | Ustalenia w planie |
 | `@langchain/langgraph`, `@langchain/langgraph-checkpoint-postgres` | 1.7.4, 1.1.4 | Ustalenia w planie |
 | `langsmith` (`lib/client.d.mts`, `lib/client.mjs`) | 0.12.0 | Ustalenia 16, 44 i 48 |

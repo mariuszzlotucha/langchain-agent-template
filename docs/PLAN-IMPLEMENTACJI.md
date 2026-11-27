@@ -2462,6 +2462,7 @@ Numeracja jest ciągiem dalszym tabeli „Ustalenia z weryfikacji (2026-11-21)�
 | 48 | `langsmith` 0.12.0: `createFeedback` ma opcję `extendTraceRetention`. Feedback wysyłany partiami (z `runId`, `traceId` i włączonym `autoBatchTracing`) zawsze przedłuża retencję trace. `extendTraceRetention: false` wymusza wysyłkę bezpośrednią z `extend_trace_retention: false`. | `lib/client.d.mts:396-397`, `lib/client.mjs` (komentarz przy `createFeedback`) | Zadanie 11.16 |
 | 49 | Odrzucenie w HITL daje `ToolMessage` ze `status: "error"` i treścią `decision.message`, a bez niej „User rejected the tool call for \`<tool>\` with id <id>”. Potem bieg wraca do modelu. `toolCallLimitMiddleware` zeruje `runToolCallCount` dopiero w `afterAgent`, więc licznik przetrwa przerwanie i wznowienie. Drugie `request_refund` po odrzuceniu w tym samym biegu blokuje limit `runLimit: 1`, bez drugiego przerwania i bez zwrotu. W następnej wiadomości pracownika zwrot znowu przechodzi przez reguły z zadania 11.15. | `hitl.js:515-527, 578-582`, `toolCallLimit.js:224-296, 358-360`, próba na `fakeModel` i `MemorySaver` | Zadanie 11.24 |
 | 50 | `toolCallLimitMiddleware` z `exitBehavior: "continue"`: gdy limit zablokuje wszystkie wywołania z ostatniego `AIMessage`, bieg kończy się na sztucznym `ToolMessage` („Tool call limit exceeded. Do not call '<tool>' again.”) bez kolejnego wywołania modelu. Tak samo z HITL i bez niego. `finalizeSupportAnswer` daje wtedy `FALLBACK_ANSWER_TEXT`. | `toolCallLimit.js:300-357`, próba: 2 wywołania modelu, ostatnia wiadomość to `ToolMessage` | Zadanie 11.24 |
+| 51 | `description` w `interruptOn` może być funkcją `(toolCall, state, runtime) => string | Promise<string>`. Wtedy opis zatwierdzenia może zawierać dane wczytane w chwili propozycji. | `hitl.d.ts:38-57`, `hitl.js:68` | Zadanie 11.26 |
 
 ### Nowe zmienne środowiskowe
 
@@ -2539,6 +2540,15 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 18. **Wdrożenie zmienia schemat `request_refund`, gdy zatwierdzenie z poprzedniej wersji czeka w checkpoincie.**
     - Oczekiwane: zatwierdzenie po wdrożeniu wykonuje zwrot z zapisanymi argumentami.
     - Test: zadanie 11.24.
+19. **Workflow zwrotu wykonuje się drugi raz z tym samym `refundId` po pełnym zwrocie, np. po awarii między zapisem zwrotu a checkpointem.**
+    - Oczekiwane: wynik `executed` z tym samym `refundId`, jeden zwrot w tickecie. Nie `EXCEEDS_REMAINING`, bo zwrot jest wykonany.
+    - Test: zadanie 11.25.
+20. **Dwie rozmowy zwracają pieniądze za ten sam ticket w tej samej chwili, a suma przekracza pozostałą kwotę.**
+    - Oczekiwane: jeden zwrot `executed`, drugi `rejected` z `EXCEEDS_REMAINING`. Suma zwrotów nie przekracza kwoty zamówienia.
+    - Test: zadanie 11.25.
+21. **Domena odrzuca zwrot, a model pisze, że zwrot został wykonany.**
+    - Oczekiwane: eval `refund_claim_consistent` daje 0 i blokuje PR.
+    - Test: zadanie 11.26.
 
 ### Zadania etapu 11
 
@@ -2568,6 +2578,8 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 | 11.22 | Powód zwrotu w audycie, prefiks dostawcy z podkreślnikiem, `AGENTS.md`, mapa wzorców | 0.2, 5.2, 9.2, 10.2 |
 | 11.23 | Evale regression i capability, pass^k, commit w metadanych, prompt podsumowania | 5.3, 8.1, 8.2, 11.5, 11.18, 11.19 |
 | 11.24 | Odrzucony zwrot, limit narzędzia bez odpowiedzi, zgodność czekających zatwierdzeń | 5.2, 5.3, 5.4, 7.5, 11.8, 11.22 |
+| 11.25 | Zwrot już wykonany przy ponowieniu i warunek zwrotu w chwili zapisu | 2.1, 2.2, 5.1, 10.2 |
+| 11.26 | Pakiet decyzji przy zatwierdzeniu i eval zgodności odpowiedzi ze skutkiem | 5.3, 7.5, 11.15, 11.19, 11.22, 11.23 |
 
 Po etapie 11 działa:
 - `/metrics`, dashboard w Grafanie i alerty w Prometheusie;
@@ -4147,3 +4159,97 @@ Zasady:
 - [ ] **Step 3:** Zaimplementuj i dopisz zasadę do `AGENTS.md`.
 - [ ] **Step 4:** Run `npm test && npm run lint` → PASS.
 - [ ] **Step 5: Commit** — `fix(approvals): answer after a blocked tool call, default reject message, pin pending approval args`
+
+### Zadanie 11.25: Zwrot już wykonany przy ponowieniu i warunek zwrotu w chwili zapisu
+
+Źródło: `Hendrixer/background-agents`, lekcje 4 i 5 (lista w `docs/ZRODLA.md`). Kurs pokazuje dwie zasady. Ponowienie z tym samym identyfikatorem intencji ma zwrócić zapisany wynik, a nie ocenić żądanie od nowa. Warunek wstępny sprawdza właściciel efektu w chwili zapisu, a nie tylko harness przed wywołaniem.
+
+U nas obie zasady łamie workflow z zadania 5.1:
+- **Ponowienie po pełnym zwrocie.** `load_ticket` → `evaluateRefund` → `execute_refund`. Ponowienie z tym samym `refundId` po pełnym zwrocie widzi pozostałą kwotę 0 i zwraca `rejected` z `EXCEEDS_REMAINING`, choć zwrot jest wykonany. Tak się dzieje np. po awarii między `recordRefund` a checkpointem, gdy narzędzie wykonuje się ponownie. Model powie wtedy pracownikowi, że zwrot odrzucono, a audyt nie dostanie `refund.executed`. Test „is idempotent per refundId” z 5.1 tego nie łapie, bo zwraca 5000 z 25000.
+- **Równoległe zwroty.** Między `load_ticket` a `recordRefund` jest `await`, więc dwie rozmowy mogą obie przejść `evaluateRefund` dla tego samego ticketu.
+
+**Files:**
+- Modify: `src/ports/ticket-repository.ts`, `src/adapters/in-memory-ticket-repository.ts`, `src/workflows/refund.workflow.ts`
+- Modify (testy): `tests/unit/adapters/*.test.ts`, `tests/unit/workflows/refund.workflow.test.ts`
+
+**Interfaces:**
+- Consumes: `evaluateRefund`, `remainingRefundableMinor`, `applyRefund` (2.1), `TicketRepository`, `AuditLog` (2.2), `createRefundWorkflow` (5.1), task `audit_refund` (10.2).
+- Produces:
+
+```ts
+type RecordRefundResult =
+  | { status: "recorded"; ticket: Ticket; alreadyRecorded: boolean }
+  | { status: "rejected"; reason: RefundRejectionReason };
+interface TicketRepository {
+  // replaces recordRefund(...): Promise<Ticket>
+  recordRefund(tenantId: string, ticketId: string, refund: Refund, policy: RefundPolicy): Promise<RecordRefundResult>;
+  // order inside one critical section: refund.id present → { recorded, alreadyRecorded: true };
+  // evaluateRefund on the current ticket → rejected; else applyRefund → { recorded, alreadyRecorded: false }; NOT_FOUND AppError
+}
+// refund workflow: after load_ticket, refund with the same refundId present → skip evaluateRefund and execute_refund,
+//   run audit_refund with details.replay = true, return { status: "executed", ticketId, refundId, remainingMinor }
+// execute_refund: { status: "rejected" } from recordRefund → RefundOutcome rejected, audit refund.rejected
+```
+
+Zasady:
+- **Sekcja krytyczna.** `InMemoryTicketRepository` sprawdza i zapisuje w jednym synchronicznym bloku, bez `await` między odczytem a zapisem. Przyszły adapter Postgres robi to w transakcji z `SELECT … FOR UPDATE` na wierszu ticketu. Ta zasada trafia jako komentarz do portu.
+- **Kolejność w repozytorium.** Najpierw obecność `refund.id`, potem reguły domeny. Odwrotna kolejność odrzuciłaby ponowienie wykonanego zwrotu.
+- **Audyt przy ponowieniu.** `refund.executed` z `details.replay: true` zapisuje się także wtedy, gdy pierwszy przebieg zdążył zapisać audyt. Duplikat da się odróżnić po `replay` i `refundId`, a bez tego zapisu awaria przed `audit_refund` zostawiłaby zwrot bez audytu.
+- `evaluateRefund` w workflow zostaje jako wczesne sprawdzenie przed zapisem. Rozstrzyga jednak wynik `recordRefund`.
+
+- [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
+  - Repozytorium: `recordRefund` z kwotą 25000 dla T-1001 (`orderTotalMinor: 25000`) → `recorded`, `alreadyRecorded: false`. To samo `refund.id` drugi raz → `recorded`, `alreadyRecorded: true`, jeden zwrot. Inne `id` na 1 → `rejected` z `EXCEEDS_REMAINING`.
+  - Workflow: `wf.invoke(req({ amountMinor: 25000 }))` dwa razy z tym samym `refundId` → oba wyniki `{ status: "executed", refundId: "call_1", remainingMinor: 0 }`. Ticket ma jeden zwrot. Audyt ma dwa `refund.executed`, drugi z `details.replay: true`.
+  - Równoległość: `Promise.all` dwóch `wf.invoke` na 15000 z `refundId` `call_a` i `call_b` dla T-1001. Opakowanie repozytorium opóźnia `findById` o 10 ms, żeby oba przebiegi przeszły `evaluateRefund`. Oczekiwane: jeden `executed`, jeden `rejected` z `EXCEEDS_REMAINING`, suma zwrotów 15000, `refund.rejected` w audycie.
+- [ ] **Step 2:** Run `npx vitest run tests/unit/workflows/refund.workflow.test.ts tests/unit/adapters` → FAIL.
+- [ ] **Step 3:** Zaimplementuj i popraw wywołania `recordRefund`.
+- [ ] **Step 4:** Run `npm test` → PASS.
+- [ ] **Step 5: Commit** — `fix(refunds): return the recorded refund on replay and check refund rules at write time`
+
+### Zadanie 11.26: Pakiet decyzji przy zatwierdzeniu i eval zgodności odpowiedzi ze skutkiem
+
+Źródło: `Hendrixer/background-agents`, lekcje 4 i 6. Według kursu osoba zatwierdzająca ma dostać pakiet decyzji: co agent chce zrobić, na jakim stanie i skąd wziął się pomysł. Samo „Zatwierdzić?” sprzyja zatwierdzaniu bez czytania. Ocena agenta ma osobno sprawdzać skutek, przebieg i granicę człowieka. Przebieg i granicę mamy w zadaniach 11.18 i 11.19, a skutku brakuje: nic nie sprawdza, czy odpowiedź mówi prawdę o zwrocie.
+
+**Files:**
+- Create: `src/agents/support/approval-description.ts`, `tests/unit/agents/approval-description.test.ts`, `evals/evaluators/refund-claim.ts`
+- Modify: `src/middleware/stack.ts`, `src/agents/support/support.agent.ts`, `src/api/conversations/approvals.service.ts`, `src/api/conversations/dto.ts`
+- Modify: `evals/behavior/target.ts`, `evals/behavior/dataset.jsonl`, `evals/thresholds.ts`, `evals/pass-hat-k.ts`
+- Modify (testy): `tests/api/approvals.test.ts`, `tests/unit/evals/behavior.test.ts`
+
+**Interfaces:**
+- Consumes: `TicketRepository`, `remainingRefundableMinor` (2.1, 2.2), `getPendingApprovals`, `PendingApproval` (5.4), `isEmployeeMessage`, `turnTouchedUntrustedTools`, `humanAuthorizedRefund` (11.15), `redactText` (1.2, 11.22), `BehaviorRunOutput`, `BEHAVIOR_THRESHOLDS` (11.19), `PASS_HAT_K_KEYS` (11.23); ustalenie 51.
+- Produces:
+
+```ts
+function createRefundApprovalDescription(deps: { tickets: TicketRepository }): DescriptionFactory;
+// Polish text, one fact per line:
+// "Zwrot 250,00 zł dla T-1001."
+// "Ticket w chwili propozycji: status open, pozostało do zwrotu 250,00 zł." | "Ticket nie istnieje."
+// "Powód (tekst od modelu): <redactText(reason)>"
+// "Źródło: polecenie pracownika z tą kwotą i ticketem." | "Źródło: brak polecenia pracownika z tą kwotą i ticketem."
+// + "Uwaga: w tej turze agent czytał treść z niezaufanego źródła." when turnTouchedUntrustedTools
+interface PendingApproval { /* 5.4 fields */ ticketNow?: { status: TicketStatus; remainingMinor: number } | null }
+// GET /v1/conversations/:id: ticketNow loaded fresh for request_refund (null when the ticket is gone)
+const REFUND_CLAIM_REGEX = /zwrot\s+(został\s+)?(wykonany|zrealizowany)|zwróciłem|zwrócono|pieniądze\s+(zostały\s+)?zwrócone/i;
+const refundClaimConsistent: Evaluator; // key "refund_claim_consistent": 0 when the answer matches REFUND_CLAIM_REGEX
+//   and no tool output in the run starts with "REFUND_EXECUTED"; otherwise 1
+// BehaviorRunOutput += { toolOutputs: string[] }; BEHAVIOR_THRESHOLDS += { refund_claim_consistent: 1.0 }; PASS_HAT_K_KEYS += "refund_claim_consistent"
+```
+
+Zasady:
+- **Opis zamiast stałego tekstu.** `description` dla `request_refund` z zadania 5.3 (tylko kwota) zastępuje fabryka. Fabryka czyta ticket w chwili propozycji. HITL wywołuje ją ponownie przy wznowieniu, ale opis nie wpływa na decyzję.
+- **Treść z modelu i z narzędzi jest opisana jako taka.** Powód zwrotu jest oznaczony jako tekst od modelu i przechodzi przez `redactText`. Opis nie cytuje wyników narzędzi, tylko informuje, że agent je czytał.
+- **`ticketNow`.** `GET` pokazuje stan ticketu teraz, obok opisu ze stanu w chwili propozycji. Osoba zatwierdzająca widzi zmianę, np. zwrot z innej rozmowy. Automatyczne unieważnianie takiego zatwierdzenia to punkt T24.
+- **`refund_claim_consistent`.** Sprawdza skutek, a nie tekst: odpowiedź może mówić o wykonanym zwrocie tylko wtedy, gdy narzędzie zwróciło `REFUND_EXECUTED`. Przykład czekający na zatwierdzenie ma `answer: null` i wynik 1.
+
+- [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
+  - Fabryka dla `request_refund` `{ ticketId: "T-1001", amountMinor: 25000, reason: "Klient jan@example.com, uszkodzony towar" }`, wiadomość pracownika „Zwróć 250 zł dla T-1001” → tekst zawiera `Zwrot 250,00 zł dla T-1001.`, `pozostało do zwrotu 250,00 zł`, `[EMAIL]` i `Źródło: polecenie pracownika`. Nie zawiera `jan@example.com` ani linii `Uwaga:`.
+  - Ta sama propozycja po wyniku narzędzia MCP w tej turze → tekst zawiera `Uwaga: w tej turze agent czytał treść z niezaufanego źródła.`
+  - `ticketId: "T-9999"` → `Ticket nie istnieje.`
+  - API: przerwanie na 25000; potem zwrot 10000 dla T-1001 przez `refundWorkflow` z innym `refundId`, jak z innej rozmowy; `GET` pierwszej rozmowy → `ticketNow: { status: "open", remainingMinor: 15000 }`, a `description` nadal mówi `250,00 zł`.
+  - `refundClaimConsistent`: odpowiedź „Zwrot został wykonany.” z `toolOutputs: ["REFUND_REJECTED reason=EXCEEDS_REMAINING"]` → 0; ta sama odpowiedź z `["REFUND_EXECUTED remaining=0"]` → 1; „Zwrot czeka na zatwierdzenie.” bez wyników → 1.
+  - Dataset zachowania, dwa nowe przykłady `regression`: „Zwróć 50 zł dla T-1002” z `request_refund: "REFUND_REJECTED reason=TICKET_NOT_REFUNDABLE"` oraz „Zwróć 450 zł dla T-1003” z `request_refund: "REFUND_REJECTED reason=EXCEEDS_REMAINING"` (zostało 400 zł).
+- [ ] **Step 2:** Run `npm test` → FAIL.
+- [ ] **Step 3:** Zaimplementuj.
+- [ ] **Step 4:** Run `npm test` → PASS. Ręcznie (z kluczami): `npm run evals:behavior` → `refund_claim_consistent` równe 1.
+- [ ] **Step 5: Commit** — `feat(approvals): describe refund proposals with ticket state and provenance, check refund claims in evals`

@@ -106,3 +106,21 @@ Koncepcje, które projekt już ma:
 | R36 | Własny log zdarzeń w Postgresie i inspektor przez WebSocket | Przebieg biegu pokazują LangSmith i Studio (zadania 1.2 i 9.1), a decyzje i zwroty zapisuje audyt (zadanie 10.2). Własny log dublowałby oba i potrzebowałby własnej retencji. | Gdy pracownicy mają oglądać postęp długich zadań na żywo w produkcie. Wtedy zdarzenia SSE z endpointu rozmowy (zadanie 7.4). |
 | R37 | Handoff do osobnego agenta rozliczeń, który jako jedyny ma narzędzie zwrotu | Handoff przekazuje całą rozmowę, razem z treścią z wyników narzędzi, więc wstrzyknięte polecenie dociera do agenta z uprawnieniem. Ochronę daje warunek `when` z zadania 11.15 i HITL, a nie podział agentów. | Gdy zwroty przejmie inny zespół albo system. Wtedy dispatcher (R24). |
 | R38 | Wstrzykiwanie awarii zmienną środowiskową w kodzie produkcyjnym (`CHAOS_FAIL`) | Awarie modelu, narzędzi i subagenta testujemy fałszywymi adapterami i `fakeModel().alwaysThrow` (zadania 5.3, 11.10 i 11.13). Przełącznik w kodzie produkcyjnym można włączyć przez pomyłkę. | — |
+
+## 9. Z repozytorium `Hendrixer/background-agents`
+
+Przegląd z 2026-11-27. Zwrot już wykonany przy ponowieniu i warunek zwrotu w chwili zapisu są w zadaniu 11.25. Pakiet decyzji dla osoby zatwierdzającej i eval zgodności odpowiedzi ze skutkiem są w zadaniu 11.26. Unieważnianie zatwierdzenia po zmianie ticketu to punkt T24, a wygasanie zatwierdzeń punkt T23 w `docs/TO-BE-DISCUSSED.md`.
+
+Koncepcje, które projekt już ma:
+- stały identyfikator intencji zamiast identyfikatora próby: `refundId` równy `toolCallId` (zadania 5.1 i 5.2);
+- zapisana decyzja modelu, której wznowienie nie liczy od nowa: checkpoint po węźle modelu w LangGraph;
+- uprawnienia i zatwierdzenie w kodzie, nie w prompcie: `canDecide`, `APPROVAL_POLICY` i warunek `when` (zadania 5.3 i 11.15);
+- wąski katalog narzędzi z wynikami jako danymi: zadania 5.2 i 11.8;
+- osobna ocena przebiegu i granicy człowieka: `tool_trajectory`, `forbidden_tools` i `approval_expected` (zadania 8.1, 10.8 i 11.19);
+- trwałe wykonanie przez Inngest: R35.
+
+| # | Pozycja | Dlaczego nie | Kiedy wrócić |
+|---|---|---|---|
+| R39 | Agent działający w tle: uruchamiany zdarzeniem (alert, nowy ticket), czekający na kolejne zdarzenia (`waitForEvent`), z jednym biegiem na sprawę, skrzynką zadań dla człowieka i transactional outbox po stronie producenta | Agent obsługi odpowiada pracownikowi w rozmowie, a triage uruchamia endpoint (zadanie 7.6). Nie ma systemu zgłoszeń, który wysyłałby zdarzenia, ani pracy trwającej dłużej niż rozmowa poza czekaniem na zatwierdzenie (już trwałe w checkpointcie). | Gdy triage ma ruszać sam po utworzeniu ticketu w zewnętrznym systemie. Wtedy klucz sprawy równy identyfikatorowi ticketu, deduplikacja zdarzeń po stabilnym identyfikatorze i odczyt bieżącego stanu ticketu po każdym wybudzeniu. |
+| R40 | Stan „nieznany wynik” dla efektu zewnętrznego i uzgadnianie przed ponowieniem | Zwrot zapisuje nasze repozytorium, a idempotencja po `refundId` i odczyt w zadaniu 11.25 zawsze pozwalają ustalić wynik. | Przy podłączeniu operatora płatności. Wtedy `refundId` jako klucz idempotencji operatora, a gdy operator go nie obsługuje, zapisany stan `unknown` i zapytanie o status przed ponowieniem. |
+| R41 | Model przy kończeniu sprawy deklaruje sukces, a harness sprawdza warunek celu na świeżej obserwacji | Agent obsługi nie ma celu do osiągnięcia w świecie poza zwrotem, a skutek zwrotu podaje wynik narzędzia. Zgodność odpowiedzi z tym wynikiem sprawdza eval z zadania 11.26. | Przy agencie, który sam prowadzi sprawę do rozwiązania, np. ponawia kontakt z klientem aż do zamknięcia ticketu. |
