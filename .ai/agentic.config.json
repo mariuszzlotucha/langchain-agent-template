@@ -8,9 +8,25 @@
   },
   "labels": {
     "enabled": true,
-    "pipeline": ["review", "changes-requested", "qa", "qa-failed", "merge-queue", "blocked", "do-not-merge"],
+    "pipeline": [
+      "review",
+      "changes-requested",
+      "qa",
+      "qa-failed",
+      "merge-queue",
+      "blocked",
+      "do-not-merge"
+    ],
     "category": ["bug", "feature", "refactor", "security", "dependencies", "documentation"],
-    "meta": ["needs-qa", "skip-qa", "qa-approved", "qa-self-verified", "in-progress", "ci-monitoring", "claim-reset"],
+    "meta": [
+      "needs-qa",
+      "skip-qa",
+      "qa-approved",
+      "qa-self-verified",
+      "in-progress",
+      "ci-monitoring",
+      "claim-reset"
+    ],
     "priority": ["priority-low", "priority-medium", "priority-high", "priority-extreme"],
     "risk": ["risk-low", "risk-medium", "risk-high"]
   },
@@ -18,8 +34,26 @@
   "qaGateLabel": "needs-qa",
   "qaReadyLabel": null,
   "ci": { "maxWaitMinutes": 40 },
-  "autofix": { "label": "cez-autofix", "eligibility": { "lookbackDays": 30, "analyzeLimit": 100, "limit": 20, "excludeLabels": ["blocked", "do-not-fix"] } },
-  "automerge": { "label": "automerge", "mode": "prepare-and-merge", "requireIndependentReview": false, "defaultToHumanQa": false, "humanOnlyLabels": [], "humanOnlyAuthors": [], "complexQa": "always", "windowMinutes": 120, "maxAttempts": 3 },
+  "autofix": {
+    "label": "cez-autofix",
+    "eligibility": {
+      "lookbackDays": 30,
+      "analyzeLimit": 100,
+      "limit": 20,
+      "excludeLabels": ["blocked", "do-not-fix"]
+    }
+  },
+  "automerge": {
+    "label": "automerge",
+    "mode": "prepare-and-merge",
+    "requireIndependentReview": false,
+    "defaultToHumanQa": false,
+    "humanOnlyLabels": [],
+    "humanOnlyAuthors": [],
+    "complexQa": "always",
+    "windowMinutes": 120,
+    "maxAttempts": 3
+  },
   "engine": { "loopStepThreshold": 20, "executorTier": "standard", "stepReview": "final" },
   "reviewSweep": { "maxParallel": 1, "coordinationRoot": null },
   "paths": {
