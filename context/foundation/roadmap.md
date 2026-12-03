@@ -52,7 +52,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | ID   | Change ID                      | Outcome (user can …)                                                        | Prerequisites | PRD refs     | Status   |
 | ---- | ------------------------------ | --------------------------------------------------------------------------- | ------------- | ------------ | -------- |
 | F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | done        |
-| F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | in-progress |
+| F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | done |
 | S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | F-01, F-02    | MS-03        | proposed |
 | S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | proposed |
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02          | MS-05        | proposed |
@@ -116,7 +116,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - ~~Czy wersje pakietów `@langchain/<dostawca>` są zgodne z przypiętym `@langchain/core`?~~ Rozstrzygnięte 2026-12-03: core podbity do 1.5.2, `@langchain/anthropic` 1.6.7 i `@langchain/openrouter` 0.4.27 pasują.
 - **Risk:** Obecny `env.ts` wymusza OpenAI; poprawka musi przyjść przed pierwszym wywołaniem modelu, inaczej założenie o jednym dostawcy rozejdzie się po kodzie.
-- **Status:** in-progress
+- **Status:** done
 
 ## Slices
 
@@ -283,3 +283,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 ## Done
 
 - **F-01: (foundation) aplikacja Nest startuje z `npm run build && npm start`, odpowiada na `GET /v1/health`, czyta konfigurację przez `loadEnv` i zamienia błędy na odpowiedzi przez `AppError`.** — Archived 2026-12-03 → `context/archive/2026-12-03-nest-app-skeleton/`. Lesson: —.
+- **F-02: (foundation) model czatu i embeddingów wybiera `.env` w formacie `<dostawca>:<model>`; `loadEnv` wymaga klucza tylko użytego dostawcy, a pakiety dostawców importuje wyłącznie `src/models/`.** — Archived 2026-12-03 → `context/archive/2026-12-03-swappable-model-provider/`. Lesson: —.
