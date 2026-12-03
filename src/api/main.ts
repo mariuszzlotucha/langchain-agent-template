@@ -16,6 +16,8 @@ async function bootstrap(): Promise<void> {
     app = await NestFactory.create<NestExpressApplication>(AppModule, {
       bufferLogs: true,
       abortOnError: false,
+      // Only the JSON parser from configureApp (64 KB); no default urlencoded parser.
+      bodyParser: false,
     });
   } catch (error) {
     // loadEnv throws in the CORE factory, before the pino logger exists.
@@ -27,13 +29,20 @@ async function bootstrap(): Promise<void> {
     throw error;
   }
 
-  app.useLogger(app.get(Logger));
-  configureApp(app);
-  app.enableShutdownHooks();
-
   const core = app.get<Core>(CORE);
-  core.logger.info({ config: buildStartupSummary(core.env) }, "starting");
-  await app.listen(core.env.PORT);
+  try {
+    app.useLogger(app.get(Logger));
+    configureApp(app);
+    app.enableShutdownHooks();
+
+    core.logger.info({ config: buildStartupSummary(core.env) }, "starting");
+    await app.listen(core.env.PORT);
+  } catch (error) {
+    // e.g. EADDRINUSE: close the app so CoreLifecycle releases the core's resources.
+    core.logger.fatal({ err: error }, "startup failed");
+    await app.close();
+    process.exitCode = 1;
+  }
 }
 
 await bootstrap();

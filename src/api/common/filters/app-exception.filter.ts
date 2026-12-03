@@ -15,16 +15,25 @@ const HTTP_STATUS_TO_ERROR: ReadonlyMap<number, { code: AppErrorCode; message: s
   [HttpStatus.NOT_FOUND, { code: "NOT_FOUND", message: "Not found" }],
   [HttpStatus.PAYLOAD_TOO_LARGE, { code: "PAYLOAD_TOO_LARGE", message: "Payload too large" }],
   [HttpStatus.BAD_REQUEST, { code: "VALIDATION_FAILED", message: "Invalid input" }],
+  [HttpStatus.UNAUTHORIZED, { code: "UNAUTHENTICATED", message: "Unauthenticated" }],
+  [HttpStatus.FORBIDDEN, { code: "FORBIDDEN", message: "Forbidden" }],
 ]);
+
+/** Any other client error (405, 409, 422, 429…) from Nest: never reported as a server failure. */
+const OTHER_CLIENT_ERROR = { code: "VALIDATION_FAILED", message: "Invalid input" } as const;
 
 function toResponseError(exception: unknown): AppError {
   if (exception instanceof HttpException) {
     // Nest wraps body-parser errors too: too large body is 413, malformed JSON is 400.
-    const mapped = HTTP_STATUS_TO_ERROR.get(exception.getStatus());
+    const status = exception.getStatus();
+    const mapped =
+      HTTP_STATUS_TO_ERROR.get(status) ??
+      (status >= 400 && status < 500 ? OTHER_CLIENT_ERROR : undefined);
     if (mapped !== undefined) {
       return new AppError(mapped.code, mapped.message, undefined, { cause: exception });
     }
   }
+  // Only 5xx HttpException and non-HTTP errors reach the shared mapping.
   return toAppError(exception);
 }
 
@@ -38,13 +47,19 @@ export class AppExceptionFilter implements ExceptionFilter {
     const req = http.getRequest<Request>();
     const res = http.getResponse<Response>();
     if (res.headersSent) {
+      // Mid-stream failure (e.g. SSE): the status is already sent, so only log and close.
+      this.logger.error(
+        { err: exception, requestId: resolveRequestId(req, res) },
+        "request failed after headers were sent",
+        AppExceptionFilter.name,
+      );
       res.end();
       return;
     }
 
     const appError = toResponseError(exception);
     const requestId = resolveRequestId(req, res);
-    const { code, httpStatus, message } = appError;
+    const { code, details, httpStatus, message } = appError;
     if (httpStatus >= 500) {
       this.logger.error(
         { err: exception, code, requestId },
@@ -52,7 +67,8 @@ export class AppExceptionFilter implements ExceptionFilter {
         AppExceptionFilter.name,
       );
     } else {
-      this.logger.log({ code, requestId }, "request rejected", AppExceptionFilter.name);
+      // `details` (e.g. capped `paths` from ZodValidationPipe) go to the log only.
+      this.logger.log({ code, details, requestId }, "request rejected", AppExceptionFilter.name);
     }
     // `details` stay out of the body: they may echo input keys.
     res.status(httpStatus).json({ error: { code, message, requestId } });
