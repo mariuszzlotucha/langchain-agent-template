@@ -7,11 +7,12 @@ const SECRET_KEYS: ReadonlySet<keyof Env> = new Set([
   "REDACTION_HMAC_SECRET",
 ]);
 
-/** Drops credentials; keeps the query unless it carries a password. */
+/** Drops credentials; keeps the query unless a key mentions a password (password, sslpassword). */
 function redactDatabaseUrl(databaseUrl: string): string {
   const url = new URL(databaseUrl);
   const credentials = url.username !== "" || url.password !== "" ? "***@" : "";
-  const query = url.searchParams.has("password") ? "" : url.search;
+  const hasPassword = [...url.searchParams.keys()].some((key) => /pass/i.test(key));
+  const query = hasPassword ? "" : url.search;
   return `${url.protocol}//${credentials}${url.host}${url.pathname}${query}`;
 }
 

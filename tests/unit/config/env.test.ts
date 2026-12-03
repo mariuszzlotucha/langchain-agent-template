@@ -52,6 +52,15 @@ describe("buildStartupSummary", () => {
     expect(s.DATABASE_URL).toBe("postgresql://***@localhost:5432/agent");
     expect(JSON.stringify(s)).not.toContain(base.API_KEY);
   });
+
+  it("drops a query that carries a password", () => {
+    const url = "postgresql://localhost:5432/agent?sslmode=require";
+    expect(buildStartupSummary(loadEnv({ ...base, DATABASE_URL: url })).DATABASE_URL).toBe(url);
+    const withKeyPassword = `${url}&sslpassword=TOPSECRET`;
+    expect(
+      buildStartupSummary(loadEnv({ ...base, DATABASE_URL: withKeyPassword })).DATABASE_URL,
+    ).toBe("postgresql://localhost:5432/agent");
+  });
 });
 
 describe("testEnv", () => {
