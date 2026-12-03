@@ -1,10 +1,10 @@
 ---
 change_id: swappable-model-provider-verification
 title: Dokończenie sprawdzenia ręcznego wymiennego dostawcy modelu
-status: impl_reviewed
+status: archived
 created: 2026-12-03
 updated: 2026-12-03
-archived_at: null
+archived_at: 2026-12-03T20:55:02Z
 ---
 
 ## Notes
