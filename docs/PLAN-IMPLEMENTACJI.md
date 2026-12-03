@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node ≥ 22.12, TypeScript 7.0.2 (ESM, NodeNext), NestJS 12.6.0 (Express), `langchain` 1.6.6, `@langchain/core` 1.4.1, `@langchain/langgraph` 1.7.4, `@langchain/langgraph-checkpoint-postgres` 1.1.4, `@langchain/openai` 1.8.4, `@langchain/textsplitters` 1.0.2, `langsmith` 0.12.0, Zod 4.6.7, `pg` 8.23.1 + pgvector (obraz `pgvector/pgvector:pg17`), `pino` 10.4.0 + `nestjs-pino` 5.3.2, Vitest 5.1.1, Biome 2.6.8, Testcontainers 12.2.2.
 
-**Spec:** `README.md` (struktura i zasady), `docs/NESTJS.md`, `docs/adr/0001-nestjs-opcja-prostsza.md`. Uzasadnienia praktyk: `docs/OCENA-I-DOBRE-PRAKTYKI.md` (sekcje 8–11), `docs/LANGGRAPH-I-LANGSMITH.md`, `docs/PORÓWNANIE-TRZECH-REPO.md` (sekcja 7).
+**Spec:** `README.md` (struktura i zasady), `docs/adr/0001-nestjs-opcja-prostsza.md`. Pierwotna analiza NestJS (`docs/archive/NESTJS.md`) jest w archiwum: jej treść, z poprawkami, przejęły ustalenia 9–13 i zadanie 7.1. Uzasadnienia praktyk: `docs/archive/OCENA-I-DOBRE-PRAKTYKI.md` (sekcje 8–11), `docs/LANGGRAPH-I-LANGSMITH.md`, `docs/PORÓWNANIE-TRZECH-REPO.md` (sekcja 7).
 
 Data planu: 2026-11-20. Wszystko oznaczone jako „sprawdzone” zweryfikowano na pakietach zainstalowanych w tym repozytorium albo w osobnym katalogu próbnym z tymi samymi wersjami.
 
@@ -79,7 +79,7 @@ Te ustalenia korygują specyfikację. Każde zadanie, którego dotyczą, wskazuj
 | 6 | `toolStrategy(schema)` nazywa narzędzie według `title` schematu JSON. Bez tytułu nazwa to `extract-N` z globalnego licznika, czyli jest niedeterministyczna w testach. | `agents/responses.js:44` + próba | `.meta({ title: "support_answer" })` |
 | 7 | `fakeModel()` z `@langchain/core/testing` ma `respondWithTools`, `respond`, `alwaysThrow`, `structuredResponse`, `calls` i `callCount`. Obsługuje narzędzia i działa z `createAgent`. | d.ts + próby | Zamiast `FakeListChatModel` |
 | 8 | `ReactAgent.getState()` jest wewnętrzne (typ `never`). Stan agenta czytamy przez `agent.graph.getState(config)`. | `ReactAgent.d.ts:299` | Zadania 5.4 i 7.x |
-| 9 | NestJS 12.6.0 jest natywnie ESM. TS 7.0.2 emituje `design:paramtypes` także przy `verbatimModuleSyntax`. `import type` klasy cicho daje `Function` w metadanych. | Próbna aplikacja: `tsc`, start, `SIGTERM`, e2e z Vitest i supertest | Korekta `NESTJS.md`, punkty 2, 5 i 6 |
+| 9 | NestJS 12.6.0 jest natywnie ESM. TS 7.0.2 emituje `design:paramtypes` także przy `verbatimModuleSyntax`. `import type` klasy cicho daje `Function` w metadanych. | Próbna aplikacja: `tsc`, start, `SIGTERM`, e2e z Vitest i supertest | Korekta `archive/NESTJS.md`, punkty 2, 5 i 6 |
 | 10 | Biome wymaga `javascript.parser.unsafeParameterDecoratorsEnabled` dla dekoratorów parametrów. Reguła `useImportType` oznacza importy klas do DI jako „safe fix”, a ta poprawka psuje DI. | próba | Override w `biome.json` |
 | 11 | Vitest 5 emituje metadane dekoratorów zgodnie z `tsconfig`, więc `unplugin-swc` nie jest potrzebny. `tsx` metadanych nie emituje. | Próba pozytywna i negatywna na czystym cache | Bez SWC |
 | 12 | TS 7 nie ma klasycznego API kompilatora: `require("typescript").createProgram` jest `undefined`. Dlatego nie używamy `@nestjs/cli`. Build robi `tsc`, tryb dev to `tsc --watch` + `node --watch-path`. | próba | Zadanie 7.1 |
@@ -103,8 +103,9 @@ Te ustalenia korygują specyfikację. Każde zadanie, którego dotyczą, wskazuj
 | README, `ingestion/` | Własna deduplikacja zamiast RecordManagera z `@langchain/classic` | Ustalenie 14, ADR 0003 |
 | README, zasada 10 | W `src/api/` nazwy plików według konwencji Nest: `.controller.ts`, `.service.ts`, `.module.ts` | Konwencja frameworka |
 | README, `src/http/` i `src/container.ts` | `src/api/` (ADR 0001) oraz `src/composition.ts` (ADR 0002) | Studio, skrypty i ewaluacje działają bez Nest (ustalenia 11–12) |
-| NESTJS.md, sekcja 4 | `agent.module.ts` → `core.module.ts`; `chat/` → `conversations/` i `tickets/`; bez `@nestjs/config`, `@nestjs/cli`, `@swc/core` i `unplugin-swc` | Ustalenia 9–12; `loadEnv` daje typowaną konfigurację bez `ConfigService` |
+| archive/NESTJS.md, sekcja 4 | `agent.module.ts` → `core.module.ts`; `chat/` → `conversations/` i `tickets/`; bez `@nestjs/config`, `@nestjs/cli`, `@swc/core` i `unplugin-swc` | Ustalenia 9–12; `loadEnv` daje typowaną konfigurację bez `ConfigService` |
 | `PORÓWNANIE-TRZECH-REPO.md`, sekcja 7 | `fakeModel` zamiast `FakeListChatModel`; `StateSchema` zamiast poprawki `Annotation` | Ustalenia 5 i 7 |
+| `LANGGRAPH-I-LANGSMITH.md`, sekcja 3 | `StateSchema` i `ReducedValue` zamiast `MessagesAnnotation` i `Annotation` z reducerem | Ustalenie 5; `Annotation` zakazuje test architektury |
 
 ---
 
@@ -437,7 +438,7 @@ it("hides unknown messages", () => expect(toAppError(new Error("db password=123"
   - `createChatModel(spec: string, options: ChatModelOptions): Promise<BaseChatModel>`. Opakowuje `initChatModel(spec, { timeout, maxRetries, temperature, configuration: { baseURL }, apiKey })`. `ConfigurableModel` dziedziczy po `BaseChatModel` (sprawdzone).
   - `createEmbeddings(env: Pick<Env, "EMBEDDING_MODEL" | "EMBEDDING_DIMENSIONS" | "OPENAI_API_KEY">): EmbeddingsInterface`, zwraca `new OpenAIEmbeddings({ model, dimensions, apiKey })`.
 
-Ten test rozstrzyga otwarty punkt `OCENA-I-DOBRE-PRAKTYKI.md` 11.2.3, czyli jednostkę `timeout`.
+Ten test rozstrzyga otwarty punkt `archive/OCENA-I-DOBRE-PRAKTYKI.md` 11.2.3, czyli jednostkę `timeout`.
 
 - [ ] **Step 1: Napisz test, który na razie nie przechodzi**
 
@@ -1443,7 +1444,7 @@ CLI: `npm run time-travel -- <list|replay|fork> --thread <id> [--checkpoint <id>
 ### Zadanie 7.1: Bootstrap NestJS
 
 **Files:**
-- Modify: `package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`, `docs/NESTJS.md` (nowa sekcja 5 na końcu)
+- Modify: `package.json`, `tsconfig.json`, `biome.json`, `vitest.config.ts`
 - Create: `src/api/main.ts`, `src/api/configure-app.ts`, `src/api/app.module.ts`, `src/api/core.module.ts`, `src/api/tokens.ts`
 - Create: `src/api/common/filters/app-exception.filter.ts`, `src/api/common/pipes/zod-validation.pipe.ts`
 - Create: `src/api/health/health.controller.ts`, `src/api/health/health.module.ts`
@@ -1515,7 +1516,7 @@ Szczegóły aplikacji:
 - [ ] **Step 3:** Run `npx vitest run tests/api` → FAIL.
 - [ ] **Step 4:** Zaimplementuj.
 - [ ] **Step 5:** Run `npm run typecheck && npm run lint && npm test` → PASS. Ręcznie: `npm run build && npm start` (z `.env` i bazą) → `curl localhost:3000/v1/health`, a `Ctrl+C` loguje zamknięcie rdzenia.
-- [ ] **Step 6: Dopisz do `docs/NESTJS.md` sekcję „5. Korekty po weryfikacji (2026-11-20)”.** Wcześniejszych sekcji nie edytuj. Treść:
+- [x] **Step 6: Dopisz do `docs/archive/NESTJS.md` sekcję „5. Korekty po weryfikacji (2026-11-20)”.** Wykonane 2026-12-03 przy przeniesieniu dokumentu do archiwum. Treść:
   1. Pkt 2 jest nieaktualny: `verbatimModuleSyntax` nie psuje DI. Problemem jest tylko `import type` klasy, który wymusza reguła Biome `useImportType`.
   2. Pkt 4: Vitest 5 emituje metadane według `tsconfig`, więc SWC jest zbędne. `tsx` metadanych nie emituje.
   3. Pkt 5: TS 7.0.2 obsługuje `emitDecoratorMetadata`. Natomiast `@nestjs/cli` nie zadziała, bo TS 7 nie ma API kompilatora.
@@ -1906,7 +1907,7 @@ Zmiany:
 
 ## Etap 10. Uzupełnienia po przeglądzie (2026-11-21)
 
-Źródło: przegląd repozytoriów `langchainjs-app`, `production-ai-agent` i `support-operations-agent` z 2026-11-21 (`docs/PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`) oraz próby na pakietach zainstalowanych w tym repozytorium.
+Źródło: przegląd repozytoriów `langchainjs-app`, `production-ai-agent` i `support-operations-agent` z 2026-11-21 (`docs/archive/PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`) oraz próby na pakietach zainstalowanych w tym repozytorium.
 
 Zasady tej sekcji:
 - Etap 10 wykonujemy po zadaniu 9.2, zadanie po zadaniu, w podanej kolejności.
@@ -2421,8 +2422,9 @@ Przegląd z 2026-11-21, z którego powstał etap 10, szukał błędów, luk bezp
 ## Etap 11. Uzupełnienia względem ogłoszeń o pracę (2026-11-27)
 
 Źródła:
-- `docs/DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md`: wymagania z dwóch ogłoszeń na stanowisko AI Engineer i pomysły z repozytorium `Hendrixer/agents-v2`;
+- `docs/archive/DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md`: wymagania z dwóch ogłoszeń na stanowisko AI Engineer i pomysły z repozytorium `Hendrixer/agents-v2`;
 - ponowny przegląd wszystkich dokumentów w `docs/` (2026-11-27);
+- drugi ponowny przegląd (2026-12-03): wnioski bez miejsca w planie trafiły do zadania 11.27, ograniczeń globalnych etapu 11, zadań 11.12, 11.15 i 11.22 oraz do `docs/REJECTED.md` (sekcja 10); przejrzane analizy są w `docs/archive/`;
 - próby na pakietach zainstalowanych w tym repozytorium oraz w kontenerze `pgvector/pgvector:pg17`.
 
 Czego etap 11 nie robi i dlaczego: `docs/REJECTED.md`. Co wymaga decyzji: `docs/TO-BE-DISCUSSED.md` (punkty `T1`–`T16`).
@@ -2496,6 +2498,10 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 - **Automatyczny zwrot tylko na polecenie pracownika.** Bez zatwierdzenia wykonuje się tylko zwrot, którego kwota jest w ostatniej wiadomości pracownika, a numer ticketu w jednej z jego wiadomości. Podsumowanie rozmowy nie jest wiadomością pracownika (zadanie 11.15, ustalenie 47).
 - **Fragmenty bazy wiedzy dla modelu** formatuje tylko `formatDocumentsForModel` (od zadania 11.8). Dotyczy to narzędzia wyszukiwania, rerankera, serwera MCP i węzła `draft_reply`.
 - **Flagi rolloutu** liczy `resolveRunFlags` raz na bieg. Wynik trafia do `context.flags` i `metadata.flags` (zadanie 11.6).
+- **Ścieżki plików** liczymy przez `fileURLToPath(import.meta.url)`, a „czy to główny moduł” przez `import.meta.url === pathToFileURL(process.argv[1]).href`. Nie składamy ścieżek z `new URL(...).pathname` ani z napisów. Powód: ścieżka repozytorium zawiera spację i polski znak, a `pathname` zostawia je zakodowane jako `%20` (źródło: `docs/archive/OCENA-LANGCHAIN-NAUKA.md`, sekcja 6, p. 32).
+- **SQL tylko z parametrami** (`$1`, `$2`). Nazwy kolumn i kierunek sortowania, których nie da się przekazać parametrem, wybieramy z listy stałych w kodzie adaptera. Wartość od klienta nigdy nie trafia do tekstu zapytania.
+- **Błędy dostawców w logach:** przy błędzie modelu, embeddingów, MCP albo bazy logujemy tylko wynik `describeErrorForLog` (zadanie 11.27): `name`, `code` i `status`. Treść `message` od dostawcy może zawierać fragment promptu albo danych klienta, więc nie trafia do logu ani do odpowiedzi.
+- **Każde wywołanie wejścia-wyjścia ma limit czasu:** model (`timeout`, zadanie 1.1), cały bieg (`RUN_TIMEOUT_MS`, zadanie 7.4), zapytanie SQL (`DB_STATEMENT_TIMEOUT_MS`, zadanie 11.27) i narzędzie MCP (`MCP_TOOL_TIMEOUT_MS`, zadanie 11.15).
 - **Granice modułów** (nowe reguły w `ARCHITECTURE_RULES`): `prom-client` tylko w `src/adapters/**` (zadanie 11.3); `@modelcontextprotocol/*` i `@langchain/mcp-adapters` tylko w `src/mcp/**` (zadania 11.14 i 11.15). Reguła nie obejmuje `scripts/` ani `tests/`.
 - **Kolejność middleware w stosie agenta obsługi po etapie 11:**
   1. `RunLimitReset` (11.1)
@@ -2581,6 +2587,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 | 11.24 | Odrzucony zwrot, limit narzędzia bez odpowiedzi, zgodność czekających zatwierdzeń | 5.2, 5.3, 5.4, 7.5, 11.8, 11.22 |
 | 11.25 | Zwrot już wykonany przy ponowieniu i warunek zwrotu w chwili zapisu | 2.1, 2.2, 5.1, 10.2 |
 | 11.26 | Pakiet decyzji przy zatwierdzeniu i eval zgodności odpowiedzi ze skutkiem | 5.3, 7.5, 11.15, 11.19, 11.22, 11.23 |
+| 11.27 | Limit czasu SQL, uzasadnienie sędziego przed werdyktem, bezpieczne logi błędów, ścisły TypeScript, cache w obrazie | 0.1, 4.1, 7.1, 8.1, 10.9, 11.10, 11.15 |
 
 Po etapie 11 działa:
 - `/metrics`, dashboard w Grafanie i alerty w Prometheusie;
@@ -3403,9 +3410,13 @@ function fitToTokenBudget<T extends { text: string }>(items: readonly T[], maxTo
 interface TurnUsage {
   modelCalls: number; inputTokens: number; outputTokens: number; cacheReadTokens: number;
   lastInputTokens: number; contextBudgetTokens: number; contextUsedPercent: number;
+  estimatedInput: { historyTokens: number; toolResultTokens: number; otherTokens: number };
 }
 function collectTurnUsage(messages: readonly BaseMessage[], contextBudgetTokens: number): TurnUsage;
 // AIMessages with usage_metadata after the last HumanMessage; contextUsedPercent = Math.round(lastInputTokens / contextBudgetTokens * 100)
+// estimatedInput, from the messages before the last AIMessage with usage_metadata:
+//   historyTokens = estimateTokens of HumanMessage and AIMessage text; toolResultTokens = estimateTokens of ToolMessage text
+//   otherTokens = max(0, lastInputTokens - historyTokens - toolResultTokens) (system prompt, tool schemas, estimation error)
 // SseEvent += { type: "usage"; data: TurnUsage }
 // createSearchKnowledgeBaseTool deps += { maxContextTokens: number }
 // Env += RETRIEVAL_MAX_CONTEXT_TOKENS
@@ -3423,6 +3434,8 @@ Zasady:
   - `contextBudgetTokens` to `SUPPORT_LIMITS.trimMaxTokens`, a nie okno modelu (ustalenie 38);
   - `cacheReadTokens` pokazuje, ile tokenów wejścia dostawca odczytał z bufora promptu (ustalenie 35).
 - **Wspólny początek promptu:** kolejność „prompt bazowy, canary, preferencje” (zadanie 11.8) i stała lista narzędzi (zadanie 10.7) dają każdemu użytkownikowi ten sam początek promptu. Zmiana tej kolejności wymaga nowej wersji promptu.
+- **Podział tokenów wejścia** (`estimatedInput`) jest szacunkiem z `estimateTokens`. Pokazuje, czy rośnie historia, czy wyniki narzędzi (kontekst RAG), i podpowiada, który budżet zmienić: `trimMaxTokens` czy `RETRIEVAL_MAX_CONTEXT_TOKENS`.
+- **Zmiana budżetu kontekstu** (`trimMaxTokens`, `RETRIEVAL_MAX_CONTEXT_TOKENS`, próg podsumowania) wymaga porównania przed i po. Uruchom `npm run evals` dla starej i nowej wartości i porównaj oba eksperymenty w LangSmith: progi jakości z zadania 8.1 oraz średnie `inputTokens` z biegów. Wynik idzie do opisu PR. Źródło: `docs/archive/DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md`, punkt 2a.3.
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
   - `fitToTokenBudget`: trzy elementy po 400 tokenów (1600 znaków):
@@ -3431,6 +3444,7 @@ Zasady:
     - budżet 2000 → trzy elementy bez zmian, `truncated: false`.
   - Narzędzie z `maxContextTokens: 250` i dwoma fragmentami po 1600 znaków → `artifact.sources` ma jeden element, a treść zawiera `" […]"`.
   - `collectTurnUsage`: dwa `AIMessage` z `usage_metadata` (`input_tokens` 1000 i 3000, `output_tokens` 50 i 100, `cache_read` 0 i 2048) przy budżecie 12000 → `{ modelCalls: 2, inputTokens: 4000, outputTokens: 150, cacheReadTokens: 2048, lastInputTokens: 3000, contextBudgetTokens: 12000, contextUsedPercent: 25 }`.
+  - `estimatedInput`: `HumanMessage` z 400 znakami, `AIMessage` z wywołaniem narzędzia i pustą treścią, `ToolMessage` z 4000 znakami, potem `AIMessage` z `input_tokens: 1500` → `{ historyTokens: 100, toolResultTokens: 1000, otherTokens: 400 }`.
   - e2e: zdarzenia `tool_call` → `tool_result` → `usage` → `final` → `done` w tej kolejności.
 - [ ] **Step 2:** Run `npm test` → FAIL.
 - [ ] **Step 3:** Zaimplementuj.
@@ -3573,8 +3587,9 @@ type McpServersConfig = z.infer<typeof McpServersSchema>;
 interface McpConnections { clients: Readonly<Record<string, Client>>; skippedServers: string[]; close(): Promise<void> }
 function connectMcpServers(config: McpServersConfig, logger: Logger): Promise<McpConnections>;
 // StreamableHTTPClientTransport per server; connection error → logger.warn, server in skippedServers, the app starts
-function loadAllowedMcpTools(input: { clients: Readonly<Record<string, Client>>; allowed: ReadonlySet<string>; maxOutputChars: number }): Promise<StructuredToolInterface[]>;
+function loadAllowedMcpTools(input: { clients: Readonly<Record<string, Client>>; allowed: ReadonlySet<string>; maxOutputChars: number; timeoutMs: number }): Promise<StructuredToolInterface[]>;
 const MCP_TOOL_OUTPUT_MAX_CHARS = 4000;
+// Env += MCP_TOOL_TIMEOUT_MS (default 10000, min 100)
 function isEmployeeMessage(message: BaseMessage): boolean;
 // HumanMessage without additional_kwargs.lc_source === "summarization" (finding 47)
 function turnTouchedUntrustedTools(messages: readonly BaseMessage[], untrustedToolNames: ReadonlySet<string>): boolean;
@@ -3598,7 +3613,8 @@ Zasady:
   - nazwa `${server}__${tool}` zgodna z `^[a-zA-Z0-9_-]{1,64}$`; inna nazwa → `logger.warn` i pominięcie narzędzia;
   - ten sam opis i ten sam schemat wejścia;
   - wynik dłuższy niż `MCP_TOOL_OUTPUT_MAX_CHARS` skrócony z dopiskiem `" […]"`;
-  - błąd narzędzia → treść `MCP_TOOL_ERROR`, bez komunikatu z serwera.
+  - błąd narzędzia → treść `MCP_TOOL_ERROR`, bez komunikatu z serwera;
+  - limit czasu: opakowanie woła narzędzie z `signal: AbortSignal.any([config.signal, AbortSignal.timeout(timeoutMs)])` i kończy się po `timeoutMs` treścią `MCP_TOOL_ERROR`, nawet gdy adapter nie przekaże sygnału do klienta MCP. Przed implementacją sprawdź w `node_modules/@langchain/mcp-adapters/dist/*.d.ts`, czy `signal` z konfiguracji wywołania dociera do `client.callTool`, i dopisz wynik do „Ustaleń z weryfikacji”. Bez limitu wiszący serwer MCP trzymałby bieg do `RUN_TIMEOUT_MS`.
 - **Lista dozwolonych:** ładujemy tylko narzędzia wymienione w `MCP_ALLOWED_TOOLS`. Na liście umieszczamy tylko narzędzia bez efektu ubocznego. Narzędzia MCP z efektem ubocznym są w `docs/REJECTED.md`.
 - **Niezaufane wyniki:** wszystkie narzędzia MCP trafiają do `untrustedToolNames`. Zwrot w turze, w której model wywołał takie narzędzie, zawsze wymaga zatwierdzenia, także przy kwocie poniżej limitu (ustalenie 41). Wywołanie równoległe w tym samym `AIMessage` też się liczy, bo wynik narzędzia MCP może jeszcze nie być w stanie.
 - **Zwrot zlecony przez pracownika** (decyzja T3 z `docs/TO-BE-DISCUSSED.md`, opcje 4 i 5). Temat ticketu pisze klient, a dokument w bazie wiedzy może zawierać ukryte polecenie. Dlatego zwrot poniżej limitu wykonuje się bez zatwierdzenia tylko wtedy, gdy `humanAuthorizedRefund` zwraca `true`:
@@ -3616,6 +3632,7 @@ Zasady:
   - `loadAllowedMcpTools` z `allowed: new Set(["orders__lookup_order"])` → jedno narzędzie `orders__lookup_order`.
   - Wynik `lookup_order` o długości 10 000 znaków → 4000 znaków i `" […]"`.
   - Błąd w `lookup_order` → treść `MCP_TOOL_ERROR`.
+  - `lookup_order`, które nigdy nie odpowiada, z `timeoutMs: 200` → treść `MCP_TOOL_ERROR` w mniej niż 1 s.
   - `connectMcpServers({ x: { url: "http://127.0.0.1:9/mcp" } }, logger)` → `skippedServers: ["x"]` i jedno `logger.warn`.
   - `loadEnv` z `url: "http://example.com/mcp"` → błąd na ścieżce `MCP_SERVERS_JSON`.
   - `turnTouchedUntrustedTools`: `ToolMessage` z `orders__lookup_order` po ostatnim `HumanMessage` → `true`; tylko przed nim → `false`; wywołanie w tym samym `AIMessage` co `request_refund` → `true`; ostatni `HumanMessage` to podsumowanie (`additional_kwargs: { lc_source: "summarization" }`), a `ToolMessage` MCP jest po nim → `true`; w stanie są tylko podsumowanie i wiadomości AI → `true`.
@@ -4035,6 +4052,11 @@ Zasady:
   - polecenia: `npm test`, `npm run test:integration`, `npm run lint`, `npm run evals`, `npm run db:setup`;
   - mapa katalogów z README, sekcja 1, w skrócie;
   - twarde zasady: odnośnik do README, sekcja 2, i trzy najważniejsze: uprawnienia w kodzie narzędzia, nie w prompcie; zwrot z efektem ubocznym tylko przez workflow i HITL; nowe zmienne środowiskowe w `envSchema`, `.env.example` i `buildStartupSummary`;
+  - zasady projektowania agenta (źródło: `docs/archive/OCENA-LANGCHAIN-NAUKA.md`, sekcja 5.7), każda z odnośnikiem do miejsca w kodzie:
+    - pętla agenta kończy się z jednego z czterech powodów: odpowiedź gotowa, limit (zadanie 11.1), błąd bez obejścia (zdarzenie `error`), przekazanie człowiekowi (`needsHuman`, HITL);
+    - LLM proponuje, kod decyduje i wykonuje: kwoty, uprawnienia i warunek zwrotu liczy domena (zadania 2.1 i 11.25), a wynik narzędzia to dane niezaufane (zadania 11.8 i 11.15);
+    - tryb zgody zależy od rodzaju akcji: odczyt bez zgody, zwrot według progu i źródła polecenia (zadanie 11.15), a prośba o zgodę mówi co, na czym i z jakim skutkiem (zadanie 11.26);
+  - znane ograniczenia: 5–8 pozycji z `docs/REJECTED.md`, które agent piszący kod najłatwiej złamie, po jednym zdaniu z numerem `R<n>`, np. brak narzędzi MCP z efektem ubocznym (R26), brak pobierania stron WWW (R42), tylko Markdown w ingestion (R43), brak Code Mode (R34) (decyzja T12);
   - nowe zmiany: folder `context/changes/<id>/` z narzędzi `10x`; decyzje architektoniczne: ADR w `docs/adr/`;
   - narzędzia agentów: skille `10x-*` (start od `/10x-status`, proces w `docs/PRACA-Z-10X.md`), tak jak w `CLAUDE.md`;
   - odnośniki do `docs/PLAN-IMPLEMENTACJI.md`, `docs/REJECTED.md` i `docs/TO-BE-DISCUSSED.md`.
@@ -4255,3 +4277,57 @@ Zasady:
 - [ ] **Step 3:** Zaimplementuj.
 - [ ] **Step 4:** Run `npm test` → PASS. Ręcznie (z kluczami): `npm run evals:behavior` → `refund_claim_consistent` równe 1.
 - [ ] **Step 5: Commit** — `feat(approvals): describe refund proposals with ticket state and provenance, check refund claims in evals`
+
+### Zadanie 11.27: Limit czasu SQL, uzasadnienie sędziego przed werdyktem, bezpieczne logi błędów, ścisły TypeScript, cache w obrazie
+
+Źródło: ponowny przegląd z 2026-12-03 dokumentów przeniesionych do `docs/archive/`, czyli `OCENA-I-DOBRE-PRAKTYKI.md` (sekcje 1.4, 7.1 p. 24 i 8.2) oraz `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 13, 28 i 30). Pięć drobnych zmian, które nie zależą od siebie. Wykonujemy je po zadaniu 11.26, bo zmieniają pliki z zadań 4.1, 8.1 i 10.9.
+
+**Files:**
+- Create: `src/errors/log-safe.ts`, `tests/unit/errors/log-safe.test.ts`
+- Modify: `src/config/env.ts`, `.env.example`, `src/memory/postgres.ts`, `src/memory/migrations.ts`, `src/composition.ts`
+- Modify: `src/api/common/filters/app-exception.filter.ts`, `src/middleware/circuit-breaker.ts`, `src/mcp/client-tools.ts`
+- Modify: `evals/evaluators/groundedness.ts`
+- Modify: `tsconfig.json`, `biome.json`, `Dockerfile`
+- Modify (testy): `tests/unit/config/env.test.ts`, `tests/integration/migrations.test.ts`, `tests/unit/evals/groundedness.test.ts`
+
+**Interfaces:**
+- Consumes: `createPgPool`, `runMigrations` (4.1), `createGroundednessEvaluator` (8.1), `Dockerfile` (10.9), `connectMcpServers` (11.15).
+- Produces i zmienia:
+
+```ts
+// Env += DB_STATEMENT_TIMEOUT_MS (default 15000, min 100)
+function createPgPool(databaseUrl: string, options: { statementTimeoutMs: number }): pg.Pool;
+// adds statement_timeout to the pool config; other settings from 4.1 unchanged
+// runMigrations: `SET LOCAL statement_timeout = 0` as the first statement of its transaction
+function describeErrorForLog(err: unknown): { name: string; code?: string; status?: number };
+// name: Error.name, or "NonError" for anything else; code only when a string; status only when a number
+const GroundednessSchema = z.object({
+  reason: z.string().describe("Evidence from the retrieved texts. Write it before the verdict."),
+  grounded: z.boolean(),
+}).meta({ title: "groundedness" });
+```
+
+Zasady:
+- **Limit czasu SQL.** Pula ma `statement_timeout`, więc zawieszone zapytanie (blokada, brak indeksu) kończy się błędem `57014`, a nie trzyma bieg do `RUN_TIMEOUT_MS`. Migracje wyłączają limit w swojej transakcji, bo budowa indeksu HNSW na dużej tabeli trwa dłużej. `PostgresStore` ma własną pulę (ustalenie 17), więc limit dla niego dochodzi parametrem `options=-c statement_timeout=<ms>` w adresie połączenia. Sprawdź to w `node_modules/@langchain/langgraph-checkpoint-postgres/dist/store/*.d.ts` przed implementacją.
+- **Uzasadnienie przed werdyktem.** Model generuje pola w kolejności schematu. Gdy `grounded` stoi pierwsze, uzasadnienie tylko tłumaczy gotowy werdykt. Schemat z zadania 8.1 zmienia kolejność pól, a test sprawdza kolejność w schemacie JSON.
+- **Bezpieczne logi błędów** (ograniczenie globalne etapu 11). `describeErrorForLog` zastępuje surowy `err` w `logger.error` i `logger.warn` w `AppExceptionFilter`, w circuit breakerze i w `connectMcpServers`. Stos błędu zostaje tylko w logu na poziomie `debug`.
+- **Biome:** `linter.rules.suspicious.noConsole` = `"error"`. Wyjątek przez `overrides` dla `scripts/**` i `evals/**`, bo to narzędzia CLI. Kod w `src/` loguje przez `pino` z redakcją (zadanie 1.2).
+- **TypeScript:** `noImplicitReturns` i `noUncheckedSideEffectImports` w `tsconfig.json`. Jeśli TS 7.0.2 nie zna którejś opcji, dopisz to do „Ustaleń z weryfikacji” i pomiń tę opcję.
+- **Obraz Dockera** (zmienia zadanie 10.9):
+  - pierwsza linia `# syntax=docker/dockerfile:1`;
+  - `deps`: `RUN --mount=type=cache,target=/root/.npm npm ci`;
+  - nowy etap `prod-deps`: `RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev`;
+  - `runtime` nie uruchamia `npm`, tylko `COPY --from=prod-deps /app/node_modules ./node_modules`.
+
+- [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
+  - `loadEnv` bez `DB_STATEMENT_TIMEOUT_MS` → `15000`; `"50"` → błąd na ścieżce `DB_STATEMENT_TIMEOUT_MS`.
+  - `describeErrorForLog(Object.assign(new Error("prompt: sk-test-123"), { code: "ECONNRESET", status: 503 }))` → `{ name: "Error", code: "ECONNRESET", status: 503 }`, a `JSON.stringify` wyniku nie zawiera `sk-test-123`. `describeErrorForLog("x")` → `{ name: "NonError" }`.
+  - `Object.keys(z.toJSONSchema(GroundednessSchema).properties ?? {})` → `["reason", "grounded"]`.
+  - Integracyjne: pula z `statementTimeoutMs: 500` → `SELECT pg_sleep(2)` kończy się błędem z `code: "57014"`. `runMigrations` na tej puli przechodzi.
+- [ ] **Step 2:** Run `npm test && npm run test:integration` → FAIL.
+- [ ] **Step 3:** Zaimplementuj. Zmień `tsconfig.json` i `biome.json` i popraw kod, który zgłoszą `npm run typecheck` i `npm run lint`.
+- [ ] **Step 4:** Run `npm run typecheck && npm run lint && npm test && npm run test:integration` → PASS.
+- [ ] **Step 5: Sprawdź ręcznie.**
+  - `console.log("x")` dopisane w dowolnym pliku `src/` → `npm run lint` zgłasza `noConsole`. Cofnij tę linię.
+  - `docker build` dwa razy z rzędu po zmianie tylko w `src/`: drugi build nie pobiera pakietów od nowa (log `npm ci` z cache). `docker run` z kroku 3 zadania 10.9 → `{"status":"ok"}`.
+- [ ] **Step 6: Commit** — `chore(hardening): add SQL statement timeout, reason-first judge schema, safe error logs, stricter TS checks and Docker npm cache`

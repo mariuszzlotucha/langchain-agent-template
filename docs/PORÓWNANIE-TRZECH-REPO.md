@@ -10,7 +10,7 @@ Zakres:
 
 Metoda: analiza tylko do odczytu, wykonana przez 3 równoległe agenty. Błąd `Annotation` (sekcja 2) potwierdzony osobnym testem. Pozostałe odwołania `plik:linia` pochodzą z raportów agentów. Przed skopiowaniem wzorca otwórz wskazany plik.
 
-Wcześniejsze ustalenia o tych repozytoriach są w `OCENA-I-DOBRE-PRAKTYKI.md` (sekcje 1–6 i 12).
+Wcześniejsze ustalenia o tych repozytoriach są w `archive/OCENA-I-DOBRE-PRAKTYKI.md` (sekcje 1–6 i 12).
 
 ---
 

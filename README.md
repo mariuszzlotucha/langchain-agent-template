@@ -8,12 +8,11 @@ Docelowy stos: `langchain` 1.x, `@langchain/core` 1.x, `@langchain/langgraph` 1.
 
 Struktura wynika z analiz w folderze `docs/`:
 
-- `docs/OCENA-I-DOBRE-PRAKTYKI.md`: dobre praktyki, ponawianie, middleware i weryfikacja z oficjalną dokumentacją.
-- `docs/OCENA-LANGCHAIN-NAUKA.md`: przegląd pozostałych projektów z `~/code/langchain nauka`.
+- `docs/PLAN-IMPLEMENTACJI.md`: specyfikacja i plan zadań. Odrzucone pozycje są w `docs/REJECTED.md`, a pytania do decyzji w `docs/TO-BE-DISCUSSED.md`.
 - `docs/PORÓWNANIE-TRZECH-REPO.md`: `langchainjs-app`, `production-ai-agent` i `support-operations-agent`.
 - `docs/LANGGRAPH-I-LANGSMITH.md`: użycie LangGraph i LangSmith w tych trzech repozytoriach.
-- `docs/NESTJS.md`: użycie szablonu z backendem NestJS.
 - `docs/adr/`: decyzje architektoniczne. `0001`: NestJS w `src/api/` w jednym pakiecie.
+- `docs/archive/`: wcześniejsze analizy, których wnioski są już w planie, w `REJECTED.md` albo w `TO-BE-DISCUSSED.md` (lista w `docs/archive/README.md`).
 
 ---
 

@@ -76,3 +76,19 @@ Zmiany w konfiguracji przy wdrożeniu opcji A (punkty z sekcji 2):
 - `vitest.config.ts`: `unplugin-swc`.
 - `package.json`: `@nestjs/core`, `@nestjs/common`, `@nestjs/platform-express` lub `@nestjs/platform-fastify`, `@nestjs/config`, `nestjs-pino`, `@nestjs/cli` i `@swc/core` w dev.
 - TypeScript: najpierw sprawdzić `emitDecoratorMetadata` w 7.0.2, w razie problemu przejść na 5.x.
+
+---
+
+## 5. Korekty po weryfikacji (2026-11-20)
+
+Dopisane 2026-12-03 przy przeniesieniu do archiwum (krok 6 zadania 7.1 w planie). Wcześniejsze sekcje zostają bez zmian.
+
+1. Pkt 2 jest nieaktualny: `verbatimModuleSyntax` nie psuje DI. Problemem jest tylko `import type` klasy, który wymusza reguła Biome `useImportType`.
+2. Pkt 4: Vitest 5 emituje metadane według `tsconfig`, więc SWC jest zbędne. `tsx` metadanych nie emituje.
+3. Pkt 5: TS 7.0.2 obsługuje `emitDecoratorMetadata`. Natomiast `@nestjs/cli` nie zadziała, bo TS 7 nie ma API kompilatora.
+4. Pkt 6: NestJS 12.6.0 jest natywnie ESM.
+5. Tabela w sekcji 1: rozłączenie klienta wykrywa `res.on("close")`, a nie `req.on("close")`.
+6. Biome wymaga `unsafeParameterDecoratorsEnabled`.
+7. Pakiety: bez `@nestjs/config`, `@nestjs/cli` i `@swc/core`.
+
+Obowiązujący stan: `docs/PLAN-IMPLEMENTACJI.md`, sekcja „Ustalenia z weryfikacji” (ustalenia 9–13) i zadanie 7.1.

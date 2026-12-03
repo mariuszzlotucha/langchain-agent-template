@@ -5,8 +5,9 @@ Data: 2026-11-27.
 Ten dokument wymienia pozycje, których plan implementacji celowo nie zawiera. Każda pozycja ma powód i warunek, przy którym warto do niej wrócić.
 
 Źródła pozycji:
-- `docs/DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md`;
-- wcześniejsze przeglądy w `docs/`, głównie `OCENA-I-DOBRE-PRAKTYKI.md` i `OCENA-LANGCHAIN-NAUKA.md`.
+- `docs/archive/DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md`;
+- wcześniejsze przeglądy w `docs/`, głównie `archive/OCENA-I-DOBRE-PRAKTYKI.md` i `archive/OCENA-LANGCHAIN-NAUKA.md`.
+- ponowny przegląd z 2026-12-03 wszystkich analiz w `docs/` i `docs/archive/` (sekcja 10).
 
 Pozycje, które wymagają decyzji, a nie odrzucenia, są w `docs/TO-BE-DISCUSSED.md`.
 
@@ -42,7 +43,7 @@ Pozycje, które wymagają decyzji, a nie odrzucenia, są w `docs/TO-BE-DISCUSSED
 
 ## 4. Techniki RAG i agentów z wcześniejszych przeglądów
 
-Numery punktów odnoszą się do `docs/OCENA-I-DOBRE-PRAKTYKI.md`, sekcja 7.1, chyba że podano inaczej.
+Numery punktów odnoszą się do `docs/archive/OCENA-I-DOBRE-PRAKTYKI.md`, sekcja 7.1, chyba że podano inaczej.
 
 | # | Pozycja | Dlaczego nie | Kiedy wrócić |
 |---|---|---|---|
@@ -55,7 +56,7 @@ Numery punktów odnoszą się do `docs/OCENA-I-DOBRE-PRAKTYKI.md`, sekcja 7.1, c
 | R20 | Pętla refleksji (p. 12) | Dodatkowe wywołania przy każdej odpowiedzi. Walidacja cytowań i evale pilnują jakości taniej. | Gdy eval pokaże błędy, które poprawia druga runda. |
 | R21 | `llmToolSelectorMiddleware` i wybór narzędzi przez embeddingi (p. 11) | Agent ma 5 narzędzi. | Gdy narzędzi będzie ponad 15, np. po podłączeniu kilku serwerów MCP. |
 | R22 | `openAIModerationMiddleware` (sekcja 9) | Czat służy pracownikom obsługi (zadanie 10.3). Moderacja treści to inne zagrożenie niż prompt injection i wiąże szablon z jednym dostawcą. | Gdy czat zostanie udostępniony klientom końcowym. |
-| R23 | Rejestr agentów z `GET /agents` (`OCENA-LANGCHAIN-NAUKA.md`, sekcja 6, p. 1) | API ma jednego agenta rozmowy. | Gdy klient będzie wybierał spośród kilku agentów. |
+| R23 | Rejestr agentów z `GET /agents` (`archive/OCENA-LANGCHAIN-NAUKA.md`, sekcja 6, p. 1) | API ma jednego agenta rozmowy. | Gdy klient będzie wybierał spośród kilku agentów. |
 | R24 | Supervisor i handoff między agentami | ADR 0007 wybiera subagenta jako narzędzie: mniej wspólnego stanu i prostsze testy. Handoff wymaga przekazania rozmowy i wspólnego stanu. | Gdy pojawi się drugi agent z własnymi narzędziami i własnym rodzajem spraw, np. agent rozliczeń. Wtedy dispatcher (przekazanie sprawy jednemu specjaliście), a nie supervisor ani swarm (R32): wiadomo, który agent prowadzi sprawę, więc HITL i audyt zostają proste. |
 
 ## 5. MCP
@@ -124,3 +125,38 @@ Koncepcje, które projekt już ma:
 | R39 | Agent działający w tle: uruchamiany zdarzeniem (alert, nowy ticket), czekający na kolejne zdarzenia (`waitForEvent`), z jednym biegiem na sprawę, skrzynką zadań dla człowieka i transactional outbox po stronie producenta | Agent obsługi odpowiada pracownikowi w rozmowie, a triage uruchamia endpoint (zadanie 7.6). Nie ma systemu zgłoszeń, który wysyłałby zdarzenia, ani pracy trwającej dłużej niż rozmowa poza czekaniem na zatwierdzenie (już trwałe w checkpointcie). | Gdy triage ma ruszać sam po utworzeniu ticketu w zewnętrznym systemie. Wtedy klucz sprawy równy identyfikatorowi ticketu, deduplikacja zdarzeń po stabilnym identyfikatorze i odczyt bieżącego stanu ticketu po każdym wybudzeniu. |
 | R40 | Stan „nieznany wynik” dla efektu zewnętrznego i uzgadnianie przed ponowieniem | Zwrot zapisuje nasze repozytorium, a idempotencja po `refundId` i odczyt w zadaniu 11.25 zawsze pozwalają ustalić wynik. | Przy podłączeniu operatora płatności. Wtedy `refundId` jako klucz idempotencji operatora, a gdy operator go nie obsługuje, zapisany stan `unknown` i zapytanie o status przed ponowieniem. |
 | R41 | Model przy kończeniu sprawy deklaruje sukces, a harness sprawdza warunek celu na świeżej obserwacji | Agent obsługi nie ma celu do osiągnięcia w świecie poza zwrotem, a skutek zwrotu podaje wynik narzędzia. Zgodność odpowiedzi z tym wynikiem sprawdza eval z zadania 11.26. | Przy agencie, który sam prowadzi sprawę do rozwiązania, np. ponawia kontakt z klientem aż do zamknięcia ticketu. |
+
+## 10. Z ponownego przeglądu analiz w `docs/` (2026-12-03)
+
+Przegląd sprawdził, czy każdy wniosek z wcześniejszych analiz ma miejsce w planie, tutaj albo w `docs/TO-BE-DISCUSSED.md`. Przyjęte braki są w zadaniu 11.27, w ograniczeniach globalnych etapu 11 i w zadaniach 11.12, 11.15 i 11.22. Pięć analiz po przeglądzie trafiło do `docs/archive/`.
+
+Koncepcje, które projekt już ma:
+- `archive/OCENA-I-DOBRE-PRAKTYKI.md`: konfiguracja, fabryki modeli, narzędzia z uprawnieniami w kodzie, retrieval z filtrem tenanta i cytowaniami, ponawianie i fallback, `AppError`, SSE z anulowaniem: zadania 0.2, 0.3, 1.1, 3.1, 5.2, 5.3, 7.4, 10.1, 10.3 i 10.6;
+- `archive/OCENA-I-DOBRE-PRAKTYKI.md`, prompt caching: OpenAI buforuje początek promptu sam (ustalenie 35), a zadanie 11.12 pilnuje wspólnego początku promptu;
+- `archive/OCENA-LANGCHAIN-NAUKA.md`, sekcja 6: typowany SSE, `contextSchema`, kwoty z kodu, wersje promptów, canary, MCP, limity tur, kontrakt HITL, subagent jako narzędzie, evale z progami: zadania 5.2–5.4, 7.4, 11.1, 11.5, 11.8, 11.13–11.15, 11.19 i 11.23;
+- `archive/PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`: rozłączenie SSE przez `res.on("close")`, cytowania tylko z pobranych źródeł, kontrola dostępu w zapytaniu, idempotencja i audyt zwrotu, retry bez podwójnego ponawiania, przycinanie historii bez rozdzielania par narzędzi, zerowanie pól biegu: etap 10 oraz ustalenia 13 i 23–29;
+- `archive/PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`, limit czasu całego żądania: `RUN_TIMEOUT_MS` (zadanie 7.4), `timeout` modelu (zadanie 1.1) i `statement_timeout` (zadanie 11.27);
+- `archive/NESTJS.md`: moduły z `useFactory`, guard, interceptor, filtr wyjątków, `nestjs-pino`, zamknięcie rdzenia przy wyłączeniu: zadania 7.1–7.3 i ustalenia 9–13;
+- `LANGGRAPH-I-LANGSMITH.md`, sekcja 3: `PostgresSaver`, HITL z walidacją, time travel, Functional API, `thread_id` z tenantem, `anonymizer` i `hideInputs`: etapy 4–6, zadanie 1.2 i ustalenia 3–5 i 16;
+- `PORÓWNANIE-TRZECH-REPO.md`, sekcja 7: wszystkie siedem kroków jest w planie (ograniczenia globalne, etap 4, zadania 7.3, 7.5, 10.2 i 10.5, Odstępstwa).
+
+| # | Pozycja | Dlaczego nie | Kiedy wrócić |
+|---|---|---|---|
+| R42 | Loader stron WWW i narzędzie pobierające adres URL, z ochroną przed SSRF (tylko HTTPS, lista dozwolonych hostów, `redirect: "error"`, blokada adresów prywatnych) | Baza wiedzy to Markdown z repozytorium, a agent nie pobiera stron (R18). Bez pobierania nie ma powierzchni SSRF. | Gdy pojawi się źródło WWW w ingestion albo narzędzie z adresem URL. Wtedy wszystkie zabezpieczenia z kolumny „Pozycja” i limit rozmiaru odpowiedzi, z testem na adres `169.254.169.254`. |
+| R43 | Ingestion PDF i HTML: skany z OCR, czyszczenie według typu pliku, loader z raportem błędów (`loadWithReport`), walidacja metadanych dokumentu przez Zod | Zadanie 3.2 przyjmuje tylko pliki `*.md` do 1 MiB z repozytorium, które przechodzą przegląd przed commitem. | Przy pierwszym źródle w innym formacie. Wtedy raport odrzuconych plików z powodem i schemat metadanych. |
+| R44 | Przepisanie zapytania przez LLM przed wyszukiwaniem (query rewrite) | Multi-query z zadania 3.1 już tworzy warianty pytania. Osobne przepisanie to kolejne wywołanie modelu na każde wyszukiwanie. | Gdy eval pokaże pytania z zaimkami odnoszącymi się do wcześniejszej rozmowy („a ten drugi?”), których wyszukiwanie nie znajduje. |
+| R45 | `filterMessages` z `@langchain/core` | Historia nie ma typów wiadomości do odfiltrowania. Długość ograniczają `trimMessages` i `summarizationMiddleware` (zadania 5.3 i 11.23). | — |
+| R46 | Wymuszone pierwsze wywołanie narzędzia wyszukiwania (`toolChoice`) | Część tur nie potrzebuje bazy wiedzy, np. pytanie o status ticketu. Brak kontekstu kończy się `needsHuman` (zadanie 10.6), a wybór narzędzi sprawdza eval z zadania 11.18. | Gdy eval pokaże odpowiedzi merytoryczne bez wyszukiwania. |
+| R47 | Subgrafy oraz osobne grafy LangGraph dla ingestion i retrievalu | Ingestion to deterministyczna funkcja uruchamiana z CLI (zadanie 3.2), a retrieval to pipeline funkcji (zadanie 3.1). Graf dodałby checkpointy bez potrzeby wznowienia. | Gdy ingestion dużego korpusu ma wznawiać się po awarii w połowie. |
+| R48 | Konfiguracja grafu w biegu przez `configurable` i `ensureConfiguration` | Konfigurację czyta `loadEnv` raz przy starcie. Różnice między biegami niosą `contextSchema` (zadanie 5.2) i flagi rolloutu (zadanie 11.6). | Gdy Studio ma przełączać model albo prompt dla jednego biegu. |
+| R49 | Własny reducer wiadomości i węzeł-router „wyszukaj albo odpowiedz” | `createAgent` sam wybiera narzędzie. Własne reducery są tylko tam, gdzie trzeba (`notes` w zadaniu 6.1). | — |
+| R50 | `todoListMiddleware` | Sprawy obsługi to 2–3 kroki, więc lista zadań niczego nie porządkuje (por. R31). | Jak R31. |
+| R51 | Osobne middleware do zamiany błędu narzędzia na wiadomość dla modelu | `toolRetryMiddleware` ponawia, a narzędzia same zwracają kody błędów jako treść (`TICKET_NOT_FOUND`, `MCP_TOOL_ERROR`, `RESEARCH_FAILED`). | Gdy narzędzia zaczną rzucać wyjątki, których model nie powinien widzieć jako przerwania biegu. |
+| R52 | `providerStrategy` dla structured output | `toolStrategy` działa niezależnie od dostawcy i z `fakeModel` (ustalenia 6 i 7). | Gdy `toolStrategy` da powtarzalne błędy schematu, których natywny tryb dostawcy nie ma. |
+| R53 | Deepagents: `CompositeBackend`, `permissions`, system plików i sandbox subagentów | Agent obsługi nie pracuje na plikach. Subagent badawczy z zadania 11.13 tylko czyta bazę wiedzy. | Gdy agent ma tworzyć albo edytować pliki lub prowadzić długie zadania badawcze. |
+| R54 | Własna pula połączeń `undici` dla klienta modelu | Domyślny `fetch` w Node ma pulę połączeń. Nie ma pomiaru, który pokazuje problem. | Gdy pomiar pokaże czas zestawiania połączeń albo brak gniazd przy obciążeniu. |
+| R55 | Metryki retrievalu recall@k i MRR na oznaczonym zbiorze oraz osobne negatywne przypadki retrievalu | Plan mierzy `must_cite`, `citations_valid` i przypadki spoza bazy (zadania 8.1 i 10.8). Recall wymaga oznaczenia trafnych fragmentów dla każdego pytania, a indeks `v2` (zadanie 11.7) zmienia identyfikatory fragmentów. | Gdy zmiana retrievalu (hybryda, rerank) ma być porównywana bez wywołań modelu. Wtedy zbiór oznaczony po `source_id`, nie po fragmencie. |
+| R56 | Monorepo z rdzeniem jako osobnym pakietem (opcja B z ADR 0001) | Nie ma drugiej aplikacji, która importuje rdzeń. Granice z testu architektury pozwalają na to przejście później (ADR 0001). | Gdy druga aplikacja, np. worker, ma używać rdzenia. |
+| R57 | Temperatura 0 dla klasyfikacji w grafie triage | Klasyfikacja ma schemat i eval. Temperatura 0 u OpenAI nie daje powtarzalnych wyników, a osobna instancja modelu to więcej konfiguracji. | Jak R33: gdy eval pokaże niestabilną klasyfikację. |
+| R58 | Inny port Postgresa w `docker-compose.yml` (np. 5433), żeby nie kolidował z lokalną bazą | `docker-compose.yml` wystawia `5432` i nikt nie zgłosił kolizji. | Przy pierwszej kolizji. Wtedy `${POSTGRES_PORT:-5432}:5432` i ten sam port w `.env.example`. |
+| R59 | Bieżąca data w prompcie systemowym | Polityka zwrotów nie zależy od daty (zadanie 2.1), a daty zdarzeń zapisuje kod z `Clock` (zadanie 2.2). Data w prompcie zmieniałaby jego początek co dzień i psuła bufor promptu (zadanie 11.12). | Gdy polityka dostanie termin, np. zwrot do 30 dni. Wtedy termin liczy domena z `Clock`, a nie model. |

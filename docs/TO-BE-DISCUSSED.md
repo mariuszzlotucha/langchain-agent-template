@@ -126,7 +126,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 - **Pytanie:** czy baza wiedzy będzie miała dokumenty dostępne tylko dla części ról, np. wewnętrzne procedury dla `support:lead`?
 - **Kontekst:**
   - dziś wyszukiwanie izoluje tylko tenantów;
-  - `langchainjs-app` zapisuje poziom dostępu przy indeksacji i filtruje po nim (`PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`, sekcja „Gdzie lepszy `langchainjs-app`”, p. 2);
+  - `langchainjs-app` zapisuje poziom dostępu przy indeksacji i filtruje po nim (`archive/PORÓWNANIE-LANGCHAINJS-APP-I-PRODUCTION-AI-AGENT.md`, sekcja „Gdzie lepszy `langchainjs-app`”, p. 2);
   - filtr po wyszukiwaniu może dać zero wyników (ta sama analiza, sekcja „Oba słabe”, p. 11).
 - **Opcje:**
   1. Bez zmian.
@@ -238,7 +238,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 ## T9. Bramka względem bazowego eksperymentu
 
 - **Pytanie:** czy bramka evali w CI ma porównywać wynik z eksperymentem z gałęzi `main` zamiast ze stałymi progami?
-- **Kontekst:** dziś progi są stałe (zadania 8.1, 11.18 i 11.19). `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 24) opisuje porównanie z wersją produkcyjną jako bramkę PR.
+- **Kontekst:** dziś progi są stałe (zadania 8.1, 11.18 i 11.19). `archive/OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 24) opisuje porównanie z wersją produkcyjną jako bramkę PR.
 - **Opcje:**
   1. Stałe progi.
   2. Różnica względem ostatniego eksperymentu z `main`, np. spadek o więcej niż 0,05 blokuje PR. Wymaga zapisu identyfikatora eksperymentu i pobrania wyników przez API LangSmith.
@@ -294,7 +294,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   - repozytorium ma ADR-y i plan implementacji;
   - `agents-v2` używa OpenSpec (`proposal`, `apply`, `archive`);
   - dostępne narzędzia `10x` używają folderu `context/changes/<id>/`;
-  - `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 31) poleca `CLAUDE.md` z architekturą, twardymi zasadami i znanymi ograniczeniami.
+  - `archive/OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 31) poleca `CLAUDE.md` z architekturą, twardymi zasadami i znanymi ograniczeniami.
 - **Opcje:**
   1. OpenSpec.
   2. `context/changes/<id>/` z narzędzi `10x`.
@@ -322,7 +322,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 ## T14. Prompty w repozytorium czy w LangSmith
 
 - **Pytanie:** gdzie przechowywać prompty?
-- **Kontekst:** zadanie 11.5 trzyma prompty w repozytorium z plikiem blokady. `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 7) opisuje pakiet promptów z aliasami `dev`, `staging` i `prod` oraz promocją i wycofaniem. LangSmith ma repozytorium promptów z wersjami i tagami.
+- **Kontekst:** zadanie 11.5 trzyma prompty w repozytorium z plikiem blokady. `archive/OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 7) opisuje pakiet promptów z aliasami `dev`, `staging` i `prod` oraz promocją i wycofaniem. LangSmith ma repozytorium promptów z wersjami i tagami.
 - **Opcje:**
   1. Repozytorium.
   2. LangSmith z tagami środowisk, pobieranie przy starcie aplikacji.
