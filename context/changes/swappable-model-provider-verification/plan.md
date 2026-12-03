@@ -107,7 +107,11 @@ Uwagi z przebiegu:
 - W 1.4 podsumowanie pokazało `OPENROUTER_API_KEY: set`, choć `.env` go nie ma. Zmienna jest wyeksportowana w powłoce użytkownika, a `--env-file` nie nadpisuje zmiennych środowiska.
 - Przy błędzie `ConfigError` Nest sam wypisuje go przez `ExceptionHandler` ze stosem, a dopiero potem `main.ts` wypisuje listę błędów. Komunikaty nie zawierają wartości kluczy.
 
-<!-- Po fazie 1: dopisz powtórzoną próbę 2.3. -->
+**2026-12-03, po fazie 1 (c0213eb). Powtórzona próba 2.3.**
+
+| Wiersz | Próba | Wynik |
+|---|---|---|
+| 2.3 | `SUMMARY_MODEL= EMBEDDING_MODEL=openai:text-embedding-3-small OPENAI_API_KEY=sk-fake-SECRETVALUE123 npm run model:check` | Kod 1. Komunikat `Error: 401 Incorrect API key provided: [masked key] You can find your API key at …`. `grep -c "E123\|SECRETVALUE"` na wyjściu = 0. ✅ |
 
 ## Performance Considerations
 
@@ -135,5 +139,5 @@ Brak.
 
 #### Manual
 
-- [ ] 1.2 `model:check` z błędnym kluczem: kod 1, `[masked key]`, brak `SECRETVALUE123` i `E123` w wyjściu
-- [ ] 1.3 Wyniki zapisane w sekcji „Wyniki sprawdzenia ręcznego”
+- [x] 1.2 `model:check` z błędnym kluczem: kod 1, `[masked key]`, brak `SECRETVALUE123` i `E123` w wyjściu
+- [x] 1.3 Wyniki zapisane w sekcji „Wyniki sprawdzenia ręcznego”
