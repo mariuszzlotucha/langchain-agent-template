@@ -254,7 +254,7 @@ trim_trailing_whitespace = false
 | 3 | Audyt w CI | Zrobione: `npm audit --omit=dev --audit-level=high` w jobie `check`. |
 | 4 | Reguły w `CLAUDE.md` | Zrobione: stos, LangChain v1, granice modułów, Zod 4, narzędzia. Nazwy API sprawdzone w `node_modules/langchain/dist/index.d.ts`. |
 | 5 | `src/api/` | Zrobione: `src/http/` usunięty, `src/api/.gitkeep` dodany. README poprawia zadanie 9.2. |
-| 6 | Build w CI | Odłożone: `npm run build` kończy się `TS18003`, dopóki `src/` jest pusty. Dodać krok po zadaniu 0.2. |
+| 6 | Build w CI | Zrobione (zadanie 0.2): krok `npm run build` w jobie `check`. |
 | 7 | `.editorconfig` | Zrobione. |
 
 ## Summary

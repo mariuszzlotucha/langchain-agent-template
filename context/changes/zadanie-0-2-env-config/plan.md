@@ -204,26 +204,26 @@ Brak danych do migracji. Osoby z istniejącym `.env` muszą dopisać `API_KEY` (
 
 #### Automated
 
-- [x] 1.1 Przed implementacją testy nie przechodzą: `npx vitest run tests/unit/config` kończy się FAIL (brak modułu)
-- [x] 1.2 Testy konfiguracji przechodzą: `npx vitest run tests/unit/config`
-- [x] 1.3 Wszystkie testy jednostkowe przechodzą, w tym test architektury: `npm test`
-- [x] 1.4 Typy się zgadzają, także `testEnv({ FALLBACK_MODEL: undefined })`: `npm run typecheck`
-- [x] 1.5 Lint przechodzi: `npm run lint`
-- [x] 1.6 Build przechodzi: `npm run build`
-- [x] 1.7 Każda zmienna z `envSchema` jest w `.env.example`
-- [x] 1.8 `.env.example` z uzupełnionymi sekretami przechodzi przez `loadEnv`
+- [x] 1.1 Przed implementacją testy nie przechodzą: `npx vitest run tests/unit/config` kończy się FAIL (brak modułu) — a99fe6e
+- [x] 1.2 Testy konfiguracji przechodzą: `npx vitest run tests/unit/config` — a99fe6e
+- [x] 1.3 Wszystkie testy jednostkowe przechodzą, w tym test architektury: `npm test` — a99fe6e
+- [x] 1.4 Typy się zgadzają, także `testEnv({ FALLBACK_MODEL: undefined })`: `npm run typecheck` — a99fe6e
+- [x] 1.5 Lint przechodzi: `npm run lint` — a99fe6e
+- [x] 1.6 Build przechodzi: `npm run build` — a99fe6e
+- [x] 1.7 Każda zmienna z `envSchema` jest w `.env.example` — a99fe6e
+- [x] 1.8 `.env.example` z uzupełnionymi sekretami przechodzi przez `loadEnv` — a99fe6e
 
 #### Manual
 
-- [x] 1.9 W `src/config/env.ts` żaden komunikat błędu nie korzysta z `issue.input` ani z wartości zmiennej
-- [x] 1.10 `.env.example` jest czytelny i ma komentarze `# openssl rand -hex 32` przy `API_KEY` i `REDACTION_HMAC_SECRET`
+- [x] 1.9 W `src/config/env.ts` żaden komunikat błędu nie korzysta z `issue.input` ani z wartości zmiennej — a99fe6e
+- [x] 1.10 `.env.example` jest czytelny i ma komentarze `# openssl rand -hex 32` przy `API_KEY` i `REDACTION_HMAC_SECRET` — a99fe6e
 
 ### Phase 2: Build w CI
 
 #### Automated
 
-- [ ] 2.1 Pełna bramka z buildem lokalnie: `npm run typecheck && npm run build && npm run lint && npm test`
-- [ ] 2.2 `.github/workflows/ci.yml` ma krok `npm run build`
+- [x] 2.1 Pełna bramka z buildem lokalnie: `npm run typecheck && npm run build && npm run lint && npm test`
+- [x] 2.2 `.github/workflows/ci.yml` ma krok `npm run build`
 
 #### Manual
 
