@@ -281,6 +281,23 @@ Obsługa `ConfigError` jak w „Critical Implementation Details”.
 
 <!-- Wypełnia /10x-implement po fazie 2: polecenie, status, body. -->
 
+Sprawdzenie z 2026-12-03 (Node v24.21.0, po poprawkach F1 i F2 z `reviews/impl-review.md`). Aplikacja uruchomiona przez `node dist/api/main.js` ze zmiennymi podanymi w wierszu poleceń zamiast `.env` (`OPENAI_API_KEY=x`, `API_KEY` i `REDACTION_HMAC_SECRET` z `openssl rand -hex 32`, `DATABASE_URL=postgres://u:p@localhost:5432/db`), `PORT=39100`.
+
+| Wiersz | Polecenie | Status | Body / wynik |
+|---|---|---|---|
+| 2.4 | start | działa | log `starting` z `config`: `OPENAI_API_KEY`, `API_KEY`, `REDACTION_HMAC_SECRET` = `"set"`, `LANGSMITH_API_KEY` = `"missing"`, `DATABASE_URL` = `"postgres://***@localhost:5432/db"` |
+| 2.5 | `curl -i /v1/health` | 200 | `{"status":"ok"}`, nagłówek `x-request-id: af6a41e0-…` |
+| 2.6 | `curl -i /v1/ready` | 200 | `{"status":"ready"}` |
+| 2.7 | `curl -i /v1/nope` | 404 | `{"error":{"code":"NOT_FOUND","message":"Not found","requestId":"e17c316f-…"}}`, równy nagłówkowi `x-request-id` |
+| 2.8 | `curl -i -H "x-request-id: abcdefgh1234" /v1/health` | 200 | nagłówek `x-request-id: abcdefgh1234` |
+| 2.9 | `POST /v1/health`, body 70 KB JSON | 413 | `{"error":{"code":"PAYLOAD_TOO_LARGE","message":"Payload too large","requestId":"e93a3b3a-…"}}`, równy nagłówkowi |
+| 2.10 | `POST /v1/health`, `-d '{zły'` | 400 | `{"error":{"code":"VALIDATION_FAILED","message":"Invalid input","requestId":"61672ed3-…"}}`, równy nagłówkowi, bez tekstu parsera |
+| 2.11 | SIGINT (`Ctrl+C`) | kod 130 | log `core closed`, bez błędu. Kod 130 (SIGTERM: 143) to oczekiwane zachowanie `enableShutdownHooks()`: Nest po zamknięciu ponownie wysyła sygnał |
+| 2.12 | `API_KEY= node dist/api/main.js` | kod 1 | `stderr`: wiersz `API_KEY: is required`, wcześniej wpis `[ExceptionHandler] ConfigError` od Nest |
+| 2.13 | `npm run dev` | nie sprawdzone | do wykonania ręcznie |
+
+Dodatkowo (F2): zajęty port daje log `startup failed`, potem `core closed`, kod wyjścia 1.
+
 ## Performance Considerations
 
 `toAppError` importuje `langchain` i `@langchain/langgraph`, więc filtr wczytuje je przy starcie. Wydłuża to start, ale te pakiety i tak będą potrzebne od S-01. Bez działań.
