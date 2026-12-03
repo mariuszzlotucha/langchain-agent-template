@@ -222,8 +222,8 @@ Brak danych do migracji. Osoby z istniejącym `.env` muszą dopisać `API_KEY` (
 
 #### Automated
 
-- [x] 2.1 Pełna bramka z buildem lokalnie: `npm run typecheck && npm run build && npm run lint && npm test`
-- [x] 2.2 `.github/workflows/ci.yml` ma krok `npm run build`
+- [x] 2.1 Pełna bramka z buildem lokalnie: `npm run typecheck && npm run build && npm run lint && npm test` — 522d4c8
+- [x] 2.2 `.github/workflows/ci.yml` ma krok `npm run build` — 522d4c8
 
 #### Manual
 
