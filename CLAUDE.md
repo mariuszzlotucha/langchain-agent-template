@@ -4,6 +4,7 @@
 
 - **Skille 10x** (`10x-*`): proces od zmiany przez plan, implementację i przegląd do archiwum. Ślad pracy w `context/` (`changes/`, `archive/`, `foundation/`). Gdy nie wiadomo, co dalej, zacznij od `/10x-status`.
 - Kolejność kroków i nazwy zmian: `docs/PRACA-Z-10X.md`.
+- Nową zmianę otwieraj najnowszymi skillami łączonymi: `/10x-new-plan <id> <intencja>` albo `/10x-new-research <id> <pytanie>` (gdy trzeba najpierw zbadać kod). Nie rozbijaj tego na `/10x-new` i `/10x-plan`. Hooki z bramek jakości: `/10x-configure-hook` (po `/10x-test-plan`).
 - Przegląd kodu: `/10x-impl-review` razem z `CODE_REVIEW.md`.
 - Bramka przed commitem: `npm run typecheck && npm run lint && npm test`.
 

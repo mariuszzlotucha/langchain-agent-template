@@ -10,22 +10,25 @@ Specyfikacją projektu pozostaje `docs/PLAN-IMPLEMENTACJI.md`. Plan zmiany w `co
 
 ## Jedna zmiana, krok po kroku
 
+Zmianę otwieramy skillami łączonymi `/10x-new-plan` albo `/10x-new-research`, a nie osobno `/10x-new` i `/10x-plan`. `/10x-new-research` wybieramy, gdy zadanie wymaga najpierw zbadania kodu albo ma niejasności, a `/10x-new-plan`, gdy zadanie z `docs/PLAN-IMPLEMENTACJI.md` jest rozpisane wystarczająco. Osobne `/10x-plan <id>` i `/10x-research <id>` służą tylko do zmiany, która już istnieje.
+
 | Krok | Polecenie | Co powstaje |
 |---|---|---|
-| 1. Start | `/10x-new <change-id> <intencja>` | `context/changes/<id>/change.md` |
-| 2. Badanie (opcjonalnie) | `/10x-research <id>` | `research.md` z odnośnikami do kodu i planu |
-| 3. Plan | `/10x-plan <id>` | `plan.md` z fazami, kryteriami i poleceniami weryfikacji |
-| 4. Przegląd planu | `/10x-plan-review <id>` | uwagi do planu przed kodem |
-| 5. Implementacja | `/10x-implement <id>` (bez nadzoru: `/10x-goal-implement <id>`) | kod faza po fazie, odhaczone wiersze w `plan.md` |
-| 6. Przegląd kodu | `/10x-impl-review <id>` | scorecard; lista kontrolna repozytorium w `CODE_REVIEW.md` |
-| 7. Bramka | `npm run typecheck && npm run lint && npm test` | to samo co w `.github/workflows/ci.yml` |
-| 8. Commit i PR | Conventional Commits, PR do `main` | |
-| 9. Archiwum | `/10x-archive <id>` | folder przeniesiony do `context/archive/` |
+| 1. Start i plan | `/10x-new-plan <change-id> <intencja>` | `change.md` i `plan.md` w jednym przebiegu |
+| 1a. albo start i badanie | `/10x-new-research <change-id> <pytanie>`, potem `/10x-plan <id>` | `change.md`, `research.md`, potem `plan.md` |
+| 2. Przegląd planu | `/10x-plan-review <id>` | uwagi do planu przed kodem |
+| 3. Implementacja | `/10x-implement <id>` (bez nadzoru: `/10x-goal-implement <id>`) | kod faza po fazie, odhaczone wiersze w `plan.md` |
+| 4. Przegląd kodu | `/10x-impl-review <id>` | scorecard; lista kontrolna repozytorium w `CODE_REVIEW.md` |
+| 5. Bramka | `npm run typecheck && npm run lint && npm test` | to samo co w `.github/workflows/ci.yml` |
+| 6. Commit i PR | Conventional Commits, PR do `main` | |
+| 7. Archiwum | `/10x-archive <id>` | folder przeniesiony do `context/archive/` |
 
 Identyfikator zmiany dla zadania z planu: `zadanie-<etap>-<numer>-<slug>`, np. `zadanie-0-2-env-config`.
 
 ## Skille pomocnicze
 
+- `/10x-configure-hook`: bramki z `context/foundation/test-plan.md` jako hooki Claude Code, sprawdzone na celowo zepsutym pliku. Uruchamiamy po `/10x-test-plan`;
+- `/10x-ray <skill>`: podgląd, jak działa skill, w trakcie jego przebiegu;
 - `/10x-status`: gdzie jesteś i co dalej;
 - `/10x-tdd`: test przed kodem przy zadaniach z krokiem „najpierw FAIL”;
 - `/10x-health-check`, `/10x-repo-map`: stan repozytorium i mapa kodu;
