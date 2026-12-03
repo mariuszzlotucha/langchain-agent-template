@@ -67,25 +67,52 @@ function field(error: unknown, key: "name" | "status"): unknown {
     : undefined;
 }
 
+/** Deeper chains are treated as a cycle: the current node falls through to rule 3. */
+const MAX_UNWRAP = 10;
+/** `details.paths` echoes input keys into the body and logs, so it stays short. */
+const MAX_PATHS = 20;
+
 /**
  * Rules run in order. From rule 3 on, the message is fixed per code and the
  * original goes to `cause` only: provider and DB messages may carry secrets.
+ * Never throws: it runs inside error handlers, and hostile inputs (cyclic
+ * `cause`, throwing getters, revoked proxies) end as INTERNAL.
  */
 export function toAppError(error: unknown): AppError {
-  if (error instanceof AppError) return error;
-  if (MiddlewareError.isInstance(error) && error.cause !== undefined) {
-    return toAppError(error.cause);
+  try {
+    let current = error;
+    for (let depth = 0; depth < MAX_UNWRAP; depth++) {
+      if (current instanceof AppError) return current;
+      if (!MiddlewareError.isInstance(current) || current.cause === undefined) break;
+      current = current.cause;
+    }
+    return classify(current);
+  } catch {
+    return new AppError("INTERNAL", "Internal error", undefined, { cause: error });
   }
+}
+
+/** Rules 3-8 for an error that is neither an AppError nor a MiddlewareError with a cause. */
+function classify(error: unknown): AppError {
   const cause = { cause: error };
   if (error instanceof ZodError) {
-    const paths = [...new Set(error.issues.map((issue) => issue.path.map(String).join(".")))];
-    return new AppError("VALIDATION_FAILED", "Invalid input", { paths }, cause);
-  }
-  if (error instanceof GraphRecursionError || error instanceof ToolCallLimitExceededError) {
-    return new AppError("RUN_LIMIT_EXCEEDED", "Run limit exceeded", undefined, cause);
+    const all = [...new Set(error.issues.map((issue) => issue.path.map(String).join(".")))];
+    const paths = all.filter((path) => path !== "");
+    const details =
+      paths.length > MAX_PATHS ? { paths: paths.slice(0, MAX_PATHS), truncated: true } : { paths };
+    return new AppError("VALIDATION_FAILED", "Invalid input", details, cause);
   }
   const name = field(error, "name");
   const status = field(error, "status");
+  // Name fallback: instanceof fails if a second copy of the package is installed.
+  if (
+    error instanceof GraphRecursionError ||
+    error instanceof ToolCallLimitExceededError ||
+    name === "GraphRecursionError" ||
+    name === "ToolCallLimitExceededError"
+  ) {
+    return new AppError("RUN_LIMIT_EXCEEDED", "Run limit exceeded", undefined, cause);
+  }
   if (name === "TimeoutError")
     return new AppError("RUN_TIMEOUT", "Run timed out", undefined, cause);
   if (name === "AbortError") return new AppError("RUN_ABORTED", "Run aborted", undefined, cause);

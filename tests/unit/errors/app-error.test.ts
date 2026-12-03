@@ -138,6 +138,29 @@ describe("toAppError", () => {
     expect(toAppError(error).details).toEqual({ paths: ["a.b", "c"] });
   });
 
+  it("rule 3: caps paths at 20 and drops the empty root path", () => {
+    const issues = Array.from({ length: 25 }, (_, i) => ({
+      code: "custom" as const,
+      path: [`k${i}`],
+      message: "x",
+      input: undefined,
+    }));
+    const error = new z.ZodError([
+      { code: "custom", path: [], message: "root", input: undefined },
+      ...issues,
+    ]);
+    const details = toAppError(error).details;
+    expect(details).toMatchObject({ truncated: true });
+    expect(details?.paths).toHaveLength(20);
+    expect(details?.paths).not.toContain("");
+    expect(toAppError(new z.ZodError(issues.slice(0, 2))).details).toEqual({ paths: ["k0", "k1"] });
+  });
+
+  it.each([["GraphRecursionError"], ["ToolCallLimitExceededError"]])(
+    "rule 4: %s from another package copy matches by name",
+    (name) => expect(toAppError({ name }).code).toBe("RUN_LIMIT_EXCEEDED"),
+  );
+
   it("rule 4: GraphRecursionError gives RUN_LIMIT_EXCEEDED", () =>
     expect(toAppError(new GraphRecursionError(SECRET))).toMatchObject({
       code: "RUN_LIMIT_EXCEEDED",
@@ -218,5 +241,37 @@ describe("toAppError", () => {
     expect(result.cause).toBe(original);
     expect(result.message).not.toContain(SECRET);
     expect(JSON.stringify(result.details ?? {})).not.toContain(SECRET);
+  });
+
+  it("never throws on a cyclic MiddlewareError cause", () => {
+    const wrapped = MiddlewareError.wrap(new Error(SECRET), "m");
+    Object.defineProperty(wrapped, "cause", { value: wrapped });
+    const result = toAppError(wrapped);
+    expect(result).toMatchObject({ code: "INTERNAL", message: "Internal error" });
+  });
+
+  it.each([
+    [
+      "throwing getter",
+      () =>
+        Object.defineProperty(new Error(SECRET), "name", {
+          get() {
+            throw new Error("boom");
+          },
+        }),
+    ],
+    [
+      "revoked proxy",
+      () => {
+        const { proxy, revoke } = Proxy.revocable({}, {});
+        revoke();
+        return proxy;
+      },
+    ],
+  ])("never throws on a %s", (_case, make) => {
+    const original = make();
+    const result = toAppError(original);
+    expect(result).toMatchObject({ code: "INTERNAL", message: "Internal error" });
+    expect(result.cause).toBe(original);
   });
 });
