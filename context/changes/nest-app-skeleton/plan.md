@@ -308,9 +308,9 @@ Brak danych. Stare pliki w `dist/` (`dist/config`, `dist/errors`) nadpisze build
 
 #### Automated
 
-- [ ] 1.1 Pakiety zainstalowane w wersjach dokładnych: `npm ls @nestjs/core nestjs-pino reflect-metadata --depth=0` pokazuje 12.6.0, 5.3.2 i 0.2.2
-- [ ] 1.2 Bramka przechodzi: `npm run typecheck && npm run lint`
-- [ ] 1.3 Build przechodzi: `npm run build`, a `dist/composition.js` i `dist/observability/logger.js` istnieją
+- [x] 1.1 Pakiety zainstalowane w wersjach dokładnych: `npm ls @nestjs/core nestjs-pino reflect-metadata --depth=0` pokazuje 12.6.0, 5.3.2 i 0.2.2
+- [x] 1.2 Bramka przechodzi: `npm run typecheck && npm run lint`
+- [x] 1.3 Build przechodzi: `npm run build`, a `dist/composition.js` i `dist/observability/logger.js` istnieją
 
 #### Manual
 
