@@ -51,7 +51,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 
 | ID   | Change ID                      | Outcome (user can …)                                                        | Prerequisites | PRD refs     | Status   |
 | ---- | ------------------------------ | --------------------------------------------------------------------------- | ------------- | ------------ | -------- |
-| F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | ready    |
+| F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | planning |
 | F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | ready    |
 | S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | F-01, F-02    | MS-03        | proposed |
 | S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | proposed |
@@ -102,7 +102,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** Pierwsze zetknięcie z TS 7 i Nest 12 (dekoratory, brak `@nestjs/cli`); pułapki są opisane w ustaleniach 9–12 głównego planu, więc szkielet idzie pierwszy, zanim dojdzie LLM.
-- **Status:** ready
+- **Status:** planning
 
 ### F-02: Wymienny dostawca modelu
 
