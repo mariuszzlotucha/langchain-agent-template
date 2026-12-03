@@ -52,7 +52,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | ID   | Change ID                      | Outcome (user can …)                                                        | Prerequisites | PRD refs     | Status   |
 | ---- | ------------------------------ | --------------------------------------------------------------------------- | ------------- | ------------ | -------- |
 | F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | done        |
-| F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | ready    |
+| F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | planning |
 | S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | F-01, F-02    | MS-03        | proposed |
 | S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | proposed |
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02          | MS-05        | proposed |
@@ -114,9 +114,9 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Parallel with:** F-01
 - **Blockers:** —
 - **Unknowns:**
-  - Czy wersje pakietów `@langchain/<dostawca>` dla wybranych dostawców są zgodne z przypiętym `@langchain/core` 1.4.1 (peer dependencies)? — Owner: team. Block: no.
+  - ~~Czy wersje pakietów `@langchain/<dostawca>` są zgodne z przypiętym `@langchain/core`?~~ Rozstrzygnięte 2026-12-03: core podbity do 1.5.2, `@langchain/anthropic` 1.6.7 i `@langchain/openrouter` 0.4.27 pasują.
 - **Risk:** Obecny `env.ts` wymusza OpenAI; poprawka musi przyjść przed pierwszym wywołaniem modelu, inaczej założenie o jednym dostawcy rozejdzie się po kodzie.
-- **Status:** ready
+- **Status:** planning
 
 ## Slices
 
