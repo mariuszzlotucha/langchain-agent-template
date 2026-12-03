@@ -115,7 +115,7 @@ Testy dla każdej reguły i statusu, potem implementacja i bramka. Faza kończy 
 
 #### Automated
 
-- [x] 1.1 Testy nie przechodzą przed implementacją
-- [x] 1.2 Testy modułu przechodzą
-- [x] 1.3 Bramka repo przechodzi
-- [x] 1.4 Build przechodzi
+- [x] 1.1 Testy nie przechodzą przed implementacją — afb8122
+- [x] 1.2 Testy modułu przechodzą — afb8122
+- [x] 1.3 Bramka repo przechodzi — afb8122
+- [x] 1.4 Build przechodzi — afb8122
