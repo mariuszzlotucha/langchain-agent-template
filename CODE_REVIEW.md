@@ -1,6 +1,6 @@
 # Zasady przeglądu kodu
 
-Ten plik czyta `om-code-review`, a przez niego `om-auto-review-pr` i `om-review-prs`. Uzupełnia wbudowaną listę kontrolną skilla.
+Lista kontrolna przeglądu kodu w tym repozytorium. Czytaj ją razem z `/10x-impl-review` i przy przeglądzie każdego PR. Uzupełnia wbudowany scorecard skilla.
 
 Źródła zasad: `docs/PLAN-IMPLEMENTACJI.md` (sekcja „Global Constraints” i tabele „Ustalenia z weryfikacji”) oraz `README.md`, sekcja 2. Gdy README i plan się różnią, obowiązuje plan (tabela korekt README w planie).
 
@@ -76,4 +76,4 @@ Jeden commit na zadanie planu, format Conventional Commits.
 
 ## 4. Bramka walidacji
 
-`npm run typecheck`, `npm run lint`, `npm test`, w tej kolejności (`.ai/agentic.config.json`).
+`npm run typecheck`, `npm run lint`, `npm test`, w tej kolejności (skrypty w `package.json`, te same kroki co w `.github/workflows/ci.yml`).

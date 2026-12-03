@@ -89,5 +89,5 @@ Użyte w propozycji T7. Wymaga potwierdzenia przez dział prawny.
 
 | Narzędzie | Do czego | Gdzie opisane |
 |---|---|---|
-| Cezar (`@open-mercato/cezar` 0.20.0) | Kokpit do zadań agentów, raporty wpływu zmian (`cezar impact`, skill `change-impact`) | `CLAUDE.md`, `docs/CEZAR-I-OPEN-MERCATO.md`, zadanie 11.22 (`AGENTS.md`) |
-| Skille Open Mercato (`om-*`, 74 skille w `~/.claude/skills`) | Proces od specyfikacji przez implementację do PR i przeglądu | `CLAUDE.md`, `docs/CEZAR-I-OPEN-MERCATO.md`, zadanie 11.22 (`AGENTS.md`) |
+| Skille 10x (`10x-*` w `~/.claude/skills`) | Proces zmiany: `/10x-new`, `/10x-plan`, `/10x-implement`, `/10x-impl-review`, `/10x-archive`; katalog `context/` | `CLAUDE.md`, `docs/PRACA-Z-10X.md`, zadanie 11.22 (`AGENTS.md`) |
+| Cezar i skille Open Mercato (`om-*`) | Wycofane 2026-12-03, zastąpione skillami 10x. Ślad zadania 0.1: `context/archive/architecture-boundary-tests/` | — |

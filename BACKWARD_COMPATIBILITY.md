@@ -20,7 +20,7 @@ Stan na 2026-11-27: kodu jeszcze nie ma. Powierzchnie pochodzą z `docs/PLAN-IMP
 | Wersje promptów | `src/prompts/registry.ts`, `prompts.lock.json` (zadanie 11.5) | zmiana treści promptu bez podniesienia wersji | podniesienie wersji i `npm run prompts:lock` |
 | Indeks wektorowy | `INDEX_VERSION` (zadanie 11.4) | zmiana modelu embeddingów, wymiaru albo chunkera bez nowej wersji indeksu | nowa wersja indeksu, ingestion, potem przełączenie |
 | Serwer MCP | zadanie 11.14 | usunięcie albo zmiana nazwy narzędzia lub jego schematu | nowe narzędzia i opcjonalne pola dodawane |
-| Skrypty `npm` | `package.json` | usunięcie albo zmiana nazwy skryptu używanego w CI, w `AGENTS.md` albo w `.ai/agentic.config.json` | zmiana we wszystkich miejscach w tym samym PR |
+| Skrypty `npm` | `package.json` | usunięcie albo zmiana nazwy skryptu używanego w CI albo w `AGENTS.md` | zmiana we wszystkich miejscach w tym samym PR |
 
 ## Zasada ogólna
 

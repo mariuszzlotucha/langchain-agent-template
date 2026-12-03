@@ -285,7 +285,7 @@ Format komunikatu dla importu: `` `${path}: "${spec}" (${reason})` ``. Dla tekst
 - [ ] **Step 5: Uruchom testy**
 
 Run: `npm test`
-Expected: PASS, 20 testów (testy z kroku 2 oraz testy form importu, `readSourceFiles` i `REPO_ROOT` z `.ai/specs/2026-11-27-architecture-boundary-tests.md`).
+Expected: PASS, 20 testów (testy z kroku 2 oraz testy form importu, `readSourceFiles` i `REPO_ROOT` z `context/archive/architecture-boundary-tests/plan.md`).
 
 - [ ] **Step 6: Commit** — `test: add architecture boundary rules and split unit/integration projects`
 
@@ -4036,7 +4036,7 @@ Zasady:
   - mapa katalogów z README, sekcja 1, w skrócie;
   - twarde zasady: odnośnik do README, sekcja 2, i trzy najważniejsze: uprawnienia w kodzie narzędzia, nie w prompcie; zwrot z efektem ubocznym tylko przez workflow i HITL; nowe zmienne środowiskowe w `envSchema`, `.env.example` i `buildStartupSummary`;
   - nowe zmiany: folder `context/changes/<id>/` z narzędzi `10x`; decyzje architektoniczne: ADR w `docs/adr/`;
-  - narzędzia agentów: Cezar (`cezar`, `cezar run`, `cezar impact`) i skille Open Mercato (`om-*`, start od `om-help`), tak jak w `CLAUDE.md`;
+  - narzędzia agentów: skille `10x-*` (start od `/10x-status`, proces w `docs/PRACA-Z-10X.md`), tak jak w `CLAUDE.md`;
   - odnośniki do `docs/PLAN-IMPLEMENTACJI.md`, `docs/REJECTED.md` i `docs/TO-BE-DISCUSSED.md`.
 - **`CLAUDE.md`** istnieje już z zasadą przeglądu nowych źródeł. Na początku dochodzi linia `@AGENTS.md`, więc Claude Code czyta ten sam plik.
 - **README**, sekcja 1: `AGENTS.md`, `CLAUDE.md` i `docs/WZORCE-AGENTOWE.md` w drzewie.

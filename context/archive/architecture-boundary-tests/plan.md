@@ -1,7 +1,7 @@
 # Architecture boundary tests and unit/integration test split
 
 Source doc: `docs/PLAN-IMPLEMENTACJI.md`, Zadanie 0.1 (lines 204–289).
-Audit: `.ai/analysis/pre-implement-zadanie-0-1.md` (Readiness: conditional; its "during implementation" items are folded in below).
+Audit: `research.md` (Readiness: conditional; its "during implementation" items are folded in below).
 
 Status: Ready
 

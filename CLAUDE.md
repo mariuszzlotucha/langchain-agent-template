@@ -2,9 +2,9 @@
 
 ## Narzędzia
 
-- **Cezar** (`@open-mercato/cezar`, CLI `cezar`): lokalny kokpit do zadań agentów w tym repozytorium. Zadania uruchamiamy przez `cezar` (GUI) albo `cezar run "<zadanie>"`. Raport wpływu zmiany: `cezar impact` i skill `change-impact`.
-- **Skille Open Mercato** (`om-*`): proces od specyfikacji do PR. Gdy nie wiadomo, którego użyć, zacznij od `om-help`.
-- Jak pracować z oboma narzędziami, liniowo i równolegle: `docs/CEZAR-I-OPEN-MERCATO.md`.
+- **Skille 10x** (`10x-*`): proces od zmiany przez plan, implementację i przegląd do archiwum. Ślad pracy w `context/` (`changes/`, `archive/`, `foundation/`). Gdy nie wiadomo, co dalej, zacznij od `/10x-status`.
+- Kolejność kroków i nazwy zmian: `docs/PRACA-Z-10X.md`.
+- Przegląd kodu: `/10x-impl-review` razem z `CODE_REVIEW.md`.
 
 ## Przegląd nowego źródła
 
