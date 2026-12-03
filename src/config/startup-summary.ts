@@ -2,6 +2,8 @@ import { type Env, envSchema } from "./env.js";
 
 const SECRET_KEYS: ReadonlySet<keyof Env> = new Set([
   "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "OPENROUTER_API_KEY",
   "LANGSMITH_API_KEY",
   "API_KEY",
   "REDACTION_HMAC_SECRET",

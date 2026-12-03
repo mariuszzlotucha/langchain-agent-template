@@ -285,9 +285,9 @@ Brak. Tworzenie modeli nie łączy się z siecią, a `initChatModel` importuje p
 
 #### Automated
 
-- [ ] 1.1 Pakiety bez drugiej kopii: `npm ls @langchain/core @langchain/openai` pokazuje po jednej wersji (1.5.2, 1.8.6)
-- [ ] 1.2 Type checking i lint: `npm run typecheck && npm run lint`
-- [ ] 1.3 Brak importu pakietów dostawców poza `src/models/`
+- [x] 1.1 Pakiety bez drugiej kopii: `npm ls @langchain/core @langchain/openai` pokazuje po jednej wersji (1.5.2, 1.8.6)
+- [x] 1.2 Type checking i lint: `npm run typecheck && npm run lint`
+- [x] 1.3 Brak importu pakietów dostawców poza `src/models/`
 
 #### Manual
 

@@ -25,10 +25,12 @@
     "langgraph:dev": "langgraphjs dev"
   },
   "dependencies": {
+    "@langchain/anthropic": "1.6.7",
     "@langchain/core": "1.5.2",
     "@langchain/langgraph": "1.7.7",
     "@langchain/langgraph-checkpoint-postgres": "1.2.0",
     "@langchain/openai": "1.8.6",
+    "@langchain/openrouter": "0.4.27",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",

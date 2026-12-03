@@ -1,6 +1,22 @@
+import type { EmbeddingsInterface } from "@langchain/core/embeddings";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { Logger } from "pino";
 import type { Env } from "./config/env.js";
+import { createChatModel } from "./models/create-chat-model.js";
+import { createEmbeddings } from "./models/create-embeddings.js";
+import { apiKeyFor } from "./models/providers.js";
 import { createLogger } from "./observability/logger.js";
+
+/**
+ * Chat models built from env. `agent` and `fallback` have no retries of their own: the
+ * middleware retries them (S-10). `utility` and `summary` retry MODEL_MAX_RETRIES times.
+ */
+export interface CoreModels {
+  agent: BaseChatModel;
+  utility: BaseChatModel;
+  summary: BaseChatModel;
+  fallback: BaseChatModel | null;
+}
 
 /**
  * Framework-free composition root (ADR 0002). Nest, Studio, scripts and evals build the core
@@ -9,20 +25,60 @@ import { createLogger } from "./observability/logger.js";
 export interface Core {
   readonly env: Env;
   readonly logger: Logger;
+  readonly models: CoreModels;
+  readonly embeddings: EmbeddingsInterface;
   close(): Promise<void>;
 }
 
 export interface CoreOverrides {
   logger?: Logger;
+  models?: Partial<CoreModels>;
+  embeddings?: EmbeddingsInterface;
+}
+
+/** Builds only the models not overridden. No network calls: startup does not depend on providers. */
+async function createModels(env: Env, overrides: Partial<CoreModels> = {}): Promise<CoreModels> {
+  const chatModel = (spec: string, maxRetries: number) => {
+    const apiKey = apiKeyFor(env, spec);
+    return createChatModel(spec, {
+      timeoutMs: env.MODEL_TIMEOUT_MS,
+      maxRetries,
+      ...(apiKey === undefined ? {} : { apiKey }),
+    });
+  };
+  const fallbackSpec = env.FALLBACK_MODEL;
+  return {
+    agent: overrides.agent ?? (await chatModel(env.MODEL, 0)),
+    utility: overrides.utility ?? (await chatModel(env.MODEL, env.MODEL_MAX_RETRIES)),
+    summary: overrides.summary ?? (await chatModel(env.SUMMARY_MODEL, env.MODEL_MAX_RETRIES)),
+    fallback:
+      overrides.fallback !== undefined
+        ? overrides.fallback
+        : fallbackSpec === undefined
+          ? null
+          : await chatModel(fallbackSpec, 0),
+  };
+}
+
+function buildEmbeddings(env: Env): EmbeddingsInterface {
+  const apiKey = apiKeyFor(env, env.EMBEDDING_MODEL);
+  return createEmbeddings(env.EMBEDDING_MODEL, {
+    dimensions: env.EMBEDDING_DIMENSIONS,
+    ...(apiKey === undefined ? {} : { apiKey }),
+  });
 }
 
 export async function createCore(env: Env, overrides: CoreOverrides = {}): Promise<Core> {
   const logger = overrides.logger ?? createLogger(env);
+  const models = await createModels(env, overrides.models);
+  const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   let closed = false;
 
   return {
     env,
     logger,
+    models,
+    embeddings,
     async close() {
       if (closed) return;
       closed = true;

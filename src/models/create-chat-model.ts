@@ -1,0 +1,42 @@
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { ChatOpenRouter } from "@langchain/openrouter";
+import { initChatModel } from "langchain";
+import { parseModelSpec } from "./providers.js";
+
+export interface ChatModelOptions {
+  timeoutMs: number;
+  maxRetries: number;
+  apiKey?: string;
+  temperature?: number;
+}
+
+/**
+ * Builds the chat model for a `<provider>:<model>` spec. Does not touch the network. The caller
+ * passes the key from env (`apiKeyFor`); this module never reads `process.env`.
+ */
+export async function createChatModel(
+  spec: string,
+  options: ChatModelOptions,
+): Promise<BaseChatModel> {
+  const { provider, model } = parseModelSpec(spec);
+  const { timeoutMs, maxRetries, apiKey, temperature } = options;
+  const common = {
+    maxRetries,
+    ...(apiKey === undefined ? {} : { apiKey }),
+    ...(temperature === undefined ? {} : { temperature }),
+  };
+
+  switch (provider) {
+    case "openai":
+      // ChatOpenAI takes `timeout` in milliseconds.
+      return initChatModel(spec, { ...common, timeout: timeoutMs });
+    case "anthropic":
+      // ChatAnthropic has no top-level `timeout`; the SDK client takes it in milliseconds.
+      return initChatModel(spec, { ...common, clientOptions: { timeout: timeoutMs } });
+    case "openrouter":
+      // ChatOpenRouter 0.4.27 has no `timeout` field, so timeoutMs is not applied here.
+      // Until S-10 the run is bounded by RUN_TIMEOUT_MS through `signal`. Do not wrap the
+      // model in withConfig: that returns a RunnableBinding, not a BaseChatModel.
+      return new ChatOpenRouter({ model, ...common });
+  }
+}

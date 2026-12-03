@@ -1,6 +1,10 @@
 import { z } from "zod";
+import { isModelProvider, MODEL_PROVIDERS, type ModelProvider } from "../models/providers.js";
 
-/** `provider:model` as accepted by `initChatModel`, e.g. `openai:gpt-4.1-mini`. */
+/**
+ * `<provider>:<model>`, e.g. `openai:gpt-4.1-mini` or `openrouter:anthropic/claude-sonnet-4.5`.
+ * The provider must be in `MODEL_PROVIDERS`; `superRefine` below checks it.
+ */
 const MODEL_PATTERN = /^[a-z0-9-]+:.+$/;
 
 /** Every variable treats an empty string as "not set", so `FOO=` in `.env` falls back to the default. */
@@ -20,6 +24,19 @@ const flag = () =>
     .default("false")
     .transform((value) => value === "true");
 
+const PROVIDER_NAMES = Object.keys(MODEL_PROVIDERS) as ModelProvider[];
+const EMBEDDING_PROVIDER_NAMES = PROVIDER_NAMES.filter(
+  (provider) => MODEL_PROVIDERS[provider].embeddings,
+);
+/** Variables holding a `<provider>:<model>` spec. */
+const MODEL_KEYS = [
+  "MODEL",
+  "SUMMARY_MODEL",
+  "FALLBACK_MODEL",
+  "JUDGE_MODEL",
+  "EMBEDDING_MODEL",
+] as const;
+
 export const envSchema = z
   .object({
     NODE_ENV: variable(z.enum(["development", "test", "production"]).default("development")),
@@ -27,17 +44,20 @@ export const envSchema = z
     LOG_LEVEL: variable(
       z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
     ),
-    MODEL: variable(model().default("openai:gpt-4.1-mini")),
-    SUMMARY_MODEL: variable(model().default("openai:gpt-4.1-mini")),
+    MODEL: variable(model()),
+    // Unset SUMMARY_MODEL and JUDGE_MODEL take MODEL in loadEnv.
+    SUMMARY_MODEL: variable(model().optional()),
     FALLBACK_MODEL: variable(model().optional()),
-    JUDGE_MODEL: variable(model().default("openai:gpt-4.1")),
+    JUDGE_MODEL: variable(model().optional()),
     MODEL_TIMEOUT_MS: variable(int(1000).default(60000)),
     MODEL_MAX_RETRIES: variable(int(0, 6).default(2)),
     RUN_TIMEOUT_MS: variable(int(5000).default(120000)),
     RECURSION_LIMIT: variable(int(5, 100).default(25)),
-    EMBEDDING_MODEL: variable(z.string().default("text-embedding-3-small")),
-    EMBEDDING_DIMENSIONS: variable(int(256, 3072).default(1536)),
+    EMBEDDING_MODEL: variable(model()),
+    EMBEDDING_DIMENSIONS: variable(int(256, 3072)),
     OPENAI_API_KEY: variable(z.string().optional()),
+    ANTHROPIC_API_KEY: variable(z.string().optional()),
+    OPENROUTER_API_KEY: variable(z.string().optional()),
     DATABASE_URL: variable(z.url({ protocol: /^postgres(ql)?$/ })),
     API_KEY: variable(secret()),
     REDACTION_HMAC_SECRET: variable(secret()),
@@ -55,12 +75,41 @@ export const envSchema = z
   // Zod skips this refinement while any single field is invalid, so cross-field
   // problems show up only once the field errors are fixed.
   .superRefine((env, ctx) => {
-    if (env.NODE_ENV !== "test" && env.OPENAI_API_KEY === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["OPENAI_API_KEY"],
-        message: "is required unless NODE_ENV is test",
-      });
+    // Unset SUMMARY_MODEL and JUDGE_MODEL mean MODEL, so checking the set ones is enough.
+    const usedProviders = new Set<ModelProvider>();
+    for (const key of MODEL_KEYS) {
+      const spec = env[key];
+      if (spec === undefined) continue;
+      const provider = spec.slice(0, spec.indexOf(":"));
+      if (!isModelProvider(provider)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `has unknown provider; use one of ${PROVIDER_NAMES.join(", ")}`,
+        });
+        continue;
+      }
+      usedProviders.add(provider);
+      if (key === "EMBEDDING_MODEL" && !MODEL_PROVIDERS[provider].embeddings) {
+        ctx.addIssue({
+          code: "custom",
+          path: [key],
+          message: `provider has no embeddings; use one of ${EMBEDDING_PROVIDER_NAMES.join(", ")}`,
+        });
+      }
+    }
+    if (env.NODE_ENV !== "test") {
+      // Provider names come from the registry, never from input.
+      for (const provider of usedProviders) {
+        const { apiKeyVar } = MODEL_PROVIDERS[provider];
+        if (env[apiKeyVar] === undefined) {
+          ctx.addIssue({
+            code: "custom",
+            path: [apiKeyVar],
+            message: `is required for provider ${provider}`,
+          });
+        }
+      }
     }
     if (env.LANGSMITH_TRACING && env.LANGSMITH_API_KEY === undefined) {
       ctx.addIssue({
@@ -78,7 +127,11 @@ export const envSchema = z
     }
   });
 
-export type Env = z.output<typeof envSchema>;
+/** Parsed env with SUMMARY_MODEL and JUDGE_MODEL resolved to MODEL when unset. */
+export type Env = Omit<z.output<typeof envSchema>, "SUMMARY_MODEL" | "JUDGE_MODEL"> & {
+  SUMMARY_MODEL: string;
+  JUDGE_MODEL: string;
+};
 
 export class ConfigError extends Error {
   override readonly name = "ConfigError";
@@ -123,7 +176,14 @@ function describeIssue(issue: z.core.$ZodIssue, isMissing: boolean): string {
 
 export function loadEnv(source: Record<string, string | undefined>): Env {
   const result = envSchema.safeParse(source);
-  if (result.success) return result.data;
+  if (result.success) {
+    const { data } = result;
+    return {
+      ...data,
+      SUMMARY_MODEL: data.SUMMARY_MODEL ?? data.MODEL,
+      JUDGE_MODEL: data.JUDGE_MODEL ?? data.MODEL,
+    };
+  }
   const issues = result.error.issues.map((issue) => {
     const path = issue.path.map(String).join(".");
     const raw = source[path];

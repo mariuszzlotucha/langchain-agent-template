@@ -28,6 +28,12 @@ export const ARCHITECTURE_RULES: readonly ImportRule[] = [
     forbiddenImport: /(^|\/)tests\//,
     reason: "kod produkcyjny nie importuje testów",
   },
+  {
+    files: /^src\/(?!models\/)/,
+    forbiddenImport:
+      /^@langchain\/(openai|anthropic|openrouter|google[\w-]*|ollama|mistralai|groq|aws|deepseek|xai|cohere)(\/|$)/,
+    reason: "pakiety dostawców tylko w src/models",
+  },
   { files: /^src\/graphs\//, forbiddenText: /\b\w*Annotation\b/, reason: "stan przez StateSchema" },
 ];
 

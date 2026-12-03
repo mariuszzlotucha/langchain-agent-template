@@ -52,7 +52,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | ID   | Change ID                      | Outcome (user can …)                                                        | Prerequisites | PRD refs     | Status   |
 | ---- | ------------------------------ | --------------------------------------------------------------------------- | ------------- | ------------ | -------- |
 | F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | done        |
-| F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | planning |
+| F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | in-progress |
 | S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | F-01, F-02    | MS-03        | proposed |
 | S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | proposed |
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02          | MS-05        | proposed |
@@ -116,7 +116,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - ~~Czy wersje pakietów `@langchain/<dostawca>` są zgodne z przypiętym `@langchain/core`?~~ Rozstrzygnięte 2026-12-03: core podbity do 1.5.2, `@langchain/anthropic` 1.6.7 i `@langchain/openrouter` 0.4.27 pasują.
 - **Risk:** Obecny `env.ts` wymusza OpenAI; poprawka musi przyjść przed pierwszym wywołaniem modelu, inaczej założenie o jednym dostawcy rozejdzie się po kodzie.
-- **Status:** planning
+- **Status:** in-progress
 
 ## Slices
 
@@ -179,7 +179,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Parallel with:** S-06, S-08, S-09, S-10
 - **Blockers:** —
 - **Unknowns:**
-  - Który model embeddingów jest domyślny i jaki z tego wynika wymiar kolumny wektora? — Owner: user. Block: no.
+  - ~~Który model embeddingów jest domyślny i jaki z tego wynika wymiar kolumny wektora? — Owner: user. Block: no.~~ Rozstrzygnięte 2026-12-03 (F-02): wartości domyślnej nie ma. `EMBEDDING_MODEL` i `EMBEDDING_DIMENSIONS` są wymagane, a `.env.example` podaje `openai:text-embedding-3-small` i 1536.
 - **Risk:** Zmiana dostawcy embeddingów zmienia wymiar wektora i wymaga ponownej indeksacji; wymiar trzeba ustalić przed pierwszą migracją indeksu.
 - **Status:** proposed
 
@@ -262,7 +262,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 
 ## Open Roadmap Questions
 
-1. **Który model embeddingów jest domyślny?** Od tego zależy wymiar wektora w migracji indeksu. — Owner: user. Block: S-05.
+1. ~~**Który model embeddingów jest domyślny?** Od tego zależy wymiar wektora w migracji indeksu. — Owner: user. Block: S-05.~~ Rozstrzygnięte 2026-12-03 (F-02): wartości domyślnej nie ma. `EMBEDDING_MODEL` i `EMBEDDING_DIMENSIONS` są wymagane, a `.env.example` podaje `openai:text-embedding-3-small` i 1536.
 
 ## Parked
 

@@ -4,6 +4,9 @@ import { type Env, loadEnv } from "../../src/config/env.js";
 export function testEnvSource(): Record<string, string> {
   return {
     NODE_ENV: "test",
+    MODEL: "openai:gpt-4.1-mini",
+    EMBEDDING_MODEL: "openai:text-embedding-3-small",
+    EMBEDDING_DIMENSIONS: "1536",
     DATABASE_URL: "postgresql://agent:agent@localhost:5432/agent",
     API_KEY: "k".repeat(32),
     REDACTION_HMAC_SECRET: "s".repeat(32),
