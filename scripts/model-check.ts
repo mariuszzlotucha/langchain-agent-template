@@ -8,14 +8,22 @@ import { ConfigError, loadEnv } from "../src/config/env.js";
 
 const API_KEY_VARS = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"] as const;
 
-/** Replaces every configured provider key in `text`, in case a provider echoes it back. */
+/** A token with three or more asterisks in a row: a key masked by the provider. */
+const MASKED_KEY = /\S*\*{3,}\S*/g;
+
+/**
+ * Replaces every configured provider key in `text`, in case a provider echoes it back.
+ * Then replaces masked keys too, because their visible tail is part of the secret.
+ * Example: OpenAI answers 401 with `sk-proj-****************E123`.
+ * Trailing punctuation that belongs to the token is replaced with it.
+ */
 function redactKeys(text: string): string {
   let result = text;
   for (const name of API_KEY_VARS) {
     const value = process.env[name];
     if (value !== undefined && value !== "") result = result.replaceAll(value, `[${name}]`);
   }
-  return result;
+  return result.replace(MASKED_KEY, "[masked key]");
 }
 
 /** Only the error name and message: the full error may carry request headers. */
