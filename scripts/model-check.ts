@@ -36,7 +36,10 @@ async function main(): Promise<void> {
     core = await createCore(env);
 
     print("MODEL", env.MODEL);
-    const response = await core.models.utility.invoke("Odpowiedz jednym słowem: ping");
+    const response = await core.models.utility.invoke("Odpowiedz jednym słowem: ping", {
+      // ChatOpenRouter has no timeout of its own; bound the call here.
+      signal: AbortSignal.timeout(env.MODEL_TIMEOUT_MS),
+    });
     print("response", response.content);
     print("usage_metadata", response.usage_metadata ?? null);
 

@@ -12,7 +12,9 @@ export interface ChatModelOptions {
 
 /**
  * Builds the chat model for a `<provider>:<model>` spec. Does not touch the network. The caller
- * passes the key from env (`apiKeyFor`); this module never reads `process.env`.
+ * passes the key from the validated env (`apiKeyFor`); this module does not read `process.env`.
+ * The provider SDKs still do: without `apiKey` they take the key from env, and they always read
+ * base URL and gateway variables (OPENAI_BASE_URL, ANTHROPIC_BASE_URL, LANGSMITH_GATEWAY*).
  */
 export async function createChatModel(
   spec: string,

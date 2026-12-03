@@ -1,9 +1,9 @@
+import { MODEL_PROVIDERS } from "../models/providers.js";
 import { type Env, envSchema } from "./env.js";
 
-const SECRET_KEYS: ReadonlySet<keyof Env> = new Set([
-  "OPENAI_API_KEY",
-  "ANTHROPIC_API_KEY",
-  "OPENROUTER_API_KEY",
+// Provider keys come from the registry, so a new provider's key is never printed in plain text.
+const SECRET_KEYS: ReadonlySet<keyof Env> = new Set<keyof Env>([
+  ...Object.values(MODEL_PROVIDERS).map((provider) => provider.apiKeyVar),
   "LANGSMITH_API_KEY",
   "API_KEY",
   "REDACTION_HMAC_SECRET",

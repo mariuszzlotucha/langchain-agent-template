@@ -19,8 +19,12 @@ export function createEmbeddings(spec: string, options: EmbeddingsOptions): Embe
     dimensions: options.dimensions,
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
   };
+  if (provider !== "openrouter") return new OpenAIEmbeddings(fields);
+  // OpenAIEmbeddings falls back to OPENAI_API_KEY from env; without an explicit key that key
+  // would go to openrouter.ai.
+  if (options.apiKey === undefined) {
+    throw new Error("OPENROUTER_API_KEY is required for openrouter embeddings");
+  }
   // OpenRouter serves embeddings through an OpenAI-compatible API.
-  return provider === "openrouter"
-    ? new OpenAIEmbeddings({ ...fields, configuration: { baseURL: OPENROUTER_BASE_URL } })
-    : new OpenAIEmbeddings(fields);
+  return new OpenAIEmbeddings({ ...fields, configuration: { baseURL: OPENROUTER_BASE_URL } });
 }

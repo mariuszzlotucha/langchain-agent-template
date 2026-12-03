@@ -434,8 +434,8 @@ it("hides unknown messages", () => expect(toAppError(new Error("db password=123"
 
 **Interfaces:**
 - Produces:
-  - `interface ChatModelOptions { timeoutMs: number; maxRetries: number; temperature?: number; baseUrl?: string; apiKey?: string }`
-  - `createChatModel(spec: string, options: ChatModelOptions): Promise<BaseChatModel>`. Opakowuje `initChatModel(spec, { timeout, maxRetries, temperature, configuration: { baseURL }, apiKey })`. `ConfigurableModel` dziedziczy po `BaseChatModel` (sprawdzone).
+  - `interface ChatModelOptions { timeoutMs: number; maxRetries: number; apiKey?: string; temperature?: number }`
+  - `createChatModel(spec: string, options: ChatModelOptions): Promise<BaseChatModel>`. `openai` i `anthropic` idą przez `initChatModel(spec, { maxRetries, temperature, apiKey, … })`: `openai` dostaje `timeout`, `anthropic` dostaje `clientOptions: { timeout }` (ustalenie 52). `openrouter` idzie przez `new ChatOpenRouter({ model, apiKey, maxRetries, temperature })`, bez timeoutu (ustalenie 53). Bez `baseUrl`. `ConfigurableModel` dziedziczy po `BaseChatModel` (sprawdzone).
   - `createEmbeddings(spec: string, options: { dimensions: number; apiKey?: string }): EmbeddingsInterface`. `spec` ma format `<dostawca>:<model>`, tak jak `EMBEDDING_MODEL`, np. `openai:text-embedding-3-small`. `openai` daje `new OpenAIEmbeddings({ model, dimensions, apiKey })`, a `openrouter` to samo z `configuration: { baseURL: OPENROUTER_BASE_URL }`. Dostawca bez embeddingów (`anthropic`) daje błąd. Listę dostawców i nazwy zmiennych z kluczami trzyma rejestr `src/models/providers.ts` (zmiana `swappable-model-provider`).
 
 Ten test rozstrzyga otwarty punkt `archive/OCENA-I-DOBRE-PRAKTYKI.md` 11.2.3, czyli jednostkę `timeout`.

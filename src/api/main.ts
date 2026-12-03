@@ -26,7 +26,12 @@ async function bootstrap(): Promise<void> {
       process.exitCode = 1;
       return;
     }
-    throw error;
+    // Other errors from building the core (e.g. a provider SDK without its key): name and
+    // message only, because the full error may carry request details.
+    const message = error instanceof Error ? `${error.name}: ${error.message}` : "Unknown error";
+    process.stderr.write(`startup failed: ${message}\n`);
+    process.exitCode = 1;
+    return;
   }
 
   const core = app.get<Core>(CORE);

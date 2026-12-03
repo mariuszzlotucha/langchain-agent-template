@@ -70,6 +70,8 @@ function buildEmbeddings(env: Env): EmbeddingsInterface {
 
 export async function createCore(env: Env, overrides: CoreOverrides = {}): Promise<Core> {
   const logger = overrides.logger ?? createLogger(env);
+  // Models and embeddings may throw (provider SDKs check keys). Create resources that need
+  // close() (tracing, pool, store) after them, so a throw here leaves nothing to release.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   let closed = false;
