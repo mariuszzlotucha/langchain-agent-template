@@ -1,0 +1,222 @@
+import { GraphRecursionError } from "@langchain/langgraph";
+import { MiddlewareError, ToolCallLimitExceededError } from "langchain";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  AppError,
+  type AppErrorCode,
+  HTTP_STATUS,
+  toAppError,
+} from "../../../src/errors/app-error.js";
+
+const SECRET = "db password=123";
+
+const withStatus = (status: unknown) => Object.assign(new Error(SECRET), { status });
+const named = (name: string) => Object.assign(new Error(SECRET), { name });
+
+function zodError() {
+  const result = z
+    .object({ user: z.object({ email: z.email() }), items: z.array(z.number()) })
+    .safeParse({ user: { email: SECRET }, items: ["a", "b"] });
+  if (result.success) throw new Error("expected a ZodError");
+  return result.error;
+}
+
+describe("AppError", () => {
+  it("takes httpStatus from HTTP_STATUS and keeps details and cause", () => {
+    const cause = new Error("root");
+    const error = new AppError("THREAD_BUSY", "Thread busy", { threadId: "t1" }, { cause });
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({
+      name: "AppError",
+      code: "THREAD_BUSY",
+      httpStatus: 409,
+      message: "Thread busy",
+      details: { threadId: "t1" },
+    });
+    expect(error.cause).toBe(cause);
+  });
+
+  it("has no details or cause when none are given", () => {
+    const error = new AppError("NOT_FOUND", "Not found");
+    expect(error.details).toBeUndefined();
+    expect(error.cause).toBeUndefined();
+  });
+});
+
+describe("HTTP_STATUS", () => {
+  const table: Record<AppErrorCode, number> = {
+    VALIDATION_FAILED: 400,
+    UNAUTHENTICATED: 401,
+    FORBIDDEN: 403,
+    NOT_FOUND: 404,
+    THREAD_BUSY: 409,
+    APPROVAL_PENDING: 409,
+    NO_PENDING_APPROVAL: 409,
+    IDEMPOTENCY_IN_PROGRESS: 409,
+    PAYLOAD_TOO_LARGE: 413,
+    IDEMPOTENCY_KEY_REUSED: 422,
+    INVALID_DECISION: 422,
+    RUN_LIMIT_EXCEEDED: 422,
+    RUN_ABORTED: 499,
+    INTERNAL: 500,
+    UPSTREAM_UNAVAILABLE: 503,
+    RUN_TIMEOUT: 504,
+  };
+
+  it("maps all 16 codes to the documented statuses", () => {
+    expect(Object.keys(HTTP_STATUS)).toHaveLength(16);
+    expect(HTTP_STATUS).toEqual(table);
+  });
+
+  it("is frozen", () => expect(Object.isFrozen(HTTP_STATUS)).toBe(true));
+});
+
+describe("toAppError", () => {
+  // Examples from docs/PLAN-IMPLEMENTACJI.md, task 0.3.
+  it("maps GraphRecursionError", () =>
+    expect(toAppError(new GraphRecursionError("x"))).toMatchObject({
+      code: "RUN_LIMIT_EXCEEDED",
+      httpStatus: 422,
+    }));
+  it("unwraps MiddlewareError", () =>
+    expect(toAppError(MiddlewareError.wrap(new GraphRecursionError("x"), "m")).code).toBe(
+      "RUN_LIMIT_EXCEEDED",
+    ));
+  it("maps provider 503", () =>
+    expect(toAppError(Object.assign(new Error("x"), { status: 503 })).code).toBe(
+      "UPSTREAM_UNAVAILABLE",
+    ));
+  it("hides unknown messages", () =>
+    expect(toAppError(new Error("db password=123")).message).toBe("Internal error"));
+
+  it("rule 1: returns an AppError unchanged", () => {
+    const error = new AppError("FORBIDDEN", "Forbidden");
+    expect(toAppError(error)).toBe(error);
+  });
+
+  it("rule 2: unwraps nested MiddlewareError recursively", () => {
+    const original = new AppError("THREAD_BUSY", "Thread busy");
+    const wrapped = MiddlewareError.wrap(MiddlewareError.wrap(original, "inner"), "outer");
+    expect(MiddlewareError.isInstance(wrapped)).toBe(true);
+    expect(toAppError(wrapped)).toBe(original);
+  });
+
+  it("rule 2: MiddlewareError without cause falls through to INTERNAL", () => {
+    const wrapped = MiddlewareError.wrap(SECRET, "m");
+    expect(MiddlewareError.isInstance(wrapped)).toBe(true);
+    expect(wrapped.cause).toBeUndefined();
+    const result = toAppError(wrapped);
+    expect(result).toMatchObject({ code: "INTERNAL", message: "Internal error" });
+    expect(result.cause).toBe(wrapped);
+  });
+
+  it("rule 2 before rule 4: MiddlewareError wrapping GraphRecursionError", () => {
+    const original = new GraphRecursionError(SECRET);
+    const result = toAppError(MiddlewareError.wrap(original, "m"));
+    expect(result.code).toBe("RUN_LIMIT_EXCEEDED");
+    expect(result.cause).toBe(original);
+  });
+
+  it("rule 3: ZodError gives VALIDATION_FAILED with unique dotted paths", () => {
+    const error = zodError();
+    expect(error.issues.length).toBeGreaterThanOrEqual(3);
+    expect(toAppError(error)).toMatchObject({
+      code: "VALIDATION_FAILED",
+      httpStatus: 400,
+      message: "Invalid input",
+      details: { paths: ["user.email", "items.0", "items.1"] },
+    });
+  });
+
+  it("rule 3: drops duplicate paths", () => {
+    const error = new z.ZodError([
+      { code: "custom", path: ["a", "b"], message: "one", input: undefined },
+      { code: "custom", path: ["a", "b"], message: "two", input: undefined },
+      { code: "custom", path: ["c"], message: "three", input: undefined },
+    ]);
+    expect(toAppError(error).details).toEqual({ paths: ["a.b", "c"] });
+  });
+
+  it("rule 4: GraphRecursionError gives RUN_LIMIT_EXCEEDED", () =>
+    expect(toAppError(new GraphRecursionError(SECRET))).toMatchObject({
+      code: "RUN_LIMIT_EXCEEDED",
+      message: "Run limit exceeded",
+    }));
+
+  it("rule 4: ToolCallLimitExceededError gives RUN_LIMIT_EXCEEDED", () =>
+    expect(toAppError(new ToolCallLimitExceededError(5, 5, 5, 5, "search"))).toMatchObject({
+      code: "RUN_LIMIT_EXCEEDED",
+      httpStatus: 422,
+      message: "Run limit exceeded",
+    }));
+
+  it("rule 5: TimeoutError gives RUN_TIMEOUT", () =>
+    expect(toAppError(named("TimeoutError"))).toMatchObject({
+      code: "RUN_TIMEOUT",
+      httpStatus: 504,
+      message: "Run timed out",
+    }));
+
+  it("rule 6: AbortError gives RUN_ABORTED", () =>
+    expect(toAppError(named("AbortError"))).toMatchObject({
+      code: "RUN_ABORTED",
+      httpStatus: 499,
+      message: "Run aborted",
+    }));
+
+  it("rule 5 and 6 read name from a plain object", () => {
+    expect(toAppError({ name: "TimeoutError" }).code).toBe("RUN_TIMEOUT");
+    expect(toAppError({ name: "AbortError" }).code).toBe("RUN_ABORTED");
+  });
+
+  it.each([429, 500, 503])("rule 7: status %i gives UPSTREAM_UNAVAILABLE", (status) =>
+    expect(toAppError(withStatus(status))).toMatchObject({
+      code: "UPSTREAM_UNAVAILABLE",
+      httpStatus: 503,
+      message: "Upstream service unavailable",
+    }),
+  );
+
+  it.each([404, 499])("rule 7: status %i gives INTERNAL", (status) =>
+    expect(toAppError(withStatus(status)).code).toBe("INTERNAL"),
+  );
+
+  it("rule 7: status that is not a number does not match", () =>
+    expect(toAppError(withStatus("503")).code).toBe("INTERNAL"));
+
+  it("rule 7: APIConnectionError gives UPSTREAM_UNAVAILABLE", () => {
+    expect(toAppError(named("APIConnectionError")).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(toAppError(named("APIConnectionTimeoutError")).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  it("rule 7: reads status from a plain object", () =>
+    expect(toAppError({ status: 502 }).code).toBe("UPSTREAM_UNAVAILABLE"));
+
+  it.each([["str"], [null], [undefined], [42]])("rule 8: %p gives INTERNAL", (input) => {
+    const result = toAppError(input);
+    expect(result).toMatchObject({ code: "INTERNAL", httpStatus: 500, message: "Internal error" });
+    expect(result.cause).toBe(input);
+  });
+
+  it("rule 8: name that is not a string does not match", () =>
+    expect(toAppError({ name: 1, status: null }).code).toBe("INTERNAL"));
+
+  it.each([
+    ["rule 3", () => zodError()],
+    ["rule 4", () => new GraphRecursionError(SECRET)],
+    ["rule 5", () => named("TimeoutError")],
+    ["rule 6", () => named("AbortError")],
+    ["rule 7 status", () => withStatus(429)],
+    ["rule 7 name", () => named("APIConnectionError")],
+    ["rule 8", () => new Error(SECRET)],
+    ["rule 8 string", () => SECRET],
+  ])("%s: keeps the original as cause and never leaks its text", (_rule, make) => {
+    const original = make();
+    const result = toAppError(original);
+    expect(result).toBeInstanceOf(AppError);
+    expect(result.cause).toBe(original);
+    expect(result.message).not.toContain(SECRET);
+    expect(JSON.stringify(result.details ?? {})).not.toContain(SECRET);
+  });
+});
