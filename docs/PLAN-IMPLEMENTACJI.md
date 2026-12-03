@@ -6,7 +6,7 @@
 
 **Architecture:** Rdzeń bez frameworka (`src/` poza `src/api/`) składa jedna funkcja `createCore(env, overrides)`. NestJS w `src/api/` to cienka warstwa HTTP, która opakowuje rdzeń jednym providerem (ADR 0001, ADR 0002). Domena jest czysta (`src/domain/`). Infrastruktura jest za portami (`src/ports/`, `src/adapters/`). LangChain i LangGraph żyją w `agents/`, `graphs/`, `workflows/`, `tools/`, `middleware/` i `retrieval/`.
 
-**Tech Stack:** Node ≥ 22.12, TypeScript 7.0.2 (ESM, NodeNext), NestJS 12.6.0 (Express), `langchain` 1.6.6, `@langchain/core` 1.4.1, `@langchain/langgraph` 1.7.4, `@langchain/langgraph-checkpoint-postgres` 1.1.4, `@langchain/openai` 1.8.4, `@langchain/textsplitters` 1.0.2, `langsmith` 0.12.0, Zod 4.6.7, `pg` 8.23.1 + pgvector (obraz `pgvector/pgvector:pg17`), `pino` 10.4.0 + `nestjs-pino` 5.3.2, Vitest 5.1.1, Biome 2.6.8, Testcontainers 12.2.2.
+**Tech Stack:** Node ≥ 22.12, TypeScript 7.0.2 (ESM, NodeNext), NestJS 12.6.3 (Express), `langchain` 1.6.10, `@langchain/core` 1.5.2, `@langchain/langgraph` 1.7.7, `@langchain/langgraph-checkpoint-postgres` 1.2.0, `@langchain/openai` 1.8.6, `@langchain/textsplitters` 1.0.2, `langsmith` 0.12.0, Zod 4.6.7, `pg` 8.23.1 + pgvector (obraz `pgvector/pgvector:pg17`), `pino` 10.4.0 + `nestjs-pino` 5.3.2, Vitest 5.1.2, Biome 2.6.10, Testcontainers 12.2.2. Wersje podbite 2026-12-03; ustalenia w tabeli poniżej sprawdzano na wersjach podanych w wierszu.
 
 **Spec:** `README.md` (struktura i zasady), `docs/adr/0001-nestjs-opcja-prostsza.md`. Pierwotna analiza NestJS (`docs/archive/NESTJS.md`) jest w archiwum: jej treść, z poprawkami, przejęły ustalenia 9–13 i zadanie 7.1. Uzasadnienia praktyk: `docs/archive/OCENA-I-DOBRE-PRAKTYKI.md` (sekcje 8–11), `docs/LANGGRAPH-I-LANGSMITH.md`, `docs/PORÓWNANIE-TRZECH-REPO.md` (sekcja 7).
 
@@ -84,7 +84,7 @@ Te ustalenia korygują specyfikację. Każde zadanie, którego dotyczą, wskazuj
 | 11 | Vitest 5 emituje metadane dekoratorów zgodnie z `tsconfig`, więc `unplugin-swc` nie jest potrzebny. `tsx` metadanych nie emituje. | Próba pozytywna i negatywna na czystym cache | Bez SWC |
 | 12 | TS 7 nie ma klasycznego API kompilatora: `require("typescript").createProgram` jest `undefined`. Dlatego nie używamy `@nestjs/cli`. Build robi `tsc`, tryb dev to `tsc --watch` + `node --watch-path`. | próba | Zadanie 7.1 |
 | 13 | `req.on("close")` nie sygnalizuje rozłączenia po odczytaniu body. Działa `res.on("close")` z `res.writableFinished === false`. | próba na `node:http` | Zadanie 7.4 |
-| 14 | `@langchain/classic` 1.0.62 wymaga `@langchain/core ^1.5.0`, a mamy przypięte 1.4.1. | `npm view` | Własna deduplikacja, ADR 0003 |
+| 14 | `@langchain/classic` 1.0.62 wymaga `@langchain/core ^1.5.0`, a mieliśmy przypięte 1.4.1. Od 2026-12-03 core to 1.5.2, więc ten powód już nie obowiązuje; ADR 0003 zostaje z pozostałych powodów. | `npm view` | Własna deduplikacja, ADR 0003 |
 | 15 | `ToolRuntime.store` ma typ magazynu klucz-wartość z `@langchain/core`, a nie `BaseStore` z LangGraph. | `core/dist/tools/types.d.ts:377` | Pamięć długoterminowa przez port wstrzykiwany do narzędzi |
 | 16 | Własny `LangChainTracer({ client })` w `callbacks` wyłącza tracer domyślny, więc nie ma podwójnych trace. `Client` z `langsmith` ma `anonymizer`, `hideInputs` i `hideOutputs`. Zmienne `LANGSMITH_HIDE_INPUTS` i `LANGSMITH_HIDE_OUTPUTS` też działają. | `core/dist/callbacks/manager.js:535`, `langsmith/lib/client.d.mts` | Zadanie 1.2 |
 | 17 | `PostgresSaver` przyjmuje wspólną `pg.Pool`, a jego `end()` zamyka tę pulę. `PostgresStore` ma własną pulę (`start()`, `stop()`, `ensureTables`). | d.ts | `Core.close()` |
@@ -1463,13 +1463,13 @@ CLI: `npm run time-travel -- <list|replay|fork> --thread <id> [--checkpoint <id>
 
 Zmiany w narzędziach (ustalenia 9–12):
 - **`package.json` dependencies:**
-  - `"@nestjs/common": "12.6.0"`, `"@nestjs/core": "12.6.0"`, `"@nestjs/platform-express": "12.6.0"`;
+  - `"@nestjs/common": "12.6.3"`, `"@nestjs/core": "12.6.3"`, `"@nestjs/platform-express": "12.6.3"`;
   - `"nestjs-pino": "5.3.2"`, `"pino-http": "11.0.0"`;
   - `"reflect-metadata": "0.2.2"`, `"rxjs": "7.8.2"`.
 - **`package.json` devDependencies:**
   - `"@nestjs/testing": "12.6.0"`;
   - `"supertest": "7.3.2"`, `"@types/supertest": "7.2.1"`, `"@types/express": "5.0.6"`;
-  - `"concurrently": "10.0.7"`.
+  - `"concurrently": "10.1.0"`.
 - **`engines.node`:** `">=22.12"`.
 - **Skrypty:**
   - `"build": "tsc -p tsconfig.build.json"`;
