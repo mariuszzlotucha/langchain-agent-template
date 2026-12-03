@@ -1,10 +1,10 @@
 ---
 change_id: nest-app-skeleton
 title: Szkielet NestJS z GET /v1/health, loadEnv, filtrem AppError i buildem przez tsc
-status: impl_reviewed
+status: archived
 created: 2026-12-03
 updated: 2026-12-03
-archived_at: null
+archived_at: 2026-12-03T20:05:48Z
 ---
 
 ## Notes
