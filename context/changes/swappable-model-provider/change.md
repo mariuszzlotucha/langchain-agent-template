@@ -1,7 +1,7 @@
 ---
 change_id: swappable-model-provider
 title: Wymienny dostawca modelu czatu i embeddingów wybierany w .env
-status: implementing
+status: implemented
 created: 2026-12-03
 updated: 2026-12-03
 archived_at: null
