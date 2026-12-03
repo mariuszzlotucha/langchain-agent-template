@@ -131,7 +131,7 @@ Brak.
 
 #### Automated
 
-- [x] 1.1 Type checking i lint: `npm run typecheck && npm run lint`
+- [x] 1.1 Type checking i lint: `npm run typecheck && npm run lint` — c0213eb
 
 #### Manual
 
