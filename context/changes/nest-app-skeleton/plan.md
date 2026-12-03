@@ -320,9 +320,9 @@ Brak danych. Stare pliki w `dist/` (`dist/config`, `dist/errors`) nadpisze build
 
 #### Automated
 
-- [x] 2.1 Bramka przechodzi: `npm run typecheck && npm run lint`
-- [x] 2.2 Build przechodzi: `npm run build`, a `dist/api/main.js` istnieje
-- [x] 2.3 W `src/` poza `src/api/` nie ma importu `@nestjs/`: `grep -rn "@nestjs/" src --include=*.ts | grep -v "^src/api/"` nic nie zwraca
+- [x] 2.1 Bramka przechodzi: `npm run typecheck && npm run lint` — 372de9e
+- [x] 2.2 Build przechodzi: `npm run build`, a `dist/api/main.js` istnieje — 372de9e
+- [x] 2.3 W `src/` poza `src/api/` nie ma importu `@nestjs/`: `grep -rn "@nestjs/" src --include=*.ts | grep -v "^src/api/"` nic nie zwraca — 372de9e
 
 #### Manual
 
