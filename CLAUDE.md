@@ -5,8 +5,10 @@
 - **Skille 10x** (`10x-*`): proces od zmiany przez plan, implementację i przegląd do archiwum. Ślad pracy w `context/` (`changes/`, `archive/`, `foundation/`). Gdy nie wiadomo, co dalej, zacznij od `/10x-status`.
 - Kolejność kroków i nazwy zmian: `docs/PRACA-Z-10X.md`.
 - Nową zmianę otwieraj najnowszymi skillami łączonymi: `/10x-new-plan <id> <intencja>` albo `/10x-new-research <id> <pytanie>` (gdy trzeba najpierw zbadać kod). Nie rozbijaj tego na `/10x-new` i `/10x-plan`. Hooki z bramek jakości: `/10x-configure-hook` (po `/10x-test-plan`).
+- Implementacja faz planu: `/10x-goal-implement` pod `/goal`, nie `/10x-implement`. Sam tego nie uruchamiasz. Gdy przychodzi pora na implementację, podaj użytkownikowi gotowy do wklejenia prompt: `/goal <warunek>` (szablon w `~/.claude/skills/10x-goal-implement/SKILL.md`) dla wszystkich faz naraz, jedna po drugiej, z `<change-id>`, limitem tur i ograniczeniem „bez testów, bramka `npm run typecheck && npm run lint`”, a pod nim `/10x-goal-implement <change-id>`. Ręczne wiersze Progress zostają na listę kontrolną po przebiegu.
 - Przegląd kodu: `/10x-impl-review` razem z `CODE_REVIEW.md`.
-- Bramka przed commitem: `npm run typecheck && npm run lint && npm test`.
+- Bramka przed commitem: `npm run typecheck && npm run lint`.
+- **Na razie bez testów** (decyzja z 2026-12-03, kamień M-1 w `context/foundation/roadmap.md`). Każdą zmianę sprawdzaj ręcznie: start aplikacji i `curl`, z wynikiem w `plan.md`. Testów nie piszemy i nie uruchamiamy: w planach zmian nie ma kroków z testami, a kroki „napisz test” i „najpierw FAIL” z `docs/PLAN-IMPLEMENTACJI.md` pomijaj. `/10x-tdd`, `/10x-test-plan` i `/10x-configure-hook` czekają, aż wrócą testy.
 
 ## Stos i wersje
 
