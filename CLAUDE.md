@@ -5,6 +5,48 @@
 - **Skille 10x** (`10x-*`): proces od zmiany przez plan, implementację i przegląd do archiwum. Ślad pracy w `context/` (`changes/`, `archive/`, `foundation/`). Gdy nie wiadomo, co dalej, zacznij od `/10x-status`.
 - Kolejność kroków i nazwy zmian: `docs/PRACA-Z-10X.md`.
 - Przegląd kodu: `/10x-impl-review` razem z `CODE_REVIEW.md`.
+- Bramka przed commitem: `npm run typecheck && npm run lint && npm test`.
+
+## Stos i wersje
+
+Wersje są przypięte dokładnie w `package.json` i w `docs/PLAN-IMPLEMENTACJI.md` (Tech Stack). Zmiana wersji to zmiana planu. Przed użyciem API, którego nie ma w planie, sprawdź typy w `node_modules/<pakiet>/dist/*.d.ts`, a nie pamięć. Ustalenia sprawdzone na typach i próbach: tabela „Ustalenia z weryfikacji” w planie.
+
+Node `>=22.12` (`.nvmrc` = `22`). Przed pracą: `nvm use`.
+
+## LangChain v1 i LangGraph 1.7: używaj / nie używaj
+
+| Używaj | Nie używaj (API sprzed v1) |
+|---|---|
+| `createAgent` z `langchain` | `createReactAgent` z `@langchain/langgraph/prebuilt`, `AgentExecutor`, `initializeAgentExecutorWithOptions` |
+| middleware agenta: `createMiddleware` i gotowe middleware z `langchain` | callbacki do zmiany zachowania agenta |
+| `StateSchema` + `ReducedValue` z Zod (`@langchain/langgraph`) | `Annotation`, `Annotation.Root`, `MessagesAnnotation` |
+| `fakeModel()` z `@langchain/core/testing` | `FakeListChatModel`, `FakeChatModel` |
+| `tool()` ze schematem Zod | ręcznie tworzone `DynamicTool` i `DynamicStructuredTool` |
+
+Dokumentacja: https://docs.langchain.com (JavaScript/TypeScript, v1). Przykłady sprzed 2025 roku zwykle dotyczą API 0.x.
+
+## Struktura i granice modułów
+
+- Rdzeń bez frameworka: wszystko w `src/` poza `src/api/`. Składa go `createCore(env, overrides)` w `src/composition.ts` (ADR 0002).
+- NestJS (`@nestjs/*`) tylko w `src/api/**` (ADR 0001). Pliki: `.controller.ts`, `.service.ts`, `.module.ts`. README wciąż pokazuje `src/http/`; obowiązuje plan.
+- `src/domain/**` nie importuje `langchain`, `@langchain/*`, `@nestjs/*`, `langsmith` ani `pg`.
+- Infrastruktura za portami: interfejsy w `src/ports/`, implementacje w `src/adapters/`.
+- Kod produkcyjny nie importuje z `tests/`.
+- Granic pilnuje `tests/unit/architecture.test.ts`. Nie omijaj go dynamicznym importem ani wyłączeniem reguły.
+
+## Zod 4
+
+- Formaty jako funkcje: `z.email()`, `z.uuid()`, `z.url()`, nie `z.string().email()`.
+- Komunikat błędu przez `{ error: "..." }`, nie `message` ani `errorMap`.
+- `z.record(z.string(), schema)`: zawsze dwa argumenty.
+- Booleany ze zmiennych środowiska: `z.enum(["true", "false"])`, nigdy `z.coerce.boolean()`.
+
+## Narzędzia w kodzie
+
+- Lint i format: Biome (`npm run lint`, `npm run format`). Nie ma ESLint ani Prettier: nie dodawaj ich konfiguracji ani komentarzy `eslint-disable`. Wyłączenie reguły: `// biome-ignore lint/<grupa>/<reguła>: <powód>`.
+- ESM z `NodeNext`: importy względne z rozszerzeniem `.js`, typy przez `import type`.
+- `tsx` uruchamia tylko `scripts/` i `evals/`. Kod z `@nestjs/*` budujemy `tsc`, bo esbuild nie emituje metadanych dekoratorów.
+- Nie uruchamiaj `npm audit fix --force`: zmienia przypięte wersje.
 
 ## Przegląd nowego źródła
 

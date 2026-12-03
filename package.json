@@ -5,7 +5,7 @@
   "description": "Szkielet repozytorium dla agentów w TypeScript na LangChain v1, LangGraph i LangSmith",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "scripts": {
     "dev": "tsx watch --env-file=.env src/index.ts",
