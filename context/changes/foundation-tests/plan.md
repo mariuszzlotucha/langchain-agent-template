@@ -311,15 +311,15 @@ Brak.
 
 #### Automated
 
-- [x] 1.1 Bramka zielona: `npm run typecheck && npm run lint && npm test`
-- [x] 1.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: usunięcie wpisu `openrouter` z `MODEL_PROVIDERS`, zamiana `timeout: timeoutMs` na stałą w gałęzi `openai`, usunięcie `configuration: { baseURL }` w `createEmbeddings`
+- [x] 1.1 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 82321ff
+- [x] 1.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: usunięcie wpisu `openrouter` z `MODEL_PROVIDERS`, zamiana `timeout: timeoutMs` na stałą w gałęzi `openai`, usunięcie `configuration: { baseURL }` w `createEmbeddings` — 82321ff
 
 ### Phase 2: Redakcja i granice
 
 #### Automated
 
-- [ ] 2.1 Bramka zielona: `npm run typecheck && npm run lint && npm test`
-- [ ] 2.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `\*{3,}` zmienione na `\*{30,}` w `redactKeys`, usunięcie reguły pakietów dostawców z `ARCHITECTURE_RULES`
+- [x] 2.1 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 2.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `\*{3,}` zmienione na `\*{30,}` w `redactKeys`, usunięcie reguły pakietów dostawców z `ARCHITECTURE_RULES`
 
 #### Manual
 

@@ -84,6 +84,65 @@ describe("findViolations", () => {
       'src/domain/d.ts: "@nestjs/common" (czysta domena)',
     ]);
   });
+  it("flags a provider package outside src/models", () => {
+    expect(
+      findViolations(
+        [{ path: "src/agents/a.ts", source: 'import { ChatOpenAI } from "@langchain/openai";' }],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual(['src/agents/a.ts: "@langchain/openai" (pakiety dostawców tylko w src/models)']);
+  });
+  it("flags a provider package subpath in src/api", () => {
+    expect(
+      findViolations(
+        [
+          {
+            path: "src/api/x.ts",
+            source: 'import { ChatAnthropic } from "@langchain/anthropic/chat_models";',
+          },
+        ],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual([
+      'src/api/x.ts: "@langchain/anthropic/chat_models" (pakiety dostawców tylko w src/models)',
+    ]);
+  });
+  it("flags a provider package in src/composition.ts", () => {
+    expect(
+      findViolations(
+        [
+          {
+            path: "src/composition.ts",
+            source: 'import { ChatOpenRouter } from "@langchain/openrouter";',
+          },
+        ],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual([
+      'src/composition.ts: "@langchain/openrouter" (pakiety dostawców tylko w src/models)',
+    ]);
+  });
+  it("allows provider packages inside src/models", () => {
+    expect(
+      findViolations(
+        [{ path: "src/models/x.ts", source: 'import { ChatOpenAI } from "@langchain/openai";' }],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual([]);
+  });
+  it("allows @langchain/core outside src/models", () => {
+    expect(
+      findViolations(
+        [
+          {
+            path: "src/agents/b.ts",
+            source: 'import type { BaseMessage } from "@langchain/core/messages";',
+          },
+        ],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("listImports", () => {
