@@ -1,7 +1,7 @@
 ---
 change_id: foundation-tests
 title: Testy automatyczne dla F-01 i F-02 (API Nest, modele, env, architektura)
-status: implementing
+status: implemented
 created: 2026-12-05
 updated: 2026-12-05
 archived_at: null

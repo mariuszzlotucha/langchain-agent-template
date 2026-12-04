@@ -329,8 +329,8 @@ Brak.
 
 #### Automated
 
-- [x] 3.1 Bramka zielona: `npm run typecheck && npm run lint && npm test`
-- [x] 3.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `"ok"` zamienione na `"up"` w `health.controller.ts`, usunięcie `useGlobalFilters` z `configureApp`, limit `64kb` zmieniony na `1mb`, `requestId` w body filtra zastąpiony stałą
+- [x] 3.1 Bramka zielona: `npm run typecheck && npm run lint && npm test` — ebb5daf
+- [x] 3.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `"ok"` zamienione na `"up"` w `health.controller.ts`, usunięcie `useGlobalFilters` z `configureApp`, limit `64kb` zmieniony na `1mb`, `requestId` w body filtra zastąpiony stałą — ebb5daf
 
 #### Manual
 
