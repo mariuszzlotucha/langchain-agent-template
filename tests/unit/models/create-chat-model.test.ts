@@ -1,0 +1,64 @@
+import { ChatAnthropic } from "@langchain/anthropic";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { ChatOpenAI } from "@langchain/openai";
+import { ChatOpenRouter } from "@langchain/openrouter";
+import { ConfigurableModel } from "langchain/chat_models/universal";
+import { describe, expect, it } from "vitest";
+import { createChatModel } from "../../../src/models/create-chat-model.js";
+
+const options = { timeoutMs: 1234, maxRetries: 3, apiKey: "sk-test-key" };
+
+/** `initChatModel` wraps the provider model; returns the concrete instance without network. */
+async function concrete(model: BaseChatModel): Promise<BaseChatModel> {
+  return model instanceof ConfigurableModel ? model._getModelInstance() : model;
+}
+
+/** `caller` is protected on every chat model. */
+function maxRetriesOf(model: BaseChatModel): unknown {
+  const caller: unknown = Reflect.get(model, "caller");
+  return typeof caller === "object" && caller !== null ? Reflect.get(caller, "maxRetries") : null;
+}
+
+describe("createChatModel", () => {
+  it("openai: ChatOpenAI with timeout, retries and key", async () => {
+    const model = await concrete(await createChatModel("openai:gpt-4.1-mini", options));
+    expect(model).toBeInstanceOf(ChatOpenAI);
+    if (!(model instanceof ChatOpenAI)) return;
+    expect(model.model).toBe("gpt-4.1-mini");
+    expect(model.timeout).toBe(1234);
+    expect(model.apiKey).toBe("sk-test-key");
+    expect(maxRetriesOf(model)).toBe(3);
+  });
+
+  it("anthropic: ChatAnthropic with client timeout, retries and key", async () => {
+    const model = await concrete(await createChatModel("anthropic:claude-sonnet-4-5", options));
+    expect(model).toBeInstanceOf(ChatAnthropic);
+    if (!(model instanceof ChatAnthropic)) return;
+    expect(model.model).toBe("claude-sonnet-4-5");
+    expect(model.clientOptions.timeout).toBe(1234);
+    expect(model.apiKey).toBe("sk-test-key");
+    expect(maxRetriesOf(model)).toBe(3);
+  });
+
+  it("openrouter: ChatOpenRouter directly, keeping the model path", async () => {
+    const model = await createChatModel("openrouter:anthropic/claude-sonnet-4.5", options);
+    expect(model).toBeInstanceOf(ChatOpenRouter);
+    if (!(model instanceof ChatOpenRouter)) return;
+    expect(model.model).toBe("anthropic/claude-sonnet-4.5");
+    expect(model.apiKey).toBe("sk-test-key");
+    expect(maxRetriesOf(model)).toBe(3);
+  });
+
+  it.each([
+    "openai:gpt-4.1-mini",
+    "anthropic:claude-sonnet-4-5",
+    "openrouter:anthropic/claude-sonnet-4.5",
+  ])("%s: passes temperature only when given", async (spec) => {
+    const withTemperature = await concrete(
+      await createChatModel(spec, { ...options, temperature: 0.2 }),
+    );
+    const without = await concrete(await createChatModel(spec, options));
+    expect(Reflect.get(withTemperature, "temperature")).toBe(0.2);
+    expect(Reflect.get(without, "temperature")).not.toBe(0.2);
+  });
+});

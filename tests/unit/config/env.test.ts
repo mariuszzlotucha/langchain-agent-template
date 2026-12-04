@@ -35,6 +35,66 @@ describe("loadEnv", () => {
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),
     ).toThrow(/REFUND_AUTO_APPROVE_LIMIT_MINOR/));
 
+  describe("provider keys", () => {
+    const dev = { ...base, NODE_ENV: "development" };
+
+    /** Issues of the ConfigError thrown by loadEnv, or [] when it passes. */
+    const issuesOf = (source: Record<string, string | undefined>): readonly string[] => {
+      try {
+        loadEnv(source);
+        return [];
+      } catch (e) {
+        if (e instanceof ConfigError) return e.issues;
+        throw e;
+      }
+    };
+
+    it("accepts openrouter-only config without OPENAI_API_KEY", () => {
+      const env = loadEnv({
+        ...dev,
+        MODEL: "openrouter:anthropic/claude-sonnet-4.5",
+        EMBEDDING_MODEL: "openrouter:openai/text-embedding-3-small",
+        OPENROUTER_API_KEY: "or-test-key",
+        OPENAI_API_KEY: undefined,
+      });
+      expect(env.MODEL).toBe("openrouter:anthropic/claude-sonnet-4.5");
+    });
+
+    it("requires ANTHROPIC_API_KEY when MODEL uses anthropic", () => {
+      const source = { ...dev, MODEL: "anthropic:claude-sonnet-4-5" };
+      expect(() => loadEnv(source)).toThrow(ConfigError);
+      expect(issuesOf(source)).toContain("ANTHROPIC_API_KEY: is required for provider anthropic");
+    });
+
+    it("requires ANTHROPIC_API_KEY when only FALLBACK_MODEL uses anthropic", () => {
+      const source = { ...dev, FALLBACK_MODEL: "anthropic:claude-sonnet-4-5" };
+      expect(issuesOf(source)).toContain("ANTHROPIC_API_KEY: is required for provider anthropic");
+      expect(issuesOf({ ...source, ANTHROPIC_API_KEY: "ak-test-key" })).toEqual([]);
+    });
+
+    it("rejects EMBEDDING_MODEL from a provider without embeddings", () =>
+      expect(
+        issuesOf({ ...dev, EMBEDDING_MODEL: "anthropic:x", ANTHROPIC_API_KEY: "ak-test-key" }),
+      ).toContainEqual(expect.stringMatching(/^EMBEDDING_MODEL: provider has no embeddings/)));
+
+    it.each([
+      ["empty", ""],
+      ["missing", undefined],
+    ])("requires MODEL when %s (no default)", (_label, value) =>
+      expect(issuesOf({ ...dev, MODEL: value })).toContain("MODEL: is required"),
+    );
+
+    it("rejects an unknown provider in SUMMARY_MODEL", () =>
+      expect(issuesOf({ ...dev, SUMMARY_MODEL: "foo:bar" })).toContainEqual(
+        expect.stringMatching(/^SUMMARY_MODEL: has unknown provider/),
+      ));
+
+    it("empty SUMMARY_MODEL and JUDGE_MODEL take MODEL", () => {
+      const env = loadEnv({ ...dev, SUMMARY_MODEL: "", JUDGE_MODEL: "" });
+      expect([env.SUMMARY_MODEL, env.JUDGE_MODEL]).toEqual([env.MODEL, env.MODEL]);
+    });
+  });
+
   it("never echoes values in errors", () => {
     expect(() => loadEnv({ ...base, API_KEY: "short-secret-value" })).toThrow(ConfigError);
     try {
