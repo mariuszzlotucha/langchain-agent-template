@@ -318,8 +318,8 @@ Brak.
 
 #### Automated
 
-- [x] 2.1 Bramka zielona: `npm run typecheck && npm run lint && npm test`
-- [x] 2.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `\*{3,}` zmienione na `\*{30,}` w `redactKeys`, usunięcie reguły pakietów dostawców z `ARCHITECTURE_RULES`
+- [x] 2.1 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 90c184f
+- [x] 2.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `\*{3,}` zmienione na `\*{30,}` w `redactKeys`, usunięcie reguły pakietów dostawców z `ARCHITECTURE_RULES` — 90c184f
 
 #### Manual
 
@@ -329,8 +329,8 @@ Brak.
 
 #### Automated
 
-- [ ] 3.1 Bramka zielona: `npm run typecheck && npm run lint && npm test`
-- [ ] 3.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `"ok"` zamienione na `"up"` w `health.controller.ts`, usunięcie `useGlobalFilters` z `configureApp`, limit `64kb` zmieniony na `1mb`, `requestId` w body filtra zastąpiony stałą
+- [x] 3.1 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 3.2 Celowe zepsucie daje czerwony test, a po cofnięciu znowu zielony: `"ok"` zamienione na `"up"` w `health.controller.ts`, usunięcie `useGlobalFilters` z `configureApp`, limit `64kb` zmieniony na `1mb`, `requestId` w body filtra zastąpiony stałą
 
 #### Manual
 
