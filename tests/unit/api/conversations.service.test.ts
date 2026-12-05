@@ -97,7 +97,7 @@ async function setup(env: Partial<Env> = {}) {
   cores.push(core);
   const stub = waitingAgent();
   const activeRuns = new ActiveRuns();
-  const service = new ConversationsService({ ...core, supportAgent: stub.agent }, activeRuns);
+  const service = new ConversationsService({ ...core, conversationAgent: stub.agent }, activeRuns);
   return { core, service, activeRuns, signals: stub.signals, lines };
 }
 

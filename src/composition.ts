@@ -1,10 +1,21 @@
 import type { EmbeddingsInterface } from "@langchain/core/embeddings";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import {
+  type BaseCheckpointSaver,
+  type BaseStore,
+  InMemoryStore,
+  MemorySaver,
+} from "@langchain/langgraph";
+import type pg from "pg";
 import type { Logger } from "pino";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
-import { createSupportAgent, type SupportAgent } from "./agents/support/support.agent.js";
+import {
+  createSupportAgent,
+  type SupportAgent,
+  type SupportAgentDeps,
+} from "./agents/support/support.agent.js";
 import type { Env } from "./config/env.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
@@ -31,8 +42,18 @@ export interface CoreModels {
 
 /** Infrastructure ports the API uses directly. `tickets` stays on `Core` for now. */
 export interface CorePorts {
-  /** One run per conversation thread; in memory until S-04 adds Postgres. */
+  /** One run per conversation thread; in memory until the Postgres adapter is wired in. */
   readonly threadLease: ThreadLease;
+}
+
+/**
+ * Conversation state. `pool` is the core's own Postgres pool, `null` without a database: then
+ * `checkpointer` is a `MemorySaver` and `store` an `InMemoryStore`, both lost on restart.
+ */
+export interface CorePersistence {
+  readonly pool: pg.Pool | null;
+  readonly checkpointer: BaseCheckpointSaver;
+  readonly store: BaseStore;
 }
 
 /**
@@ -50,8 +71,14 @@ export interface Core {
   readonly usage: UsageRecorder;
   readonly tickets: TicketRepository;
   readonly ports: CorePorts;
-  /** One agent per process on `models.agent`, without a checkpointer until S-04. */
+  /**
+   * Agent of `POST /v1/chat` on `models.agent`, without a checkpointer: a checkpointer run needs
+   * `configurable.thread_id` and throws without it (ustalenie 70).
+   */
   readonly supportAgent: SupportAgent;
+  /** Agent of the conversation stream: the same model, tools and middleware, with the checkpointer. */
+  readonly conversationAgent: SupportAgent;
+  readonly persistence: CorePersistence;
   close(): Promise<void>;
 }
 
@@ -62,6 +89,8 @@ export interface CoreOverrides {
   prices?: ModelPriceTable;
   tickets?: TicketRepository;
   threadLease?: ThreadLease;
+  checkpointer?: BaseCheckpointSaver;
+  store?: BaseStore;
   tracing?: Tracing;
   /** How long `close()` waits for the trace flush; `TRACING_FLUSH_TIMEOUT_MS` when unset. */
   tracingFlushTimeoutMs?: number;
@@ -138,7 +167,12 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
   const ports: CorePorts = { threadLease: overrides.threadLease ?? new InMemoryThreadLease() };
-  const supportAgent = createSupportAgent({
+  const persistence: CorePersistence = {
+    pool: null,
+    checkpointer: overrides.checkpointer ?? new MemorySaver(),
+    store: overrides.store ?? new InMemoryStore(),
+  };
+  const agentDeps: SupportAgentDeps = {
     model: models.agent,
     tickets,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
@@ -154,6 +188,11 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       if (stack !== undefined)
         logger.debug({ requestId: info.requestId, stack }, "tool error stack");
     },
+  };
+  const supportAgent = createSupportAgent(agentDeps);
+  const conversationAgent = createSupportAgent({
+    ...agentDeps,
+    checkpointer: persistence.checkpointer,
   });
   let closed = false;
 
@@ -167,6 +206,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     tickets,
     ports,
     supportAgent,
+    conversationAgent,
+    persistence,
     async close() {
       if (closed) return;
       closed = true;

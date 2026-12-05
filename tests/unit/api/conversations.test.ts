@@ -1,4 +1,4 @@
-import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
+import { AIMessage, HumanMessage, type StandardMessageStructure } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
@@ -24,6 +24,14 @@ const answerAfterTicket = (model: FakeBuiltModel, answer: string) =>
   model
     .respond(callTool(TOOL_NAMES.getTicket, { ticketId: "T-1001" }, "c1"))
     .respond(callTool(SUPPORT_ANSWER_TOOL, { answer, citations: [], needsHuman: false }, "c2"));
+
+/** Queues one agent turn that answers at once with `support_answer`. */
+const answerNow = (model: FakeBuiltModel, answer: string) =>
+  model.respond(callTool(SUPPORT_ANSWER_TOOL, { answer, citations: [], needsHuman: false }, "a1"));
+
+/** Texts of the user messages the model got in its last call. */
+const lastUserTexts = (model: FakeBuiltModel) =>
+  (model.calls.at(-1)?.messages ?? []).filter((m) => HumanMessage.isInstance(m)).map((m) => m.text);
 
 describe("POST /v1/conversations/:conversationId/messages", () => {
   let app: TestApp;
@@ -146,5 +154,43 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
       message: "Upstream service unavailable",
       requestId: res.headers.get("x-request-id"),
     });
+  });
+
+  it("[RF2] remembers the first message of a conversation in the second turn", async () => {
+    answerNow(model, "Cześć Ola");
+    await (await post("c1", { message: "Mam na imię Ola" })).text();
+    answerNow(model, "Ola");
+    const res = await post("c1", { message: "Jak mam na imię?" });
+    const events = parseSse(await res.text());
+
+    expect(events.map((e) => e.event)).toEqual(["final", "done"]);
+    expect(lastUserTexts(model)).toEqual(["Mam na imię Ola", "Jak mam na imię?"]);
+  });
+
+  it.each([
+    ["another user", { userId: "u2" }],
+    ["another tenant", { tenantId: "t2" }],
+  ])("gives %s an empty thread for the same conversationId", async (_case, who) => {
+    answerNow(model, "pierwsza");
+    await (await post("c-shared", { message: "Wiadomość u1" })).text();
+    answerNow(model, "obca");
+    await (await post("c-shared", { message: "Kto tu był?" }, authHeaders(who))).text();
+
+    expect(lastUserTexts(model)).toEqual(["Kto tu był?"]);
+  });
+
+  it("answers POST /v1/chat twice in a row without a thread", async () => {
+    const chat = () =>
+      fetch(`${app.url}/v1/chat`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...authHeaders() },
+        body: JSON.stringify({ message: "Cześć" }),
+      });
+    answerNow(model, "raz");
+    expect((await chat()).status).toBe(200);
+    answerNow(model, "dwa");
+    const second = await chat();
+    expect(second.status).toBe(200);
+    expect(lastUserTexts(model)).toEqual(["Cześć"]);
   });
 });

@@ -2,15 +2,20 @@ import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
   type BaseMessage,
+  HumanMessage,
   type StandardMessageStructure,
 } from "@langchain/core/messages";
 import type { ChatResult } from "@langchain/core/outputs";
 import { fakeModel } from "@langchain/core/testing";
+import { MemorySaver } from "@langchain/langgraph";
 import { describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { type SupportStreamChunk, streamSupportAgent } from "../../../src/agents/support/stream.js";
-import { createSupportAgent } from "../../../src/agents/support/support.agent.js";
+import {
+  createSupportAgent,
+  type SupportAgentDeps,
+} from "../../../src/agents/support/support.agent.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { toAppError } from "../../../src/errors/app-error.js";
 import { createLogger } from "../../../src/observability/logger.js";
@@ -80,16 +85,21 @@ const finalAnswer = (answer: string) =>
 
 const askTicket = (id: string) => toolCall(TOOL_NAMES.getTicket, { ticketId: "T-1001" }, id);
 
-function setup(model: BaseChatModel, logger = quietLogger) {
+function setup(
+  model: BaseChatModel,
+  logger = quietLogger,
+  agentOptions: Pick<SupportAgentDeps, "checkpointer" | "limits"> = {},
+) {
   const agent = createSupportAgent({
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
+    ...agentOptions,
   });
   const usage = createUsageRecorder({ logger: quietLogger, prices });
   return { agent, spec: "openai:m", usage, callbacks: [], logger };
 }
 
-function opts(signal: AbortSignal = new AbortController().signal) {
+function opts(signal: AbortSignal = new AbortController().signal, threadId = "thread-1") {
   const chunks: SupportStreamChunk[] = [];
   return {
     chunks,
@@ -97,6 +107,7 @@ function opts(signal: AbortSignal = new AbortController().signal) {
       signal,
       recursionLimit: 25,
       context: TEST_CONTEXT,
+      threadId,
       onChunk: (chunk: SupportStreamChunk) => void chunks.push(chunk),
     },
   };
@@ -204,5 +215,61 @@ describe("streamSupportAgent", () => {
     expect(error).toBe(broken);
     // The first model reply is the first `messages` element: no second model call follows.
     expect(model.callCount).toBe(1);
+  });
+
+  it("remembers the first turn of a thread in the second turn", async () => {
+    const model = fakeModel().respond(finalAnswer("Cześć Ola")).respond(finalAnswer("Ola"));
+    const deps = setup(model, quietLogger, { checkpointer: new MemorySaver() });
+
+    await streamSupportAgent(deps, "Mam na imię Ola", opts(undefined, "mem-1").options);
+    const second = await streamSupportAgent(
+      deps,
+      "Jak mam na imię?",
+      opts(undefined, "mem-1").options,
+    );
+
+    expect(second.answer.answer).toBe("Ola");
+    const humanTexts = (model.calls[1]?.messages ?? [])
+      .filter((m) => HumanMessage.isInstance(m))
+      .map((m) => m.text);
+    expect(humanTexts).toEqual(["Mam na imię Ola", "Jak mam na imię?"]);
+    const state = await deps.agent.graph.getState({ configurable: { thread_id: "mem-1" } });
+    const stored = (state.values as { messages: BaseMessage[] }).messages;
+    expect(stored.filter((m) => HumanMessage.isInstance(m)).map((m) => m.text)).toEqual([
+      "Mam na imię Ola",
+      "Jak mam na imię?",
+    ]);
+  });
+
+  it("keeps threads apart: another threadId starts with an empty history", async () => {
+    const model = fakeModel().respond(finalAnswer("a")).respond(finalAnswer("b"));
+    const deps = setup(model, quietLogger, { checkpointer: new MemorySaver() });
+
+    await streamSupportAgent(deps, "Pierwszy wątek", opts(undefined, "mem-a").options);
+    await streamSupportAgent(deps, "Drugi wątek", opts(undefined, "mem-b").options);
+
+    const humanTexts = (model.calls[1]?.messages ?? [])
+      .filter((m) => HumanMessage.isInstance(m))
+      .map((m) => m.text);
+    expect(humanTexts).toEqual(["Drugi wątek"]);
+  });
+
+  it("does not end the next turn of a thread at once after a turn hit the model call limit", async () => {
+    const model = fakeModel()
+      .respond(askTicket("p1"))
+      .respond(askTicket("p2"))
+      .respond(finalAnswer("druga tura"));
+    const deps = setup(model, quietLogger, {
+      checkpointer: new MemorySaver(),
+      limits: { modelRunLimit: 2 },
+    });
+
+    const error = await streamSupportAgent(deps, "a", opts(undefined, "mem-limit").options).catch(
+      (e: unknown) => e,
+    );
+    expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
+
+    const second = await streamSupportAgent(deps, "b", opts(undefined, "mem-limit").options);
+    expect([second.answer.answer, model.callCount]).toEqual(["druga tura", 3]);
   });
 });

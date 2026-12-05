@@ -1,4 +1,5 @@
 import { fakeModel } from "@langchain/core/testing";
+import { InMemoryStore, MemorySaver } from "@langchain/langgraph";
 import { describe, expect, it } from "vitest";
 import { InMemoryThreadLease } from "../../src/adapters/in-memory-thread-lease.js";
 import { createCore } from "../../src/composition.js";
@@ -104,6 +105,36 @@ describe("createCore", () => {
     });
     expect(core.tracing.client).toBeNull();
     expect(core.tracing.callbacks).toEqual([]);
+    await core.close();
+  });
+
+  it("builds in-memory persistence without a pool and gives only conversationAgent the checkpointer", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.persistence.pool).toBeNull();
+    expect(core.persistence.checkpointer).toBeInstanceOf(MemorySaver);
+    expect(core.persistence.store).toBeInstanceOf(InMemoryStore);
+    expect(core.conversationAgent.graph.checkpointer).toBe(core.persistence.checkpointer);
+    expect(core.supportAgent.graph.checkpointer).toBeUndefined();
+    await core.close();
+  });
+
+  it("puts the checkpointer and store overrides into core.persistence", async () => {
+    const model = fakeModel();
+    const checkpointer = new MemorySaver();
+    const store = new InMemoryStore();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      checkpointer,
+      store,
+    });
+    expect(core.persistence.checkpointer).toBe(checkpointer);
+    expect(core.persistence.store).toBe(store);
+    expect(core.conversationAgent.graph.checkpointer).toBe(checkpointer);
     await core.close();
   });
 });

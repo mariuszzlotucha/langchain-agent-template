@@ -37,7 +37,7 @@ export class ConversationsService {
     target: SseTarget,
     requestId: string,
   ): Promise<void> {
-    const { env, logger, supportAgent, tracing, usage, ports } = this.core;
+    const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
     assertRole(identity, ROLES.supportAgent);
     const threadId = threadIds.conversation(identity, conversationId);
     const lease = await ports.threadLease.acquire(threadId, env.RUN_TIMEOUT_MS + LEASE_MARGIN_MS);
@@ -67,10 +67,18 @@ export class ConversationsService {
       );
       const signal = AbortSignal.any([controller.signal, timeout.signal]);
       try {
+        // The same `threadId` as the lease: the lease guards the thread the checkpointer writes.
         turn = await streamSupportAgent(
-          { agent: supportAgent, spec: env.MODEL, usage, callbacks: tracing.callbacks, logger },
+          {
+            agent: conversationAgent,
+            spec: env.MODEL,
+            usage,
+            callbacks: tracing.callbacks,
+            logger,
+          },
           message,
           {
+            threadId,
             signal,
             recursionLimit: env.RECURSION_LIMIT,
             context: toolContextFor(identity, requestId),
