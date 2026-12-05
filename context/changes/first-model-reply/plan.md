@@ -373,8 +373,8 @@ Nowe zmienne mają wartości domyślne albo rozwiązują się do `MODEL_TIMEOUT_
 
 #### Automated
 
-- [x] 1.1 Testy env, ról, fabryki i podklasy OpenRoutera najpierw FAIL, potem PASS: `npm test`
-- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy env, ról, fabryki i podklasy OpenRoutera najpierw FAIL, potem PASS: `npm test` — 3959e31
+- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 3959e31
 
 #### Manual
 
@@ -384,8 +384,8 @@ Nowe zmienne mają wartości domyślne albo rozwiązują się do `MODEL_TIMEOUT_
 
 #### Automated
 
-- [ ] 2.1 Testy cen, rejestru użycia i `toAppError` najpierw FAIL, potem PASS: `npm test`
-- [ ] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy cen, rejestru użycia i `toAppError` najpierw FAIL, potem PASS: `npm test`
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 3: Endpoint `POST /v1/chat`
 

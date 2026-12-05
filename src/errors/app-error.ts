@@ -92,7 +92,11 @@ export function toAppError(error: unknown): AppError {
   }
 }
 
-/** Rules 3-8 for an error that is neither an AppError nor a MiddlewareError with a cause. */
+/**
+ * Rules 3-8 for an error that is neither an AppError nor a MiddlewareError with a cause:
+ * 3 ZodError, 4 run limits, 5 timeouts (TimeoutError, provider APIConnectionTimeoutError),
+ * 6 AbortError, 7 provider 429/5xx and other APIConnection* errors, 8 INTERNAL.
+ */
 function classify(error: unknown): AppError {
   const cause = { cause: error };
   if (error instanceof ZodError) {
@@ -113,7 +117,8 @@ function classify(error: unknown): AppError {
   ) {
     return new AppError("RUN_LIMIT_EXCEEDED", "Run limit exceeded", undefined, cause);
   }
-  if (name === "TimeoutError")
+  // Rule 5 runs before rule 7: the provider SDK timeout is also an "APIConnection*" error.
+  if (name === "TimeoutError" || name === "APIConnectionTimeoutError")
     return new AppError("RUN_TIMEOUT", "Run timed out", undefined, cause);
   if (name === "AbortError") return new AppError("RUN_ABORTED", "Run aborted", undefined, cause);
   if (

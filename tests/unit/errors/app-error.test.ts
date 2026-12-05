@@ -208,9 +208,21 @@ describe("toAppError", () => {
   it("rule 7: status that is not a number does not match", () =>
     expect(toAppError(withStatus("503")).code).toBe("INTERNAL"));
 
+  it("rule 5: provider APIConnectionTimeoutError gives RUN_TIMEOUT", () => {
+    expect(toAppError({ name: "APIConnectionTimeoutError" })).toMatchObject({
+      code: "RUN_TIMEOUT",
+      httpStatus: 504,
+      message: "Run timed out",
+    });
+    expect(toAppError(named("APIConnectionTimeoutError")).code).toBe("RUN_TIMEOUT");
+  });
+
   it("rule 7: APIConnectionError gives UPSTREAM_UNAVAILABLE", () => {
     expect(toAppError(named("APIConnectionError")).code).toBe("UPSTREAM_UNAVAILABLE");
-    expect(toAppError(named("APIConnectionTimeoutError")).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(toAppError({ name: "APIConnectionError" })).toMatchObject({
+      code: "UPSTREAM_UNAVAILABLE",
+      httpStatus: 503,
+    });
   });
 
   it("rule 7: reads status from a plain object", () =>

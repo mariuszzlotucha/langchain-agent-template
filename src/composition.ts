@@ -7,6 +7,8 @@ import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
 import { type ModelRoleSettings, modelRoleSettings } from "./models/roles.js";
 import { createLogger } from "./observability/logger.js";
+import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
+import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 
 /**
  * Chat models built from env. `agent` and `fallback` have no retries of their own: the
@@ -28,6 +30,8 @@ export interface Core {
   readonly logger: Logger;
   readonly models: CoreModels;
   readonly embeddings: EmbeddingsInterface;
+  /** Token and cost of model replies; counts replies without `usage_metadata`. */
+  readonly usage: UsageRecorder;
   close(): Promise<void>;
 }
 
@@ -35,6 +39,7 @@ export interface CoreOverrides {
   logger?: Logger;
   models?: Partial<CoreModels>;
   embeddings?: EmbeddingsInterface;
+  prices?: ModelPriceTable;
 }
 
 /** Builds only the models not overridden. No network calls: startup does not depend on providers. */
@@ -79,6 +84,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   // close() (tracing, pool, store) after them, so a throw here leaves nothing to release.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
+  const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   let closed = false;
 
   return {
@@ -86,12 +92,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     logger,
     models,
     embeddings,
+    usage,
     async close() {
       if (closed) return;
       closed = true;
       // Later tasks close resources here, in this order: tracing.flush() (task 1.3),
       // then store.stop() and pool.end() (stage 4).
-      logger.info("core closed");
+      logger.info({ missingUsageTotal: usage.missingUsageTotal }, "core closed");
     },
   };
 }
