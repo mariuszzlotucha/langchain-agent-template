@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSupportRunConfig } from "../../../src/agents/support/run-config.js";
-import { DEMO_USER_ID_HASH } from "../../../src/tools/tool-context.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
-import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
+import { TEST_CONTEXT, TEST_IDENTITY, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const build = (callbacks = [new RecordingCallbackHandler()]) =>
   buildSupportRunConfig({
@@ -18,7 +17,7 @@ describe("buildSupportRunConfig", () => {
     expect(config.metadata).toEqual({
       requestId: TEST_REQUEST_ID,
       tenantId: "t1",
-      userIdHash: DEMO_USER_ID_HASH,
+      userIdHash: TEST_IDENTITY.userIdHash,
     });
     expect(
       Object.keys(config.metadata).filter((k) => /^(ls_|langgraph_)|^usage_metadata$/.test(k)),

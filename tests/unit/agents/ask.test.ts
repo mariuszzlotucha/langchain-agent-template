@@ -24,11 +24,11 @@ import { AppError, toAppError } from "../../../src/errors/app-error.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
-import { demoToolContext } from "../../../src/tools/tool-context.js";
+import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 import { testEnv } from "../../support/test-env.js";
-import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
+import { TEST_CONTEXT, TEST_IDENTITY, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const prices: ModelPriceTable = {
   asOf: "2026-12-05",
@@ -280,7 +280,7 @@ describe("askSupportAgent", () => {
     const { deps } = setup(model);
     const other = await askSupportAgent(deps, "Status T-1001?", {
       ...opts(),
-      context: demoToolContext("t2", TEST_REQUEST_ID),
+      context: toolContextFor({ ...TEST_IDENTITY, tenantId: "t2" }, TEST_REQUEST_ID),
     });
     // The repository holds tickets of t1 only, so tenant t2 does not see T-1001.
     expect(other.answer.answer).toBe("TICKET_NOT_FOUND");

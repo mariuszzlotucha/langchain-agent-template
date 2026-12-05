@@ -1,7 +1,10 @@
 import { Controller, Get, Inject } from "@nestjs/common";
 import type { Core } from "../../composition.js";
+import { Public } from "../common/auth/public.decorator.js";
 import { CORE } from "../tokens.js";
 
+/** Public: probes call it without the API key. */
+@Public()
 @Controller()
 export class HealthController {
   // biome-ignore lint/correctness/noUnusedPrivateClassMembers: S-04 uses the core's pool in ready()

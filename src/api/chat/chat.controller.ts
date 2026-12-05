@@ -1,6 +1,8 @@
 import { Body, Controller, HttpCode, HttpStatus, Inject, Post, Req } from "@nestjs/common";
 import type { Request } from "express";
 import type { Core } from "../../composition.js";
+import type { Identity } from "../../domain/identity.js";
+import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
 import { CORE } from "../tokens.js";
 import { ChatService } from "./chat.service.js";
@@ -20,9 +22,13 @@ export class ChatController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  async reply(@Body() body: unknown, @Req() req: Request): Promise<ChatResponse> {
+  async reply(
+    @Body() body: unknown,
+    @Req() req: Request,
+    @CurrentIdentity() identity: Identity,
+  ): Promise<ChatResponse> {
     const { message } = this.bodyPipe.transform(body);
     // pino-http sets `req.id` through `resolveRequestId`, which always returns a string.
-    return this.chat.reply(message, String(req.id));
+    return this.chat.reply(message, identity, String(req.id));
   }
 }

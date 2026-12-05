@@ -126,7 +126,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const tracing = overrides.tracing ?? createTracing(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
-    overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.DEMO_TENANT_ID));
+    overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
   const supportAgent = createSupportAgent({
     model: models.agent,
     tickets,

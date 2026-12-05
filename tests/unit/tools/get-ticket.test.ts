@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { createGetTicketTool } from "../../../src/tools/get-ticket.tool.js";
-import { demoToolContext } from "../../../src/tools/tool-context.js";
+import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { runToolViaAgent } from "../../support/run-tool.js";
-import { TEST_REQUEST_ID } from "../../support/test-identity.js";
+import { TEST_IDENTITY, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const tickets = () => new InMemoryTicketRepository(seedTickets("t1"));
 
@@ -43,7 +43,7 @@ describe("get_ticket", () => {
     const message = await runToolViaAgent(
       createGetTicketTool({ tickets: tickets() }),
       { ticketId: "T-1001" },
-      demoToolContext("t2", TEST_REQUEST_ID),
+      toolContextFor({ ...TEST_IDENTITY, tenantId: "t2" }, TEST_REQUEST_ID),
     );
     expect(message.text).toBe("TICKET_NOT_FOUND");
   });
