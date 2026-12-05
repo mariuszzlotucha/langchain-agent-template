@@ -1,23 +1,27 @@
 // Must stay the first import: decorators need it before any module with them is evaluated.
 import "reflect-metadata";
-import { Module, type Type } from "@nestjs/common";
+import { type DynamicModule, Module, type Type } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { vi } from "vitest";
 import { AppModule } from "../../src/api/app.module.js";
 import { configureApp } from "../../src/api/configure-app.js";
+import { CORE } from "../../src/api/tokens.js";
+import type { Core, CoreOverrides } from "../../src/composition.js";
 import { envSchema } from "../../src/config/env.js";
 import { testEnvSource } from "./test-env.js";
 
-export type TestApp = { url: string; close(): Promise<void> };
+/** `core` is the app's own core, e.g. to read `core.usage` after a request. */
+export type TestApp = { url: string; core: Core; close(): Promise<void> };
 
 /**
  * Starts the real app on a free port of 127.0.0.1. The env is stubbed before
  * `NestFactory.create`, because the CORE factory reads `process.env` while the module is built.
- * Extra `controllers` are mounted in a test module that imports `AppModule`.
+ * Extra `controllers` are mounted in a test module that imports `AppModule`. `core` overrides
+ * (e.g. `fakeModel()` as a model) go to `createCore`, so no real provider is needed.
  */
 export async function startTestApp(
-  options: { controllers?: Type[]; env?: Record<string, string> } = {},
+  options: { controllers?: Type[]; env?: Record<string, string>; core?: CoreOverrides } = {},
 ): Promise<TestApp> {
   const env = {
     ...testEnvSource(),
@@ -29,9 +33,10 @@ export async function startTestApp(
   const cleared = Object.fromEntries(Object.keys(envSchema.shape).map((key) => [key, undefined]));
   for (const [key, value] of Object.entries({ ...cleared, ...env })) vi.stubEnv(key, value);
 
-  let root: Type = AppModule;
+  const appModule = AppModule.forRoot(options.core);
+  let root: Type | DynamicModule = appModule;
   if (options.controllers !== undefined && options.controllers.length > 0) {
-    @Module({ imports: [AppModule], controllers: options.controllers })
+    @Module({ imports: [appModule], controllers: options.controllers })
     class TestAppModule {}
     root = TestAppModule;
   }
@@ -49,6 +54,7 @@ export async function startTestApp(
     const started = app;
     return {
       url,
+      core: started.get<Core>(CORE),
       async close() {
         try {
           await started.close();

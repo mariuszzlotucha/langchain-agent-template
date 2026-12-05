@@ -92,7 +92,11 @@ export function toAppError(error: unknown): AppError {
   }
 }
 
-/** Rules 3-8 for an error that is neither an AppError nor a MiddlewareError with a cause. */
+/**
+ * Rules 3-8 for an error that is neither an AppError nor a MiddlewareError with a cause:
+ * 3 ZodError, 4 run limits, 5 timeouts (TimeoutError, provider APIConnectionTimeoutError),
+ * 6 AbortError, 7 provider 429/5xx and other APIConnection* errors, 8 INTERNAL.
+ */
 function classify(error: unknown): AppError {
   const cause = { cause: error };
   if (error instanceof ZodError) {
@@ -113,7 +117,8 @@ function classify(error: unknown): AppError {
   ) {
     return new AppError("RUN_LIMIT_EXCEEDED", "Run limit exceeded", undefined, cause);
   }
-  if (name === "TimeoutError")
+  // Rule 5 runs before rule 7: the provider SDK timeout is also an "APIConnection*" error.
+  if (name === "TimeoutError" || name === "APIConnectionTimeoutError")
     return new AppError("RUN_TIMEOUT", "Run timed out", undefined, cause);
   if (name === "AbortError") return new AppError("RUN_ABORTED", "Run aborted", undefined, cause);
   if (
@@ -123,4 +128,21 @@ function classify(error: unknown): AppError {
     return new AppError("UPSTREAM_UNAVAILABLE", "Upstream service unavailable", undefined, cause);
   }
   return new AppError("INTERNAL", "Internal error", undefined, cause);
+}
+
+/**
+ * Error of a run whose `signal` reached its time limit. Provider SDKs report an abort by the
+ * signal differently: `@langchain/openai` throws `AbortError` even when the signal timed out.
+ * When an `AbortError` comes from a signal whose reason is a `TimeoutError`, the run timed out,
+ * so this gives `RUN_TIMEOUT` with the original error as `cause`. Only `AbortError` is renamed:
+ * a provider error (e.g. 429) thrown just as the limit passed keeps its own meaning. Any other
+ * error is returned unchanged for `toAppError`.
+ */
+export function runTimeoutError(signal: AbortSignal, error: unknown): unknown {
+  if (!(error instanceof Error) || error.name !== "AbortError") return error;
+  const reason: unknown = signal.reason;
+  if (signal.aborted && reason instanceof Error && reason.name === "TimeoutError") {
+    return new AppError("RUN_TIMEOUT", "Run timed out", undefined, { cause: error });
+  }
+  return error;
 }

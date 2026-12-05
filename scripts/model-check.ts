@@ -37,7 +37,7 @@ async function main(): Promise<void> {
 
     print("MODEL", env.MODEL);
     const response = await core.models.utility.invoke("Odpowiedz jednym słowem: ping", {
-      // ChatOpenRouter has no timeout of its own; bound the call here.
+      // Bounds the whole call with retries: OpenAI and Anthropic time out per attempt only.
       signal: AbortSignal.timeout(env.MODEL_TIMEOUT_MS),
     });
     print("response", response.content);
