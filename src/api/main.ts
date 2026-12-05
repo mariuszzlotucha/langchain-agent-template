@@ -13,7 +13,7 @@ import { CORE } from "./tokens.js";
 async function bootstrap(): Promise<void> {
   let app: NestExpressApplication;
   try {
-    app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(), {
       bufferLogs: true,
       abortOnError: false,
       // Only the JSON parser from configureApp (64 KB); no default urlencoded parser.

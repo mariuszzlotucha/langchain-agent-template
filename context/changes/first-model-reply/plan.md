@@ -384,16 +384,16 @@ Nowe zmienne mają wartości domyślne albo rozwiązują się do `MODEL_TIMEOUT_
 
 #### Automated
 
-- [x] 2.1 Testy cen, rejestru użycia i `toAppError` najpierw FAIL, potem PASS: `npm test`
-- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy cen, rejestru użycia i `toAppError` najpierw FAIL, potem PASS: `npm test` — 06bb154
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 06bb154
 
 ### Phase 3: Endpoint `POST /v1/chat`
 
 #### Automated
 
-- [ ] 3.1 Testy `replyOnce` i endpointu najpierw FAIL, potem PASS: `npm test`
-- [ ] 3.2 Istniejące testy health, błędów i architektury nadal przechodzą: `npm test`
-- [ ] 3.3 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Testy `replyOnce` i endpointu najpierw FAIL, potem PASS: `npm test`
+- [x] 3.2 Istniejące testy health, błędów i architektury nadal przechodzą: `npm test`
+- [x] 3.3 Bramka zielona: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 
