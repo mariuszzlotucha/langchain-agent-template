@@ -72,8 +72,7 @@ const usage = createUsageRecorder({
 async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<string> {
   const agent = createSupportAgent({ model, tickets: new InMemoryTicketRepository([]) });
   try {
-    await askSupportAgent({ agent, spec: "test:m", usage }, "Cześć", {
-      requestId: "req-1",
+    await askSupportAgent({ agent, spec: "test:m", usage, callbacks: [] }, "Cześć", {
       signal,
       recursionLimit: 25,
       context: TEST_CONTEXT,

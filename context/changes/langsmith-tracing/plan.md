@@ -399,15 +399,15 @@ Anonymizer klonuje każdy ładunek przez JSON i przechodzi regexami po stringach
 
 #### Automated
 
-- [x] 1.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/observability tests/unit/composition.test.ts`
-- [x] 1.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/observability tests/unit/composition.test.ts` — eda102f
+- [x] 1.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — eda102f
 
 ### Phase 2: Konfiguracja biegu z requestId
 
 #### Automated
 
-- [ ] 2.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/agents tests/unit/api/chat.test.ts tests/unit/tools`
-- [ ] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/agents tests/unit/api/chat.test.ts tests/unit/tools`
+- [x] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 3: Koszt każdego wywołania modelu
 

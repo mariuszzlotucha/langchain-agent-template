@@ -1,8 +1,10 @@
+import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import { AIMessage, type BaseMessage, HumanMessage } from "@langchain/core/messages";
 import { runTimeoutError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
+import { buildSupportRunConfig } from "./run-config.js";
 import type { SupportAgent } from "./support.agent.js";
 
 export interface AskSupportAgentDeps {
@@ -10,12 +12,14 @@ export interface AskSupportAgentDeps {
   /** Full model spec from env ("<provider>:<model>"): the price table key. */
   spec: string;
   usage: UsageRecorder;
+  /** `core.tracing.callbacks`; empty when tracing is off. */
+  callbacks: BaseCallbackHandler[];
 }
 
 export interface AskSupportAgentOptions {
-  requestId: string;
   signal: AbortSignal;
   recursionLimit: number;
+  /** Run context; its `requestId` goes to the run metadata and the usage logs. */
   context: ToolContext;
 }
 
@@ -41,7 +45,12 @@ export async function askSupportAgent(
   const state = await deps.agent
     .invoke(
       { messages: [new HumanMessage(message)] },
-      { signal: opts.signal, recursionLimit: opts.recursionLimit, context: opts.context },
+      buildSupportRunConfig({
+        context: opts.context,
+        signal: opts.signal,
+        recursionLimit: opts.recursionLimit,
+        callbacks: deps.callbacks,
+      }),
     )
     .catch((error: unknown) => {
       throw runTimeoutError(opts.signal, error);
@@ -52,7 +61,7 @@ export async function askSupportAgent(
   let usage: ModelUsage | null = null;
   let costUsd: number | null = 0;
   for (const reply of replies) {
-    const recorded = deps.usage.record(deps.spec, reply, opts.requestId);
+    const recorded = deps.usage.record(deps.spec, reply, opts.context.requestId);
     if (recorded.usage !== null) {
       usage = usage === null ? { ...recorded.usage } : addUsage(usage, recorded.usage);
     }

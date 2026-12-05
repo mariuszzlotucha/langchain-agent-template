@@ -109,6 +109,29 @@ describe("toolErrorSanitizerMiddleware", () => {
     expect(calls).toBe(0);
   });
 
+  it("fails with INTERNAL without calling the tool when the run context has no requestId", async () => {
+    const wrap = toolErrorSanitizerMiddleware().wrapToolCall;
+    if (!wrap) throw new Error("wrapToolCall missing");
+    const { requestId: _omitted, ...withoutRequestId } = TEST_CONTEXT;
+    const request = {
+      toolCall: { name: TOOL_NAMES.getTicket, args: { ticketId: "T-1001" }, id: "c1" },
+      tool: undefined,
+      state: { messages: [] },
+      runtime: { context: withoutRequestId },
+    } as unknown as ToolCallRequest;
+    let called = false;
+    const error = await Promise.resolve()
+      .then(() =>
+        wrap(request, () => {
+          called = true;
+          return new ToolMessage({ content: "ok", tool_call_id: "c1" });
+        }),
+      )
+      .catch((e: unknown) => e);
+    expect(toAppError(error).code).toBe("INTERNAL");
+    expect(called).toBe(false);
+  });
+
   it("lets LangGraph control-flow errors through", async () => {
     const interrupt = new GraphInterrupt();
     const wrap = toolErrorSanitizerMiddleware().wrapToolCall;

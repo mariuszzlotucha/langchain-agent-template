@@ -22,7 +22,8 @@ import type { ModelPriceTable } from "../../../src/observability/model-prices.js
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { demoToolContext } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
-import { TEST_CONTEXT } from "../../support/test-identity.js";
+import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
+import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const prices: ModelPriceTable = {
   asOf: "2026-12-05",
@@ -67,11 +68,10 @@ function setup(model: FakeBuiltModel, usage = recorder()) {
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
   });
-  return { deps: { agent, spec: "openai:m", usage }, usage };
+  return { deps: { agent, spec: "openai:m", usage, callbacks: [] }, usage };
 }
 
 const opts = (signal: AbortSignal = new AbortController().signal) => ({
-  requestId: "req-1",
   signal,
   recursionLimit: 25,
   context: TEST_CONTEXT,
@@ -157,7 +157,11 @@ describe("askSupportAgent", () => {
         status: "error",
       });
     const run = (agent: SupportAgent) =>
-      askSupportAgent({ agent, spec: "openai:m", usage: recorder() }, "Cześć", opts());
+      askSupportAgent(
+        { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
+        "Cześć",
+        opts(),
+      );
 
     it("counts the model reply that follows a failed support_answer", async () => {
       const valid = { answer: "Hej", citations: [], needsHuman: false };
@@ -239,10 +243,54 @@ describe("askSupportAgent", () => {
     const { deps } = setup(model);
     const other = await askSupportAgent(deps, "Status T-1001?", {
       ...opts(),
-      context: demoToolContext("t2"),
+      context: demoToolContext("t2", TEST_REQUEST_ID),
     });
     // The repository holds tickets of t1 only, so tenant t2 does not see T-1001.
     expect(other.answer.answer).toBe("TICKET_NOT_FOUND");
+  });
+
+  it("passes requestId to the model and tool callbacks", async () => {
+    const model = fakeModel().respond(askTicket("c1")).respond(finalAnswer("T-1001 jest otwarty"));
+    const recording = new RecordingCallbackHandler();
+    const agent = createSupportAgent({
+      model,
+      tickets: new InMemoryTicketRepository(seedTickets("t1")),
+    });
+    await askSupportAgent(
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [recording] },
+      "Status T-1001?",
+      opts(),
+    );
+    const kinds = recording.starts.map((s) => s.kind);
+    expect(kinds.filter((k) => k === "chat_model")).toHaveLength(2);
+    expect(kinds).toContain("tool");
+    for (const start of recording.starts) {
+      expect(start.metadata).toMatchObject({
+        requestId: TEST_REQUEST_ID,
+        tenantId: "t1",
+        userIdHash: TEST_CONTEXT.userIdHash,
+      });
+      expect(start.tags).toEqual(expect.arrayContaining(["agent:support", "tenant:t1"]));
+    }
+  });
+
+  it("rejects a context without requestId", async () => {
+    // LangGraph checks the context against contextSchema before the first node, so the run fails
+    // before any model call; the same check in ToolErrorSanitizer is covered in its own test.
+    const model = fakeModel().respond(askTicket("c1")).respond(finalAnswer("Hej"));
+    const { deps } = setup(model);
+    const { requestId: _omitted, ...withoutRequestId } = TEST_CONTEXT;
+    const error = await askSupportAgent(deps, "Status T-1001?", {
+      ...opts(),
+      context: withoutRequestId as typeof TEST_CONTEXT,
+    }).catch((e: unknown) => e);
+    // A $ZodError of zod/v4/core, not the classic ZodError, so toAppError gives INTERNAL.
+    expect(error).toBeInstanceOf(Error);
+    expect((error as { issues?: Array<{ path: unknown[] }> }).issues?.map((i) => i.path)).toEqual([
+      ["requestId"],
+    ]);
+    expect(toAppError(error).code).toBe("INTERNAL");
+    expect(model.callCount).toBe(0);
   });
 
   it("stops the run at the given recursion limit with RUN_LIMIT_EXCEEDED", async () => {
@@ -281,7 +329,7 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.reject(aborted),
     } as unknown as SupportAgent;
     const error = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder() },
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
       "Cześć",
       opts(controller.signal),
     ).catch((e: unknown) => e);
@@ -299,7 +347,7 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.reject(rateLimit),
     } as unknown as SupportAgent;
     const error = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder() },
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
       "Cześć",
       opts(controller.signal),
     ).catch((e: unknown) => e);
@@ -311,7 +359,7 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.resolve({ messages: [new HumanMessage("Cześć")] }),
     } as unknown as SupportAgent;
     const result = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder() },
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
       "Cześć",
       opts(),
     );

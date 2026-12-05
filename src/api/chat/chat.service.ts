@@ -11,15 +11,18 @@ export class ChatService {
 
   /** Errors reach `AppExceptionFilter` unwrapped; `RUN_TIMEOUT_MS` aborts the whole run. */
   async reply(message: string, requestId: string): Promise<ChatResponse> {
-    const { env, logger, supportAgent, usage } = this.core;
+    const { env, logger, supportAgent, tracing, usage } = this.core;
     const started = performance.now();
-    const result = await askSupportAgent({ agent: supportAgent, spec: env.MODEL, usage }, message, {
-      requestId,
-      signal: AbortSignal.timeout(env.RUN_TIMEOUT_MS),
-      recursionLimit: env.RECURSION_LIMIT,
-      // Until S-09: a fixed tenant instead of the identity from the guard.
-      context: demoToolContext(env.DEMO_TENANT_ID),
-    });
+    const result = await askSupportAgent(
+      { agent: supportAgent, spec: env.MODEL, usage, callbacks: tracing.callbacks },
+      message,
+      {
+        signal: AbortSignal.timeout(env.RUN_TIMEOUT_MS),
+        recursionLimit: env.RECURSION_LIMIT,
+        // Until S-09: a fixed tenant instead of the identity from the guard.
+        context: demoToolContext(env.DEMO_TENANT_ID, requestId),
+      },
+    );
     const durationMs = Math.round(performance.now() - started);
     // No message or answer text: only ids, model, cost and counts.
     logger.info(
