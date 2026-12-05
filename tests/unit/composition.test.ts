@@ -4,12 +4,17 @@ import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { InMemoryIdempotencyStore } from "../../src/adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "../../src/adapters/in-memory-thread-lease.js";
+import { InMemoryVectorIndex } from "../../src/adapters/in-memory-vector-index.js";
 import { PgIdempotencyStore } from "../../src/adapters/pg-idempotency-store.js";
 import { PgThreadLease } from "../../src/adapters/pg-thread-lease.js";
+import { PgVectorIndex } from "../../src/adapters/pg-vector-index.js";
 import { createCore } from "../../src/composition.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
 import type { ThreadLease } from "../../src/ports/thread-lease.js";
+import { TOOL_NAMES } from "../../src/tools/tool-names.js";
+import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
+import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { testEnv } from "../support/test-env.js";
 
 /**
@@ -24,6 +29,8 @@ const fakes = vi.hoisted(() => ({
   onErrors: [] as Array<((error: Error) => void) | undefined>,
   /** Makes `createSupportAgent` throw, to check cleanup after the pool and store are open. */
   agentError: null as Error | null,
+  /** Which agent `agentError` breaks: the conversation agent (with a checkpointer) or the chat one. */
+  agentErrorFor: "conversation" as "conversation" | "chat",
 }));
 
 vi.mock("../../src/agents/support/support.agent.js", async (importOriginal) => {
@@ -32,7 +39,9 @@ vi.mock("../../src/agents/support/support.agent.js", async (importOriginal) => {
   return {
     ...original,
     createSupportAgent: (...args: Parameters<typeof original.createSupportAgent>) => {
-      if (fakes.agentError !== null && args[0].checkpointer !== undefined) throw fakes.agentError;
+      const conversation = args[0].checkpointer !== undefined;
+      if (fakes.agentError !== null && conversation === (fakes.agentErrorFor === "conversation"))
+        throw fakes.agentError;
       return original.createSupportAgent(...args);
     },
   };
@@ -219,6 +228,50 @@ describe("createCore", () => {
     await core.close();
   });
 
+  it("builds an in-memory vector index and a retriever on it with PERSISTENCE=memory", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      embeddings: new CountingEmbeddings(),
+    });
+    expect(core.vectorIndex).toBeInstanceOf(InMemoryVectorIndex);
+    expect(await core.retriever.retrieve("zwrot", { tenantId: "t1" })).toEqual({
+      status: "no_relevant_context",
+      chunks: [],
+    });
+    await core.close();
+  });
+
+  it("puts the vectorIndex override into the core and searches it through core.retriever", async () => {
+    const model = fakeModel();
+    const vectorIndex = new StaticVectorIndex(DEFAULT_KB_CHUNKS);
+    const core = await createCore(testEnv({ RETRIEVAL_TOP_K: 3 }), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: fakeModel(), summary: model, fallback: null },
+      embeddings: new CountingEmbeddings(),
+      vectorIndex,
+    });
+    expect(core.vectorIndex).toBe(vectorIndex);
+    const result = await core.retriever.retrieve("zwrot", { tenantId: "t1" });
+    expect(result.chunks.map((chunk) => chunk.chunkId)).toEqual(["zwroty.md#a1b2c3d4e5f6"]);
+    expect(vectorIndex.searches[0]).toEqual({ tenantId: "t1", k: 6 });
+    await core.close();
+  });
+
+  it("gives both agents the knowledge base search", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    for (const agent of [core.supportAgent, core.conversationAgent]) {
+      const names = (agent.options.tools ?? []).map((t) => (t as { name: string }).name);
+      expect(names).toContain(TOOL_NAMES.searchKnowledgeBase);
+    }
+    await core.close();
+  });
+
   describe("PERSISTENCE=postgres", () => {
     beforeEach(() => {
       fakes.events.length = 0;
@@ -226,6 +279,7 @@ describe("createCore", () => {
       fakes.stopError = null;
       fakes.onErrors.length = 0;
       fakes.agentError = null;
+      fakes.agentErrorFor = "conversation";
     });
 
     /** Postgres-mode core whose flush and logger also write to `fakes.events`. */
@@ -254,6 +308,7 @@ describe("createCore", () => {
       expect(core.conversationAgent.graph.checkpointer).toBe(core.persistence.checkpointer);
       expect(core.ports.threadLease).toBeInstanceOf(PgThreadLease);
       expect(core.ports.idempotency).toBeInstanceOf(PgIdempotencyStore);
+      expect(core.vectorIndex).toBeInstanceOf(PgVectorIndex);
       expect(fakes.events).toEqual(["store.start"]);
       await core.close();
     });
@@ -314,6 +369,15 @@ describe("createCore", () => {
       fakes.agentError = new Error("bad agent config");
 
       await expect(postgresCore()).rejects.toThrow("bad agent config");
+
+      expect(fakes.events).toEqual(["store.start", "store.stop", "pool.end"]);
+    });
+
+    it("stops the store, ends the pool and rethrows when the chat agent fails to build", async () => {
+      fakes.agentError = new Error("bad chat agent");
+      fakes.agentErrorFor = "chat";
+
+      await expect(postgresCore()).rejects.toThrow("bad chat agent");
 
       expect(fakes.events).toEqual(["store.start", "store.stop", "pool.end"]);
     });

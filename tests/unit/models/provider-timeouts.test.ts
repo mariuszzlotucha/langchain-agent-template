@@ -11,6 +11,7 @@ import { toAppError } from "../../../src/errors/app-error.js";
 import { TimedChatOpenRouter } from "../../../src/models/timed-chat-openrouter.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { staticRetriever } from "../../support/kb-retriever.js";
 import { TEST_CONTEXT } from "../../support/test-identity.js";
 
 /**
@@ -71,7 +72,11 @@ const usage = createUsageRecorder({
 
 /** Error code the client gets for one agent turn on `model` with the given run signal. */
 async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<string> {
-  const agent = createSupportAgent({ model, tickets: new InMemoryTicketRepository([]) });
+  const agent = createSupportAgent({
+    model,
+    tickets: new InMemoryTicketRepository([]),
+    retriever: staticRetriever(),
+  });
   try {
     await askSupportAgent({ agent, spec: "test:m", usage, callbacks: [], logger }, "Cześć", {
       signal,

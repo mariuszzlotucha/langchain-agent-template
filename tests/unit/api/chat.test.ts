@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { hmacId } from "../../../src/observability/redact.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
@@ -53,7 +55,9 @@ describe("POST /v1/chat", () => {
     app = await startTestApp({
       env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS) },
       core: {
-        models: { agent: model },
+        models: { agent: model, utility: fakeModel() },
+        embeddings: new CountingEmbeddings(),
+        vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
         prices: {
           asOf: "2026-12-05",
           source: "test",
@@ -74,9 +78,31 @@ describe("POST /v1/chat", () => {
     answerAfterTicket(model, "T-1001 jest otwarty");
     const res = await post({ message: "Jaki jest status T-1001?" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reply: "T-1001 jest otwarty", needsHuman: false });
+    expect(await res.json()).toEqual({
+      reply: "T-1001 jest otwarty",
+      needsHuman: false,
+      citations: [],
+      warnings: [],
+    });
     expect(model.callCount).toBe(before + 2);
     expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("answers a knowledge base question with the cited source", async () => {
+    model
+      .respond(callTool(TOOL_NAMES.searchKnowledgeBase, { query: "zwrot towaru" }, "s1"))
+      .respond(
+        callTool(
+          SUPPORT_ANSWER_TOOL,
+          { answer: "Masz 14 dni [S1].", citations: ["S1"], needsHuman: false },
+          "c2",
+        ),
+      );
+    const res = await post({ message: "Ile mam dni na zwrot?" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { citations: Array<{ id: string; sourceId: string }> };
+    expect(body).toMatchObject({ reply: "Masz 14 dni [S1].", needsHuman: false, warnings: [] });
+    expect(body.citations[0]).toMatchObject({ id: "S1", sourceId: "zwroty.md" });
   });
 
   it("logs chat reply with requestId, tenant, user hash, model, summed usage and cost, duration and calls", async () => {
@@ -141,7 +167,12 @@ describe("POST /v1/chat", () => {
     model.respond(new AIMessage("Bez usage"));
     const res = await post({ message: "Cześć" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reply: "Bez usage", needsHuman: false });
+    expect(await res.json()).toEqual({
+      reply: "Bez usage",
+      needsHuman: false,
+      citations: [],
+      warnings: ["NO_STRUCTURED_RESPONSE"],
+    });
     expect(app.core.usage.missingUsageTotal).toBe(before + 1);
   });
 

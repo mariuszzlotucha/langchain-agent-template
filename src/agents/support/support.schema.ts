@@ -9,8 +9,8 @@ export const SUPPORT_ANSWER_MAX_CHARS = 4000;
 export const SupportAnswerSchema = z
   .object({
     answer: z.string().min(1).max(SUPPORT_ANSWER_MAX_CHARS),
-    // Kept for S-05 (knowledge base sources); the prompt asks for an empty list until then.
-    citations: z.array(z.string().regex(/^S\d{1,2}$/)).max(10),
+    // Source ids of this turn's search results; up to S240 (12 tool calls × 20 ids, task 11.2).
+    citations: z.array(z.string().regex(/^S\d{1,3}$/)).max(10),
     needsHuman: z.boolean(),
   })
   .meta({ title: SUPPORT_ANSWER_TOOL, description: "Final answer for the customer" });

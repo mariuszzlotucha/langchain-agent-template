@@ -11,8 +11,10 @@ import type { Logger } from "pino";
 import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
+import { InMemoryVectorIndex } from "./adapters/in-memory-vector-index.js";
 import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
+import { PgVectorIndex } from "./adapters/pg-vector-index.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
 import {
   createSupportAgent,
@@ -35,8 +37,12 @@ import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/mode
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
 import type { IdempotencyStore } from "./ports/idempotency-store.js";
+import type { Retriever } from "./ports/retriever.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
+import type { VectorIndex } from "./ports/vector-index.js";
+import { createMultiQueryTransform } from "./retrieval/query-transforms.js";
+import { createRetriever } from "./retrieval/retriever.js";
 
 /**
  * Chat models built from env. `agent` and `fallback` have no retries of their own: the
@@ -83,6 +89,13 @@ export interface Core {
   /** Token and cost of model replies; counts replies without `usage_metadata`. */
   readonly usage: UsageRecorder;
   readonly tickets: TicketRepository;
+  /**
+   * Knowledge base chunks of `env.INDEX_VERSION`: `PgVectorIndex` on the core's pool with
+   * `PERSISTENCE=postgres`, `InMemoryVectorIndex` (empty, lost on restart) with `memory`.
+   */
+  readonly vectorIndex: VectorIndex;
+  /** Knowledge base search on `vectorIndex` with multi-query on `models.utility`. */
+  readonly retriever: Retriever;
   readonly ports: CorePorts;
   /**
    * Agent of `POST /v1/chat` on `models.agent`, without a checkpointer: a checkpointer run needs
@@ -105,6 +118,7 @@ export interface CoreOverrides {
   idempotency?: IdempotencyStore;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
+  vectorIndex?: VectorIndex;
   tracing?: Tracing;
   /** How long `close()` waits for the trace flush; `TRACING_FLUSH_TIMEOUT_MS` when unset. */
   tracingFlushTimeoutMs?: number;
@@ -243,14 +257,14 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const logger = overrides.logger ?? createLogger(env);
   // Models and embeddings may throw (provider SDKs check keys), so they come first. Tracing only
   // buffers runs and needs no release. The pool and store open late, in createPersistence; the
-  // one step after it closes them again when it throws.
+  // steps after it (vector index, retriever, both agents) close them again when they throw.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const tracing = overrides.tracing ?? createTracing(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
-  const agentDeps: SupportAgentDeps = {
+  const agentDeps: Omit<SupportAgentDeps, "retriever"> = {
     model: models.agent,
     tickets,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
@@ -267,12 +281,33 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
         logger.debug({ requestId: info.requestId, stack }, "tool error stack");
     },
   };
-  const supportAgent = createSupportAgent(agentDeps);
   const { ports, persistence, owned } = await createPersistence(env, overrides, logger);
+  let vectorIndex: VectorIndex;
+  let retriever: Retriever;
+  let supportAgent: SupportAgent;
   let conversationAgent: SupportAgent;
   try {
+    // The pool exists only now, so the index, the retriever and both agents come after it.
+    vectorIndex =
+      overrides.vectorIndex ??
+      (persistence.pool === null
+        ? new InMemoryVectorIndex()
+        : new PgVectorIndex(persistence.pool, {
+            indexVersion: env.INDEX_VERSION,
+            dimensions: env.EMBEDDING_DIMENSIONS,
+          }));
+    retriever = createRetriever({
+      vectorIndex,
+      embeddings,
+      transform: createMultiQueryTransform(models.utility, { variants: 2 }),
+      minScore: env.RETRIEVAL_MIN_SCORE,
+      topK: env.RETRIEVAL_TOP_K,
+      tracingClient: tracing.client,
+    });
+    supportAgent = createSupportAgent({ ...agentDeps, retriever });
     conversationAgent = createSupportAgent({
       ...agentDeps,
+      retriever,
       checkpointer: persistence.checkpointer,
     });
   } catch (error: unknown) {
@@ -293,6 +328,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     tracing,
     usage,
     tickets,
+    vectorIndex,
+    retriever,
     ports,
     supportAgent,
     conversationAgent,

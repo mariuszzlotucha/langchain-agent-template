@@ -26,10 +26,15 @@ interface ModelRequestUpdate {
   structuredResponse?: SupportAnswer | undefined;
 }
 
+interface ToolsUpdate {
+  messages?: BaseMessage[] | undefined;
+}
+
 /**
  * `askSupportAgent` through `stream`: same cost, `chat run failed` log and timeout mapping.
- * The final answer comes from the `model_request` updates of the stream, because
- * `structuredResponse` is an untracked channel and never reaches a checkpoint.
+ * The final answer comes from the `model_request` and `tools` updates of the stream, in arrival
+ * order, because `structuredResponse` is an untracked channel and never reaches a checkpoint; the
+ * `tools` updates carry the search results whose sources the citations are checked against.
  * An abort of `signal` that is not its time limit ends as `AbortError` (`RUN_ABORTED`), whatever
  * the stream threw: a string reason becomes `new Error(reason)`, the pregel runner throws
  * `new Error("Abort")`.
@@ -65,9 +70,14 @@ export async function streamSupportAgent(
     for await (const chunk of stream) {
       const [mode, data] = chunk as SupportStreamChunk;
       if (mode === "updates") {
-        const update = (data as { model_request?: ModelRequestUpdate | undefined }).model_request;
+        const updates = data as {
+          model_request?: ModelRequestUpdate | undefined;
+          tools?: ToolsUpdate | undefined;
+        };
+        const update = updates.model_request;
         if (update?.messages) messages.push(...update.messages);
         if (update?.structuredResponse) structuredResponse = update.structuredResponse;
+        if (updates.tools?.messages) messages.push(...updates.tools.messages);
       }
       opts.onChunk([mode, data]);
     }

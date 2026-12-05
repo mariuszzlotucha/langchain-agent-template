@@ -5,6 +5,7 @@ import { danglingToolCallsMiddleware } from "../../middleware/dangling-tool-call
 import { createSupportMiddlewareStack, type SupportLimits } from "../../middleware/stack.js";
 import { structuredAnswerRetryMiddleware } from "../../middleware/structured-answer-retry.js";
 import type { OnToolError } from "../../middleware/tool-error-sanitizer.js";
+import type { Retriever } from "../../ports/retriever.js";
 import type { TicketRepository } from "../../ports/ticket-repository.js";
 import { ToolContextSchema } from "../../tools/tool-context.js";
 import { SUPPORT_SYSTEM_PROMPT } from "./support.prompt.js";
@@ -14,6 +15,8 @@ import { createSupportTools } from "./support.tools.js";
 export interface SupportAgentDeps {
   model: BaseChatModel;
   tickets: TicketRepository;
+  /** Knowledge base search of `search_knowledge_base`. */
+  retriever: Retriever;
   checkpointer?: BaseCheckpointSaver | undefined;
   limits?: Partial<SupportLimits> | undefined;
   /** The core logs the original tool errors through it. */
@@ -33,7 +36,7 @@ export function createSupportAgent(deps: SupportAgentDeps) {
   return createAgent({
     name: "support",
     model: deps.model,
-    tools: createSupportTools({ tickets: deps.tickets }),
+    tools: createSupportTools({ tickets: deps.tickets, retriever: deps.retriever }),
     systemPrompt: SUPPORT_SYSTEM_PROMPT,
     middleware,
     responseFormat: toolStrategy(SupportAnswerSchema, { handleError: false }),

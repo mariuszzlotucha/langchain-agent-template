@@ -26,6 +26,7 @@ import type { ModelPriceTable } from "../../../src/observability/model-prices.js
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { staticRetriever } from "../../support/kb-retriever.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 import { testEnv } from "../../support/test-env.js";
 import { TEST_CONTEXT, TEST_IDENTITY, TEST_REQUEST_ID } from "../../support/test-identity.js";
@@ -118,6 +119,7 @@ function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
   const agent = createSupportAgent({
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
+    retriever: staticRetriever(),
   });
   return { deps: { agent, spec: "openai:m", usage, callbacks: [], logger }, usage };
 }
@@ -137,7 +139,12 @@ describe("askSupportAgent", () => {
     const model = fakeModel().respond(finalAnswer("Hej", { input: 1_000, output: 500 }));
     const { deps } = setup(model);
     const result = await askSupportAgent(deps, "Cześć", opts());
-    expect(result.answer).toEqual({ answer: "Hej", needsHuman: false, warnings: [] });
+    expect(result.answer).toEqual({
+      answer: "Hej",
+      citations: [],
+      needsHuman: false,
+      warnings: [],
+    });
     expect(result.usage).toEqual({ inputTokens: 1_000, outputTokens: 500, cacheReadTokens: 0 });
     expect(result.costUsd).toBeCloseTo(cost(1_000, 500), 12);
     expect(result.modelCalls).toBe(1);
@@ -175,7 +182,12 @@ describe("askSupportAgent", () => {
     const { deps } = setup(model, usage);
     const result = await askSupportAgent(deps, "Cześć", opts());
     expect(result).toEqual({
-      answer: { answer: "Hej", needsHuman: false, warnings: ["NO_STRUCTURED_RESPONSE"] },
+      answer: {
+        answer: "Hej",
+        citations: [],
+        needsHuman: false,
+        warnings: ["NO_STRUCTURED_RESPONSE"],
+      },
       usage: null,
       costUsd: null,
       modelCalls: 1,
@@ -265,6 +277,7 @@ describe("askSupportAgent", () => {
     const result = await askSupportAgent(deps, "Cześć", opts());
     expect(result.answer).toEqual({
       answer: FALLBACK_ANSWER_TEXT,
+      citations: [],
       needsHuman: true,
       warnings: ["NO_STRUCTURED_RESPONSE"],
     });
@@ -292,6 +305,7 @@ describe("askSupportAgent", () => {
     const agent = createSupportAgent({
       model,
       tickets: new InMemoryTicketRepository(seedTickets("t1")),
+      retriever: staticRetriever(),
     });
     await askSupportAgent(
       { agent, spec: "openai:m", usage: recorder(), callbacks: [recording], logger: quietLogger },

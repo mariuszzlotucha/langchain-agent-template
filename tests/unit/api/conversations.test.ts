@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { threadIds } from "../../../src/memory/thread-id.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 import { parseSse } from "../../support/sse.js";
@@ -52,7 +54,11 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     model = fakeModel();
     app = await startTestApp({
       env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS) },
-      core: { models: { agent: model } },
+      core: {
+        models: { agent: model, utility: fakeModel() },
+        embeddings: new CountingEmbeddings(),
+        vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
+      },
     });
   });
 
@@ -73,10 +79,41 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     expect(events[1]?.data).toEqual({ name: TOOL_NAMES.getTicket, ok: true });
     expect(events[2]?.data).toEqual({
       answer: "T-1001 jest otwarty",
+      citations: [],
       needsHuman: false,
       warnings: [],
     });
     expect(text).not.toContain("Returning structured response");
+  });
+
+  it("sends the cited source in final and never the raw search result", async () => {
+    model
+      .respond(callTool(TOOL_NAMES.searchKnowledgeBase, { query: "zwrot towaru" }, "s1"))
+      .respond(
+        callTool(
+          SUPPORT_ANSWER_TOOL,
+          { answer: "Masz 14 dni [S1].", citations: ["S1"], needsHuman: false },
+          "c2",
+        ),
+      );
+    const res = await post("c-kb", { message: "Ile mam dni na zwrot?" });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const events = parseSse(text);
+    expect(events.map((e) => e.event)).toEqual([
+      "tool_call",
+      "progress",
+      "tool_result",
+      "final",
+      "done",
+    ]);
+    const final = events.find((e) => e.event === "final")?.data as {
+      citations: Array<{ id: string; sourceId: string }>;
+      warnings: string[];
+    };
+    expect(final.citations[0]).toMatchObject({ id: "S1", sourceId: "zwroty.md" });
+    expect(final.warnings).toEqual([]);
+    expect(text).not.toContain("Masz 14 dni na zwrot towaru");
   });
 
   it("frees the lease of the conversation after the run", async () => {
