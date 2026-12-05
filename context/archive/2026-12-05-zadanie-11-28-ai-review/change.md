@@ -1,10 +1,10 @@
 ---
 change_id: zadanie-11-28-ai-review
 title: Agent-recenzent PR (AI SDK 7, tools/code-reviewer) i wymagany check ai-review (zadanie 11.28)
-status: impl_reviewed
+status: archived
 created: 2026-12-05
 updated: 2026-12-05
-archived_at: null
+archived_at: 2026-12-05T12:50:16Z
 ---
 
 ## Notes
