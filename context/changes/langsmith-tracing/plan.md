@@ -428,7 +428,7 @@ Anonymizer klonuje każdy ładunek przez JSON i przechodzi regexami po stringach
 
 #### Automated
 
-- [x] 5.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 5.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — e8ea7e6
 
 #### Manual
 
