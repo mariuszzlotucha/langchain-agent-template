@@ -9,6 +9,7 @@ import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
 import { type ModelRoleSettings, modelRoleSettings } from "./models/roles.js";
+import { createTracing, type Tracing } from "./observability/langsmith.js";
 import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
@@ -34,6 +35,8 @@ export interface Core {
   readonly logger: Logger;
   readonly models: CoreModels;
   readonly embeddings: EmbeddingsInterface;
+  /** LangSmith client and callbacks; `close()` flushes it. */
+  readonly tracing: Tracing;
   /** Token and cost of model replies; counts replies without `usage_metadata`. */
   readonly usage: UsageRecorder;
   readonly tickets: TicketRepository;
@@ -48,6 +51,7 @@ export interface CoreOverrides {
   embeddings?: EmbeddingsInterface;
   prices?: ModelPriceTable;
   tickets?: TicketRepository;
+  tracing?: Tracing;
 }
 
 /** Builds only the models not overridden. No network calls: startup does not depend on providers. */
@@ -92,6 +96,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   // close() (tracing, pool, store) after them, so a throw here leaves nothing to release.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
+  const tracing = overrides.tracing ?? createTracing(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.DEMO_TENANT_ID));
@@ -103,14 +108,15 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     logger,
     models,
     embeddings,
+    tracing,
     usage,
     tickets,
     supportAgent,
     async close() {
       if (closed) return;
       closed = true;
-      // Later tasks close resources here, in this order: tracing.flush() (task 1.3),
-      // then store.stop() and pool.end() (stage 4).
+      // Close order: tracing first, then store.stop() and pool.end() (stage 4).
+      await tracing.flush();
       logger.info({ missingUsageTotal: usage.missingUsageTotal }, "core closed");
     },
   };
