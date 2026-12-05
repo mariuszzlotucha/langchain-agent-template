@@ -160,3 +160,16 @@ Koncepcje, które projekt już ma:
 | R57 | Temperatura 0 dla klasyfikacji w grafie triage | Klasyfikacja ma schemat i eval. Temperatura 0 u OpenAI nie daje powtarzalnych wyników, a osobna instancja modelu to więcej konfiguracji. | Jak R33: gdy eval pokaże niestabilną klasyfikację. |
 | R58 | Inny port Postgresa w `docker-compose.yml` (np. 5433), żeby nie kolidował z lokalną bazą | `docker-compose.yml` wystawia `5432` i nikt nie zgłosił kolizji. | Przy pierwszej kolizji. Wtedy `${POSTGRES_PORT:-5432}:5432` i ten sam port w `.env.example`. |
 | R59 | Bieżąca data w prompcie systemowym | Polityka zwrotów nie zależy od daty (zadanie 2.1), a daty zdarzeń zapisuje kod z `Clock` (zadanie 2.2). Data w prompcie zmieniałaby jego początek co dzień i psuła bufor promptu (zadanie 11.12). | Gdy polityka dostanie termin, np. zwrot do 30 dni. Wtedy termin liczy domena z `Clock`, a nie model. |
+
+## 11. Z repozytorium `mariuszzlotucha/streak-board` (CI/CD i code review, 2026-12-05)
+
+Przyjęte: job `changes` z pomijaniem jobów przy zmianach tylko w dokumentacji, `permissions`, `concurrency`, akcje przypięte do SHA (`.github/workflows/ci.yml`), doradczy przegląd Claude'a na etykietę (`.github/workflows/claude-review.yml`, `.claude/review/claude-review.md`) i Dependabot (`.github/dependabot.yml`). Wymagana bramka `ai-review` czeka na decyzję w T25.
+
+Koncepcje, które projekt już ma albo planuje: testy integracyjne z bazą w CI (zadanie 4.1), bramka evali (zadanie 8.3), budowa obrazu Dockera (zadanie 10.9), smoke na działającej aplikacji (etap 11).
+
+| # | Pozycja | Dlaczego nie | Kiedy wrócić |
+|---|---|---|---|
+| R60 | Job `release`: deploy z zatwierdzeniem w środowisku `production`, migracje przed deployem, tag `production` i sprawdzenie produkcji po wdrożeniu | Szablon nie ma celu wdrożenia (T5 czeka na wybór środowiska). | Po wyborze środowiska w T5. Wtedy migracje przed kodem, tag wdrożonego commita i sprawdzenie `/health` po deployu. |
+| R61 | Job `compat`: smoke wdrożonego commita na schemacie z PR | Brak wdrożenia, więc nie ma „wdrożonego” kodu do sprawdzenia. Zgodność kontraktów opisuje `BACKWARD_COMPATIBILITY.md`. | Razem z R60, gdy migracje Postgresa trafią na produkcję przed kodem. |
+| R62 | Job `e2e` z Playwrightem | Projekt nie ma interfejsu w przeglądarce. API sprawdzają testy z `tests/unit/api/`. | Gdy powstanie UI. |
+| R63 | Sprawdzenie kontrastu tokenów, `astro check`, świeżość typów Supabase, `migration-guard` | Dotyczą Astro, Supabase i stylów, których projekt nie ma. | Nie dotyczy, chyba że projekt dostanie te technologie. |

@@ -1,0 +1,25 @@
+# Weekly lockfile-only updates in range (versions in package.json stay pinned exactly: a version bump is a plan
+# change, CLAUDE.md). Majors are ignored; minor and patch come as one grouped PR. GitHub Actions pins too.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Warsaw
+    versioning-strategy: lockfile-only
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

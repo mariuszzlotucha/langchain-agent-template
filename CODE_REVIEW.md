@@ -77,3 +77,7 @@ Jeden commit na zadanie planu, format Conventional Commits.
 ## 4. Bramka walidacji
 
 `npm run typecheck`, `npm run lint`, `npm test`, w tej kolejności (skrypty w `package.json`, te same kroki co w `.github/workflows/ci.yml`).
+
+## 5. Przegląd Claude'a w PR
+
+Etykieta `claude-review` na PR uruchamia doradczy przegląd (`.github/workflows/claude-review.yml`). Prompt jest w `.claude/review/claude-review.md` i jest czytany z gałęzi bazowej, więc zmiana promptu działa dopiero po merge'u. Przegląd nie blokuje merge'a (T25). Wymaga sekretu `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).

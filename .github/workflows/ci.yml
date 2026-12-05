@@ -4,37 +4,76 @@ on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the older run; pushes to main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
+  # Docs-only changes skip the slow jobs at job level, never with `paths-ignore` on the trigger: a workflow skipped by
+  # a path filter reports nothing, so a required check stays pending, while a job skipped by `if:` reports `skipped`,
+  # which satisfies it. The `if:` below fails safe: the jobs run unless this job answers `false`.
+  # Documentation = `context/`, `docs/` and `*.md` at any depth.
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          code=true
+          if [ "$EVENT" = "pull_request" ]; then
+            git diff --name-only "origin/$BASE_REF...HEAD" > changed-files.txt
+          elif [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git diff --name-only "$BEFORE" "$SHA" > changed-files.txt
+          else
+            : > changed-files.txt
+          fi
+          cat changed-files.txt
+          if [ -s changed-files.txt ] && ! grep -qvE '^(context|docs)/|\.md$' changed-files.txt; then code=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # The pre-commit gate from CLAUDE.md, in the same order: typecheck, lint, unit tests (plus build and audit).
+  check:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm audit --omit=dev --audit-level=high
+      # Advisories reachable from `dependencies` only; fails at high or critical.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
-      - run: npm run build
       - run: npm run lint
       - run: npm test
+      - run: npm run build
 
+  # Placeholder kept from the current workflow; task 8.3 of the plan replaces it with the gated eval run.
   evals:
     needs: check
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-      LANGSMITH_TRACING: "true"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      # Włącz, gdy powstanie evals/run-evals.ts
-      - run: echo "Brak ewaluacji – evals/run-evals.ts jeszcze nie istnieje"
+      - run: echo "Brak ewaluacji – evals/run-evals.ts jeszcze nie istnieje (zadanie 8.3)"
