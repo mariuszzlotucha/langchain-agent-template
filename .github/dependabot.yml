@@ -1,9 +1,39 @@
 # Weekly lockfile-only updates in range (versions in package.json stay pinned exactly: a version bump is a plan
 # change, CLAUDE.md). Majors are ignored; minor and patch come as one grouped PR. GitHub Actions pins too.
+# The reviewer package (tools/code-reviewer) and its eval suite (tools/code-reviewer/evals) have their own lockfiles
+# and get the same rules as the root.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Warsaw
+    versioning-strategy: lockfile-only
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+  - package-ecosystem: npm
+    directory: /tools/code-reviewer
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Warsaw
+    versioning-strategy: lockfile-only
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+  - package-ecosystem: npm
+    directory: /tools/code-reviewer/evals
     schedule:
       interval: weekly
       day: monday

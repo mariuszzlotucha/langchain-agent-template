@@ -47,7 +47,8 @@ jobs:
           if [ -s changed-files.txt ] && ! grep -qvE '^(context|docs)/|\.md$' changed-files.txt; then code=false; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
-  # The pre-commit gate from CLAUDE.md, in the same order: typecheck, lint, unit tests (plus build and audit).
+  # The pre-commit gate from CLAUDE.md, in the same order: typecheck, lint, unit tests (plus build and audit), then the
+  # reviewer package's own gate (tools/code-reviewer: own lockfile, outside the root typecheck and tests).
   check:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -61,6 +62,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tools/code-reviewer/package-lock.json
       - run: npm ci
       # Advisories reachable from `dependencies` only; fails at high or critical.
       - name: Audit production dependencies
@@ -69,6 +73,10 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      - name: Install the reviewer package
+        run: npm ci --prefix tools/code-reviewer
+      - name: Typecheck and test the reviewer package
+        run: npm run review:check
 
   # Placeholder kept from the current workflow; task 8.3 of the plan replaces it with the gated eval run.
   evals:

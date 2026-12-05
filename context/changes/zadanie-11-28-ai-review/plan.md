@@ -314,10 +314,10 @@ Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dep
 
 #### Automated
 
-- [x] 1.1 Pakiet instaluje się z lockfile: `npm ci --prefix tools/code-reviewer`
-- [x] 1.2 Typy i testy pakietu przechodzą: `npm run review:check`
-- [x] 1.3 Bramka korzenia przechodzi bez zmian w zależnościach korzenia: `npm run typecheck && npm run lint && npm test`
-- [x] 1.4 Pusty diff daje kod 2 bez klucza: `printf '' | npm run --silent review; test $? -eq 2`
+- [x] 1.1 Pakiet instaluje się z lockfile: `npm ci --prefix tools/code-reviewer` — ae786bb
+- [x] 1.2 Typy i testy pakietu przechodzą: `npm run review:check` — ae786bb
+- [x] 1.3 Bramka korzenia przechodzi bez zmian w zależnościach korzenia: `npm run typecheck && npm run lint && npm test` — ae786bb
+- [x] 1.4 Pusty diff daje kod 2 bez klucza: `printf '' | npm run --silent review; test $? -eq 2` — ae786bb
 
 #### Manual
 
@@ -327,9 +327,9 @@ Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dep
 
 #### Automated
 
-- [ ] 2.1 Testy workflow przechodzą: `npm run review:check`
-- [ ] 2.2 YAML jest poprawny (`review.yml`, `action.yml`, `ci.yml`) przez `npx --yes js-yaml`
-- [ ] 2.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy workflow przechodzą: `npm run review:check`
+- [x] 2.2 YAML jest poprawny (`review.yml`, `action.yml`, `ci.yml`) przez `npx --yes js-yaml`
+- [x] 2.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 
