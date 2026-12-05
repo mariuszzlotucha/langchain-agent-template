@@ -18,6 +18,7 @@ export type AppErrorCode =
   | "RUN_ABORTED"
   | "INTERNAL"
   | "UPSTREAM_UNAVAILABLE"
+  | "INDEX_NOT_READY"
   | "RUN_TIMEOUT";
 
 export const HTTP_STATUS: Readonly<Record<AppErrorCode, number>> = Object.freeze({
@@ -37,6 +38,8 @@ export const HTTP_STATUS: Readonly<Record<AppErrorCode, number>> = Object.freeze
   RUN_ABORTED: 499,
   INTERNAL: 500,
   UPSTREAM_UNAVAILABLE: 503,
+  // `/v1/ready`: no manifest of INDEX_VERSION, or one built with other settings.
+  INDEX_NOT_READY: 503,
   RUN_TIMEOUT: 504,
 });
 

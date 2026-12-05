@@ -103,7 +103,7 @@ Etapy 1 i 2 powstały bez testów. Ten etap dopisuje je, zanim dojdzie pierwsze 
 ## Etap 7. RAG z bazy wiedzy
 
 - Ingestion plików Markdown do pgvector (zadania 3.2 i 4.2). Wymiar kolumny wektora z `EMBEDDING_DIMENSIONS`, zgodny z modelem embeddingów.
-- Wersja indeksu, manifest i `GET /v1/ready` (zadanie 11.4), przeniesione z etapu 13. Nowy model embeddingów to nowa wersja indeksu; wymiar wektora należy do wersji, więc nowa wersja o innym wymiarze dostaje własną tabelę albo indeks częściowy.
+- Wersja indeksu, manifest i `GET /v1/ready` (zadanie 11.4), przeniesione z etapu 13. Nowy model embeddingów to nowa wersja indeksu; wymiar wektora należy do wersji, więc nowa wersja o innym wymiarze dostaje własny indeks. Wybór (2026-12-05): indeks częściowy HNSW na wyrażeniu `embedding::vector(<d>)` dla każdej wersji w jednej tabeli `kb_chunks` z kolumną `vector` bez wymiaru, nie osobna tabela.
 - Narzędzie `search_knowledge_base` z cytowaniami (zadania 3.1 i 5.2).
 - Fragmenty bazy wiedzy owinięte jako dane, nie polecenia (część zadania 11.8), przeniesione z etapu 15.
 - Walidacja cytowań (`validateCitations` z zadania 5.4), ostrzeżenia o cytowaniach i brak kontekstu (zadanie 10.6), unikalne identyfikatory źródeł w turze (zadanie 11.2).

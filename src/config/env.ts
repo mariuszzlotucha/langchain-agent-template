@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ID_SEGMENT } from "../memory/thread-id.js";
 import { isModelProvider, MODEL_PROVIDERS, type ModelProvider } from "../models/providers.js";
+import { INDEX_VERSION_PATTERN } from "../retrieval/index-version.js";
 
 /**
  * `<provider>:<model>`, e.g. `openai:gpt-4.1-mini` or `openrouter:anthropic/claude-sonnet-4.5`.
@@ -74,7 +75,10 @@ export const envSchema = z
     RUN_TIMEOUT_MS: variable(int(5000).default(120000)),
     RECURSION_LIMIT: variable(int(5, 100).default(25)),
     EMBEDDING_MODEL: variable(model()),
-    EMBEDDING_DIMENSIONS: variable(int(256, 3072)),
+    // pgvector's HNSW index takes vectors up to 2000 dimensions.
+    EMBEDDING_DIMENSIONS: variable(int(256, 2000)),
+    // Active knowledge base index version; a new embeddings model means a new version.
+    INDEX_VERSION: variable(z.string().regex(INDEX_VERSION_PATTERN).default("v1")),
     OPENAI_API_KEY: variable(z.string().optional()),
     ANTHROPIC_API_KEY: variable(z.string().optional()),
     OPENROUTER_API_KEY: variable(z.string().optional()),
@@ -222,6 +226,7 @@ export class ConfigError extends Error {
  */
 function describeIssue(issue: z.core.$ZodIssue, isMissing: boolean): string {
   if (isMissing) return "is required";
+  const key = issue.path[0];
   switch (issue.code) {
     case "invalid_type":
       return issue.expected === "int" ? "must be an integer" : `must be a ${issue.expected}`;
@@ -230,10 +235,15 @@ function describeIssue(issue: z.core.$ZodIssue, isMissing: boolean): string {
         ? `must be at least ${issue.minimum} characters`
         : `must be >= ${issue.minimum}`;
     case "too_big":
-      return issue.origin === "string"
-        ? `must be at most ${issue.maximum} characters`
-        : `must be <= ${issue.maximum}`;
+      if (issue.origin === "string") return `must be at most ${issue.maximum} characters`;
+      if (key === "EMBEDDING_DIMENSIONS") {
+        return `must be <= ${issue.maximum} (pgvector HNSW index limit)`;
+      }
+      return `must be <= ${issue.maximum}`;
     case "invalid_format":
+      if (issue.format === "regex" && key === "INDEX_VERSION") {
+        return `must match ${INDEX_VERSION_PATTERN.source}`;
+      }
       if (issue.format === "regex") return "must match provider:model, e.g. openai:gpt-4.1-mini";
       if (issue.format === "url") return "must be a postgres:// or postgresql:// URL";
       return `must be a valid ${issue.format}`;

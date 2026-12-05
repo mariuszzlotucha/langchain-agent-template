@@ -5,7 +5,7 @@ import { AppError } from "../errors/app-error.js";
 export const ID_SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** `value` when it is one `ID_SEGMENT`; otherwise `VALIDATION_FAILED` with `details.field`. */
-function assertIdSegment(field: string, value: string): string {
+export function assertIdSegment(field: string, value: string): string {
   if (!ID_SEGMENT.test(value)) {
     throw new AppError("VALIDATION_FAILED", `Invalid ${field}`, { field });
   }

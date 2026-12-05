@@ -22,6 +22,7 @@ import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { staticRetriever } from "../../support/kb-retriever.js";
 import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const prices: ModelPriceTable = {
@@ -93,6 +94,7 @@ function setup(
   const agent = createSupportAgent({
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
+    retriever: staticRetriever(),
     ...agentOptions,
   });
   const usage = createUsageRecorder({ logger: quietLogger, prices });
@@ -126,8 +128,37 @@ describe("streamSupportAgent", () => {
     expect(updateKeys).toContain("tools");
     expect(chunks.some(([mode]) => mode === "messages")).toBe(true);
     // structuredResponse never reaches a checkpoint: the answer must come from the stream.
-    expect(turn.answer).toEqual({ answer: "T-1001 jest otwarty", needsHuman: false, warnings: [] });
+    expect(turn.answer).toEqual({
+      answer: "T-1001 jest otwarty",
+      citations: [],
+      needsHuman: false,
+      warnings: [],
+    });
     expect(turn.modelCalls).toBe(2);
+  });
+
+  it("finalizes with the sources of search results from the tools updates", async () => {
+    const model = fakeModel()
+      .respond(toolCall(TOOL_NAMES.searchKnowledgeBase, { query: "zwrot towaru" }, "s1"))
+      .respond(
+        toolCall(
+          SUPPORT_ANSWER_TOOL,
+          { answer: "Masz 14 dni [S1].", citations: ["S1"], needsHuman: false },
+          "final",
+        ),
+      );
+    const { chunks, options } = opts();
+    const turn = await streamSupportAgent(setup(model), "Ile mam dni na zwrot?", options);
+
+    expect(turn.answer).toEqual({
+      answer: "Masz 14 dni [S1].",
+      citations: [
+        { id: "S1", sourceId: "zwroty.md", chunkId: "zwroty.md#a1b2c3d4e5f6", title: "Zwroty" },
+      ],
+      needsHuman: false,
+      warnings: [],
+    });
+    expect(chunks).toContainEqual(["custom", { type: "progress", stage: "retrieval" }]);
   });
 
   it("gives RUN_ABORTED when the signal aborts with an AbortError", async () => {

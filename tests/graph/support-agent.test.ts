@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { InMemoryTicketRepository } from "../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../src/adapters/seed-tickets.js";
 import { finalizeSupportAnswer } from "../../src/agents/support/finalize.js";
+import { streamSupportAgent } from "../../src/agents/support/stream.js";
 import { createSupportAgent } from "../../src/agents/support/support.agent.js";
 import {
   SUPPORT_ANSWER_MAX_CHARS,
@@ -18,7 +19,16 @@ import {
 } from "../../src/agents/support/support.schema.js";
 import { toAppError } from "../../src/errors/app-error.js";
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
+import { createLogger } from "../../src/observability/logger.js";
+import { createUsageRecorder } from "../../src/observability/model-usage.js";
+import type { ScoredChunk } from "../../src/ports/vector-index.js";
+import { collectTurnSources } from "../../src/retrieval/citations.js";
+import { createMultiQueryTransform } from "../../src/retrieval/query-transforms.js";
+import { createRetriever } from "../../src/retrieval/retriever.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
+import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
+import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
+import { staticRetriever } from "../support/kb-retriever.js";
 import { TEST_CONTEXT } from "../support/test-identity.js";
 
 const tickets = () => new InMemoryTicketRepository(seedTickets("t1"));
@@ -41,7 +51,7 @@ describe("support agent", () => {
           id: "c2",
         },
       ]);
-    const agent = createSupportAgent({ model, tickets: tickets() });
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const result = await agent.invoke(userSays("Jaki jest status T-1001?"), {
       context: TEST_CONTEXT,
@@ -49,6 +59,7 @@ describe("support agent", () => {
 
     expect(finalizeSupportAnswer(result)).toEqual({
       answer: "T-1001 jest otwarty",
+      citations: [],
       needsHuman: false,
       warnings: [],
     });
@@ -71,7 +82,11 @@ describe("support agent", () => {
         id: "c2",
       },
     ]);
-    const agent = createSupportAgent({ model, tickets: { findById } });
+    const agent = createSupportAgent({
+      model,
+      tickets: { findById },
+      retriever: staticRetriever(),
+    });
 
     const result = await agent.invoke(userSays("Jaki jest status T-1001?"), {
       context: TEST_CONTEXT,
@@ -79,6 +94,7 @@ describe("support agent", () => {
 
     expect(finalizeSupportAnswer(result)).toEqual({
       answer: "T-1001 jest otwarty",
+      citations: [],
       needsHuman: false,
       warnings: [],
     });
@@ -86,9 +102,9 @@ describe("support agent", () => {
     expect(findById).not.toHaveBeenCalled();
   });
 
-  it("sends the system prompt naming get_ticket and support_answer to the first model call", async () => {
+  it("sends the system prompt naming the tools and support_answer to the first model call", async () => {
     const model = fakeModel().respond(new AIMessage("hej"));
-    const agent = createSupportAgent({ model, tickets: tickets() });
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     await agent.invoke(userSays("hej"), { context: TEST_CONTEXT });
 
@@ -96,6 +112,9 @@ describe("support agent", () => {
     expect(SystemMessage.isInstance(first[0])).toBe(true);
     expect(first[0]?.text).toContain(TOOL_NAMES.getTicket);
     expect(first[0]?.text).toContain(SUPPORT_ANSWER_TOOL);
+    expect(first[0]?.text).toContain(TOOL_NAMES.searchKnowledgeBase);
+    expect(first[0]?.text).toContain("<document>");
+    expect(first[0]?.text).not.toContain("Leave citations as an empty list.");
   });
 
   it.each([
@@ -117,12 +136,12 @@ describe("support agent", () => {
           id: "good",
         },
       ]);
-    const agent = createSupportAgent({ model, tickets: tickets() });
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 25 });
 
     expect([finalizeSupportAnswer(result), model.callCount]).toEqual([
-      { answer: "ok", needsHuman: false, warnings: [] },
+      { answer: "ok", citations: [], needsHuman: false, warnings: [] },
       2,
     ]);
     const retryInput = model.calls[1]?.messages ?? [];
@@ -139,7 +158,7 @@ describe("support agent", () => {
     const model = fakeModel()
       .respondWithTools([answer("a1"), answer("a2")])
       .respondWithTools([answer("a3")]);
-    const agent = createSupportAgent({ model, tickets: tickets() });
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT });
 
@@ -157,7 +176,7 @@ describe("support agent", () => {
         },
       ]);
     }
-    const agent = createSupportAgent({ model, tickets: tickets() });
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const error = await agent
       .invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 100 })
@@ -182,6 +201,7 @@ describe("support agent", () => {
     const agent = createSupportAgent({
       model,
       tickets: tickets(),
+      retriever: staticRetriever(),
       checkpointer: new MemorySaver(),
       limits: { modelRunLimit: 2 },
     });
@@ -197,7 +217,7 @@ describe("support agent", () => {
   it("ends an endless get_ticket loop with RUN_LIMIT_EXCEEDED at default limits", async () => {
     const model = fakeModel();
     for (let i = 0; i < 40; i++) model.respondWithTools([askTicket(`loop${i}`)]);
-    const agent = createSupportAgent({ model, tickets: tickets() });
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const error = await agent
       .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: 25 })
@@ -214,7 +234,7 @@ describe("support agent", () => {
   it("ends an endless get_ticket loop at the model call limit when recursionLimit is raised", async () => {
     const model = fakeModel();
     for (let i = 0; i < 40; i++) model.respondWithTools([askTicket(`loop${i}`)]);
-    const agent = createSupportAgent({ model, tickets: tickets() });
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const error = await agent
       .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: 100 })
@@ -257,6 +277,7 @@ describe("support agent", () => {
     const agent = createSupportAgent({
       model,
       tickets: { findById },
+      retriever: staticRetriever(),
       checkpointer: new MemorySaver(),
     });
     const thread = { configurable: { thread_id: "cut" }, context: TEST_CONTEXT };
@@ -279,5 +300,226 @@ describe("support agent", () => {
     );
     expect(toolCallIds).toContain("cut");
     for (const id of toolCallIds) expect(toolResultIds).toContain(id);
+  });
+});
+
+const ZWROTY = {
+  id: "S1",
+  sourceId: "zwroty.md",
+  chunkId: "zwroty.md#a1b2c3d4e5f6",
+  title: "Zwroty",
+};
+
+const search = (query: string, id: string) => ({
+  name: TOOL_NAMES.searchKnowledgeBase,
+  args: { query },
+  id,
+});
+
+const answerWith = (answer: string, citations: string[], id = "final") => ({
+  name: SUPPORT_ANSWER_TOOL,
+  args: { answer, citations, needsHuman: false },
+  id,
+});
+
+/** Scenario 1 of task 5.4: one search, then an answer citing S1. */
+const scenarioOne = () =>
+  fakeModel()
+    .respondWithTools([search("zwrot towaru", "call_1")])
+    .respondWithTools([answerWith("Masz 14 dni [S1].", ["S1"], "call_2")]);
+
+describe("support agent with the knowledge base", () => {
+  it("answers a knowledge base question with the cited source", async () => {
+    const agent = createSupportAgent({
+      model: scenarioOne(),
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
+
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result)).toEqual({
+      answer: "Masz 14 dni [S1].",
+      citations: [ZWROTY],
+      needsHuman: false,
+      warnings: [],
+    });
+  });
+
+  it("works with the multi-query transform on the utility model inside the agent run", async () => {
+    const utility = fakeModel().structuredResponse({ queries: ["termin zwrotu"] });
+    const embeddings = new CountingEmbeddings();
+    const retriever = createRetriever({
+      vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
+      embeddings,
+      transform: createMultiQueryTransform(utility, { variants: 2 }),
+      minScore: 0.3,
+      topK: 5,
+      tracingClient: null,
+    });
+    const agent = createSupportAgent({ model: scenarioOne(), tickets: tickets(), retriever });
+
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result)).toEqual({
+      answer: "Masz 14 dni [S1].",
+      citations: [ZWROTY],
+      needsHuman: false,
+      warnings: [],
+    });
+    // Both queries reached the index: the utility model answered inside the tool run.
+    expect(embeddings.embeddedTexts).toEqual(["zwrot towaru", "termin zwrotu"]);
+  });
+
+  it("drops a citation of a source the turn never had and asks for a human", async () => {
+    const model = fakeModel()
+      .respondWithTools([search("zwrot towaru", "call_1")])
+      .respondWithTools([answerWith("Masz 14 dni [S7].", ["S7"])]);
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      citations: [],
+      needsHuman: true,
+      warnings: ["UNKNOWN_CITATION"],
+    });
+  });
+
+  it("asks for a human when the search finds nothing", async () => {
+    const model = fakeModel()
+      .respondWithTools([search("zwrot towaru", "call_1")])
+      .respondWithTools([answerWith("Nie wiem.", [])]);
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever([]) });
+
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      needsHuman: true,
+      warnings: ["NO_RELEVANT_CONTEXT"],
+    });
+  });
+
+  it("keeps needsHuman from the model for an answer without a search", async () => {
+    const model = fakeModel().respondWithTools([answerWith("Dzień dobry!", [])]);
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+
+    const result = await agent.invoke(userSays("Cześć"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+  });
+
+  it("[RF12] keeps source ids unique across two searches in one AIMessage", async () => {
+    const dostawa = {
+      chunkId: "dostawa.md#0a1b2c3d4e5f",
+      sourceId: "dostawa.md",
+      title: "Dostawa",
+      text: "Dostawa trwa 2 dni robocze.",
+      similarity: 0.9,
+    };
+    const model = fakeModel()
+      .respondWithTools([search("zwrot", "call_1"), search("dostawa", "call_2")])
+      .respondWithTools([answerWith("14 dni [S1], dostawa 2 dni [S21].", ["S1", "S21"])]);
+    const retriever = {
+      retrieve: (query: string, options: { tenantId: string }) =>
+        staticRetriever(query === "dostawa" ? [dostawa] : DEFAULT_KB_CHUNKS).retrieve(
+          query,
+          options,
+        ),
+    };
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever });
+
+    const result = await agent.invoke(userSays("Zwrot i dostawa?"), { context: TEST_CONTEXT });
+
+    expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1", "S21"]);
+    const final = finalizeSupportAnswer(result);
+    expect(final.warnings).toEqual([]);
+    expect(final.citations).toEqual([
+      ZWROTY,
+      { id: "S21", sourceId: "dostawa.md", chunkId: "dostawa.md#0a1b2c3d4e5f", title: "Dostawa" },
+    ]);
+  });
+
+  it("keeps source ids unique across turns of one thread and resolves earlier turns' citations", async () => {
+    const dostawa: ScoredChunk = {
+      chunkId: "dostawa.md#0a1b2c3d4e5f",
+      sourceId: "dostawa.md",
+      title: "Dostawa",
+      text: "Dostawa trwa 2 dni robocze.",
+      similarity: 0.9,
+    };
+    const model = fakeModel()
+      .respondWithTools([search("zwrot", "turn1_search")])
+      .respondWithTools([answerWith("Masz 14 dni [S1].", ["S1"], "turn1_answer")])
+      .respondWithTools([search("dostawa", "turn2_search")])
+      .respondWithTools([
+        answerWith("14 dni [S1], dostawa 2 dni [S21].", ["S1", "S21"], "turn2_answer"),
+      ]);
+    const retriever = createRetriever({
+      vectorIndex: new StaticVectorIndex((call) =>
+        call === 0 ? [...DEFAULT_KB_CHUNKS] : [dostawa],
+      ),
+      embeddings: new CountingEmbeddings(),
+      minScore: 0.3,
+      topK: 5,
+      tracingClient: null,
+    });
+    const agent = createSupportAgent({
+      model,
+      tickets: tickets(),
+      retriever,
+      checkpointer: new MemorySaver(),
+    });
+    const thread = { configurable: { thread_id: "two-turns" }, context: TEST_CONTEXT };
+
+    const first = await agent.invoke(userSays("Ile mam dni na zwrot?"), thread);
+    expect(finalizeSupportAnswer(first).citations).toEqual([ZWROTY]);
+
+    const second = await agent.invoke(userSays("A dostawa?"), thread);
+
+    const turnTwoResult = second.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "turn2_search",
+    );
+    expect(turnTwoResult?.text).toContain('id="S21"');
+    expect(turnTwoResult?.text).not.toContain('id="S1"');
+    const final = finalizeSupportAnswer(second);
+    expect(final.warnings).toEqual([]);
+    expect(final.citations.map((c) => [c.id, c.sourceId])).toEqual([
+      ["S1", "zwroty.md"],
+      ["S21", "dostawa.md"],
+    ]);
+  });
+
+  it("gives the same citations through streamSupportAgent", async () => {
+    const logger = createLogger({ LOG_LEVEL: "fatal" });
+    const agent = createSupportAgent({
+      model: scenarioOne(),
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      checkpointer: new MemorySaver(),
+    });
+    const usage = createUsageRecorder({
+      logger,
+      prices: { asOf: "2026-12-05", source: "test", models: {} },
+    });
+
+    const turn = await streamSupportAgent(
+      { agent, spec: "test:m", usage, callbacks: [], logger },
+      "Ile mam dni na zwrot?",
+      {
+        signal: new AbortController().signal,
+        recursionLimit: 25,
+        context: TEST_CONTEXT,
+        threadId: "kb-stream",
+        onChunk: () => {},
+      },
+    );
+
+    expect(turn.answer).toEqual({
+      answer: "Masz 14 dni [S1].",
+      citations: [ZWROTY],
+      needsHuman: false,
+      warnings: [],
+    });
   });
 });

@@ -282,6 +282,12 @@ Zasady:
 - [ ] **Step 4:** Run `npm test` → PASS.
 - [ ] **Step 5: Commit** — `fix(tools): keep source ids unique across searches in one turn`
 
+**Stan po S-05 (2026-12-05, przegląd PR #17):** identyfikatory są unikalne w całym wątku, a nie tylko w turze. Agent rozmowy ma checkpointer, więc dokumenty z wcześniejszych tur zostają w kontekście modelu, a numeracja od `S1` w każdej turze dawała dwa różne fragmenty pod tym samym id. Kod różni się od opisu wyżej:
+- `sourceIdOffset` liczy wywołania narzędzi z `SOURCE_TOOL_NAMES` we wszystkich wiadomościach wątku (`runtime.state.messages`), nie tylko po ostatnim `HumanMessage`. Kolejność jak wyżej, także dla kilku wywołań w jednym `AIMessage` (RF12). Druga tura z wyszukiwaniem zaczyna więc od `S21`.
+- `finalizeSupportAnswer` sprawdza cytowania na źródłach całego wątku (`collectThreadSources`), więc odpowiedź może cytować dokument z wcześniejszej tury. `MISSING_CITATIONS` i `turnSearchOutcome` (`NO_RELEVANT_CONTEXT`) dalej patrzą tylko na bieżącą turę.
+- Regex cytowań to `^S\d{1,4}$`: długi wątek przekracza `S999`.
+- Wiadomości usunięte ze stanu (na przykład przez podsumowanie historii) znikają z numeracji i ze źródeł do cytowania razem ze swoimi dokumentami.
+
 ## Zadanie 11.3: Metryki Prometheus
 
 **Files:**
@@ -481,6 +487,15 @@ Zasady:
 - [ ] **Step 3:** Zaimplementuj migrację, adaptery, CLI, gotowość i sekcję README.
 - [ ] **Step 4:** Run `npm test && npm run test:integration` → PASS.
 - [ ] **Step 5: Commit** — `feat(retrieval): version the vector index and gate readiness on it`
+
+**Stan po S-05 (2026-12-05, zmiana `knowledge-base-answers`):** zadanie wykonano przed 10.2 i 10.4, w wycinku S-05. Kod różni się od opisu wyżej:
+- Migracja ma numer `002_index_versions`, bo to pierwszy wolny numer. Migracje z zadań 10.2 (`audit_events`) i 10.4 (`rate_limits`) dostaną kolejne wolne numery (`003` i `004`), a nie `002` i `003`. Lista `applied` z ręcznego kroku 4.1 zmienia się tak samo.
+- Migracja usuwa globalny `kb_chunks_embedding_hnsw` i zmienia typ kolumny `embedding` na `vector` bez wymiaru. Wersje o różnych wymiarach dzielą tabelę `kb_chunks`.
+- Każda wersja ma indeks częściowy `kb_chunks_hnsw_<wersja>` na wyrażeniu `(embedding::vector(<d>)) vector_cosine_ops` z predykatem `index_version = '<wersja>'`. Tworzy go `IndexVersions.record`. `remove` usuwa fragmenty, manifest i indeks w jednej transakcji i zwraca `{ chunks: number }`.
+- `PgVectorIndex` przyjmuje `{ indexVersion, dimensions }`. Wersja i wymiar idą do SQL jako literały, nie parametry (ustalenie 74).
+- Nazwę wersji sprawdza `INDEX_VERSION_PATTERN` (`^[a-z0-9_]{1,40}$`) z `src/retrieval/index-version.ts`, a nie `assertIdSegment`, bo nazwa trafia do nazwy indeksu.
+- `EMBEDDING_DIMENSIONS` ma zakres `256`–`2000`: HNSW na typie `vector` obsługuje do 2000 wymiarów.
+- `checkIndexReadiness` jest w `src/retrieval/index-readiness.ts` i sprawdza model, wymiar i chunker. Test RF15 uruchamia aplikację przez `startTestApp` z `PERSISTENCE=postgres`, a manifest zapisuje przez `PgIndexVersions` na osobnej puli.
 
 ## Zadanie 11.5: Wersje promptów i metadane biegów
 

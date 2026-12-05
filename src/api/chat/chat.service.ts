@@ -39,6 +39,7 @@ export class ChatService {
       },
       "chat reply",
     );
-    return { reply: result.answer.answer, needsHuman: result.answer.needsHuman };
+    const { answer, needsHuman, citations, warnings } = result.answer;
+    return { reply: answer, needsHuman, citations, warnings };
   }
 }

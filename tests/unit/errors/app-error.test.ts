@@ -61,11 +61,12 @@ describe("HTTP_STATUS", () => {
     RUN_ABORTED: 499,
     INTERNAL: 500,
     UPSTREAM_UNAVAILABLE: 503,
+    INDEX_NOT_READY: 503,
     RUN_TIMEOUT: 504,
   };
 
-  it("maps all 16 codes to the documented statuses", () => {
-    expect(Object.keys(HTTP_STATUS)).toHaveLength(16);
+  it("maps all 17 codes to the documented statuses", () => {
+    expect(Object.keys(HTTP_STATUS)).toHaveLength(17);
     expect(HTTP_STATUS).toEqual(table);
   });
 

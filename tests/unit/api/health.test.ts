@@ -1,6 +1,10 @@
 import type pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { CHUNKER_ID } from "../../../src/ingestion/split.js";
+import { createLogger } from "../../../src/observability/logger.js";
+import { FixedIndexVersions } from "../../fakes/fixed-index-versions.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { testEnv } from "../../support/test-env.js";
 
 describe("health endpoints", () => {
   let app: TestApp;
@@ -60,5 +64,91 @@ describe("health endpoints", () => {
   it("GET /health without the prefix is 404", async () => {
     const res = await fetch(`${app.url}/health`);
     expect(res.status).toBe(404);
+  });
+});
+
+describe("GET /v1/ready with index versions", () => {
+  const env = testEnv();
+  const manifest = {
+    indexVersion: env.INDEX_VERSION,
+    embeddingModel: env.EMBEDDING_MODEL,
+    embeddingDimensions: env.EMBEDDING_DIMENSIONS,
+    chunkerId: CHUNKER_ID,
+  };
+  let app: TestApp | undefined;
+
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  /** App whose core checks `versions`; log lines at warn and above go to `lines`. */
+  async function start(versions: FixedIndexVersions, lines: string[] = []): Promise<TestApp> {
+    const logger = createLogger(
+      { LOG_LEVEL: "warn" },
+      { write: (line: string) => void lines.push(line) },
+    );
+    app = await startTestApp({ core: { indexVersions: versions, logger } });
+    return app;
+  }
+
+  it("answers ready when the manifest of INDEX_VERSION matches the env", async () => {
+    const versions = new FixedIndexVersions([manifest]);
+    const { url, core } = await start(versions);
+    expect(core.indexVersions).toBe(versions);
+
+    const res = await fetch(`${url}/v1/ready`);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ready" });
+    expect(versions.gets).toEqual(["v1"]);
+  });
+
+  it("gives 503 INDEX_NOT_READY without a manifest, the reason only in the warn log", async () => {
+    const lines: string[] = [];
+    const { url } = await start(new FixedIndexVersions(), lines);
+
+    const res = await fetch(`${url}/v1/ready`);
+
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("INDEX_NOT_READY");
+    expect(body.error.message).toBe("Index not ready");
+    expect(JSON.stringify(body)).not.toContain("missing");
+    const warn = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find((entry) => entry.msg === "index not ready");
+    expect(warn).toMatchObject({ level: 40, reason: "missing", indexVersion: "v1" });
+  });
+
+  it("gives 503 UPSTREAM_UNAVAILABLE when reading the manifest throws", async () => {
+    const versions = new FixedIndexVersions();
+    versions.get = async () => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+    };
+    const { url } = await start(versions);
+
+    const res = await fetch(`${url}/v1/ready`);
+
+    expect(res.status).toBe(503);
+    const text = await res.text();
+    expect((JSON.parse(text) as { error: { code: string } }).error.code).toBe(
+      "UPSTREAM_UNAVAILABLE",
+    );
+    expect(text).not.toContain("ECONNREFUSED");
+  });
+
+  it("gives 503 INDEX_NOT_READY when the manifest has other settings, without the reason in the body", async () => {
+    const { url } = await start(
+      new FixedIndexVersions([{ ...manifest, embeddingModel: "openai:text-embedding-3-large" }]),
+    );
+
+    const res = await fetch(`${url}/v1/ready`);
+
+    expect(res.status).toBe(503);
+    const text = await res.text();
+    expect((JSON.parse(text) as { error: { code: string } }).error.code).toBe("INDEX_NOT_READY");
+    expect(text).not.toContain("settings_mismatch");
+    expect(text).not.toContain("text-embedding");
   });
 });

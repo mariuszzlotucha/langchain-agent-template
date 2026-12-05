@@ -1,10 +1,18 @@
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
-import { runMigrations } from "../../src/memory/migrations.js";
+import { MIGRATIONS, runMigrations } from "../../src/memory/migrations.js";
 import { createPgPool, setupDatabase } from "../../src/memory/postgres.js";
 import { createTestDatabase } from "./support/postgres.js";
 
 const EMBEDDING_DIMENSIONS = 1536;
+const ALL = ["001_app_tables", "002_index_versions"];
+
+async function embeddingTypmod(pool: pg.Pool): Promise<number | undefined> {
+  const { rows } = await pool.query<{ atttypmod: number }>(
+    "SELECT atttypmod FROM pg_attribute WHERE attrelid = 'kb_chunks'::regclass AND attname = 'embedding'",
+  );
+  return rows[0]?.atttypmod;
+}
 
 describe("runMigrations", () => {
   let pool: pg.Pool;
@@ -20,10 +28,8 @@ describe("runMigrations", () => {
     await pool.end();
   });
 
-  it("applies 001_app_tables once on a pool with a 500 ms statement_timeout", async () => {
-    expect(await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS })).toEqual([
-      "001_app_tables",
-    ]);
+  it("applies every migration once on a pool with a 500 ms statement_timeout", async () => {
+    expect(await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS })).toEqual(ALL);
     expect(await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS })).toEqual([]);
   });
 
@@ -36,20 +42,60 @@ describe("runMigrations", () => {
     try {
       expect(
         await runMigrations(strictPool, { embeddingDimensions: EMBEDDING_DIMENSIONS }),
-      ).toEqual(["001_app_tables"]);
+      ).toEqual(ALL);
     } finally {
       await strictPool.end();
     }
   });
 
-  it("creates kb_chunks.embedding with EMBEDDING_DIMENSIONS", async () => {
+  it("001 alone creates kb_chunks.embedding with EMBEDDING_DIMENSIONS", async () => {
+    const onlyFirst = createPgPool(await createTestDatabase(inject("databaseUrl")), {
+      statementTimeoutMs: 5_000,
+    });
+    try {
+      await runMigrations(
+        onlyFirst,
+        { embeddingDimensions: EMBEDDING_DIMENSIONS },
+        MIGRATIONS.slice(0, 1),
+      );
+
+      expect(await embeddingTypmod(onlyFirst)).toBe(1536);
+    } finally {
+      await onlyFirst.end();
+    }
+  });
+
+  it("002 leaves kb_chunks.embedding without a dimension", async () => {
     await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS });
 
-    const { rows } = await pool.query<{ atttypmod: number }>(
-      "SELECT atttypmod FROM pg_attribute WHERE attrelid = 'kb_chunks'::regclass AND attname = 'embedding'",
-    );
+    expect(await embeddingTypmod(pool)).toBe(-1);
+  });
 
-    expect(rows).toEqual([{ atttypmod: 1536 }]);
+  it("002 gives rows written after 001 the index version v1", async () => {
+    const dataPool = createPgPool(await createTestDatabase(inject("databaseUrl")), {
+      statementTimeoutMs: 5_000,
+    });
+    try {
+      const options = { embeddingDimensions: 3 };
+      expect(await runMigrations(dataPool, options, MIGRATIONS.slice(0, 1))).toEqual([
+        "001_app_tables",
+      ]);
+      await dataPool.query(
+        `INSERT INTO kb_chunks (tenant_id, source_id, content_hash, chunk_id, title, content, embedding)
+         VALUES ('t1', 'zwroty.md', 'h1', 'zwroty.md#0', 'Zwroty', 'Tekst', '[1,0,0]')`,
+      );
+
+      expect(await runMigrations(dataPool, options)).toEqual(["002_index_versions"]);
+
+      const { rows } = await dataPool.query<{ index_version: string }>(
+        "SELECT index_version FROM kb_chunks",
+      );
+      expect(rows).toEqual([{ index_version: "v1" }]);
+      const versions = await dataPool.query("SELECT 1 FROM kb_index_versions");
+      expect(versions.rowCount).toBe(0);
+    } finally {
+      await dataPool.end();
+    }
   });
 
   it("applies each migration once when two runs race", async () => {
@@ -62,7 +108,7 @@ describe("runMigrations", () => {
         runMigrations(racePool, { embeddingDimensions: EMBEDDING_DIMENSIONS }),
       ]);
 
-      expect(results.flat()).toEqual(["001_app_tables"]);
+      expect(results.flat()).toEqual(ALL);
     } finally {
       await racePool.end();
     }
@@ -70,14 +116,14 @@ describe("runMigrations", () => {
 });
 
 describe("setupDatabase", () => {
-  it("applies 001_app_tables on the first run and nothing on the second", async () => {
+  it("applies every migration on the first run and nothing on the second", async () => {
     const env = {
       DATABASE_URL: await createTestDatabase(inject("databaseUrl")),
       EMBEDDING_DIMENSIONS,
       DB_STATEMENT_TIMEOUT_MS: 15_000,
     };
 
-    expect(await setupDatabase(env)).toEqual({ applied: ["001_app_tables"] });
+    expect(await setupDatabase(env)).toEqual({ applied: ALL });
     expect(await setupDatabase(env)).toEqual({ applied: [] });
   });
 });
