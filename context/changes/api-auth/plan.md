@@ -256,7 +256,7 @@ Czat bierze tożsamość z guarda. Kontekst narzędzi i metadane biegu niosą te
 
 #### Manual
 
-- [ ] 1.4 `curl` na `/v1/me` bez klucza daje 401, z nagłówkami 200, a `/v1/health` 200
+- [x] 1.4 `curl` na `/v1/me` bez klucza daje 401, z nagłówkami 200, a `/v1/health` 200
 
 ### Phase 2: Tożsamość w biegu agenta
 
@@ -269,3 +269,11 @@ Czat bierze tożsamość z guarda. Kontekst narzędzi i metadane biegu niosą te
 #### Manual
 
 - [ ] 2.4 Bieg w LangSmith ma `tenantId` z nagłówka i `userIdHash` różny od `h_000…0`
+
+## Manual verification results
+
+2026-12-05, `npm run build`, `node --env-file=.env dist/api/main.js` (z `EMBEDDING_MODEL=openai:text-embedding-3-small` z linii poleceń, bo lokalne `.env` ma wartość bez prefiksu dostawcy), model `openai:gpt-4.1-mini`.
+
+- 1.4: `GET /v1/me` bez nagłówków → `401 {"error":{"code":"UNAUTHENTICATED","message":"Unauthenticated",...}}`. Z `authorization: Bearer $API_KEY`, `x-tenant-id: t1`, `x-user-id: u1`, `x-user-roles: support:agent` → `200 {"tenantId":"t1","userIdHash":"h_55e26be6a5d1ba4d9aa15c2245b9d98b","roles":["support:agent"]}`. `GET /v1/health` → `200 {"status":"ok"}`.
+- Dodatkowo: `POST /v1/chat` bez klucza → 401. Z nagłówkami i `x-tenant-id: t1` agent podaje status T-1001. Z `x-tenant-id: t2` odpowiada, że ticket nie istnieje. Log `request completed` ma `"x-user-id":"[REDACTED]"` (0 wystąpień surowego `u1`), a log `chat reply` ma `tenantId` z nagłówka i `userIdHash` równy temu z `/v1/me`.
+- 2.4: niesprawdzone w LangSmith. Lokalne `.env` ma pusty `LANGSMITH_API_KEY`, więc start z `LANGSMITH_TRACING=true` kończy się błędem walidacji. Metadane biegu (`tenantId`, `userIdHash = hmacId(userId)`) pokrywa test `tests/unit/api/chat.test.ts` („passes the x-request-id of the request into the run metadata”).
