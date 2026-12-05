@@ -575,8 +575,8 @@ const IDEMPOTENCY_TTL_MS = 86_400_000;
 
 #### Automated
 
-- [x] 4.1 Testy env, rdzenia, gotowości i integracyjne z punktów 1–4 najpierw padają, potem przechodzą: `npm test && npm run test:integration`
-- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Testy env, rdzenia, gotowości i integracyjne z punktów 1–4 najpierw padają, potem przechodzą: `npm test && npm run test:integration` — 96cc0a6
+- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 96cc0a6
 
 #### Manual
 

@@ -1,7 +1,7 @@
 ---
 change_id: persistent-conversation-memory
 title: Trwała pamięć rozmowy, lease i idempotencja w Postgresie z testami integracyjnymi
-status: implementing
+status: implemented
 created: 2026-12-05
 updated: 2026-12-05
 archived_at: null
