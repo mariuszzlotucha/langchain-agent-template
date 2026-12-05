@@ -482,6 +482,15 @@ Zasady:
 - [ ] **Step 4:** Run `npm test && npm run test:integration` → PASS.
 - [ ] **Step 5: Commit** — `feat(retrieval): version the vector index and gate readiness on it`
 
+**Stan po S-05 (2026-12-05, zmiana `knowledge-base-answers`):** zadanie wykonano przed 10.2 i 10.4, w wycinku S-05. Kod różni się od opisu wyżej:
+- Migracja ma numer `002_index_versions`, bo to pierwszy wolny numer. Migracje z zadań 10.2 (`audit_events`) i 10.4 (`rate_limits`) dostaną kolejne wolne numery (`003` i `004`), a nie `002` i `003`. Lista `applied` z ręcznego kroku 4.1 zmienia się tak samo.
+- Migracja usuwa globalny `kb_chunks_embedding_hnsw` i zmienia typ kolumny `embedding` na `vector` bez wymiaru. Wersje o różnych wymiarach dzielą tabelę `kb_chunks`.
+- Każda wersja ma indeks częściowy `kb_chunks_hnsw_<wersja>` na wyrażeniu `(embedding::vector(<d>)) vector_cosine_ops` z predykatem `index_version = '<wersja>'`. Tworzy go `IndexVersions.record`. `remove` usuwa fragmenty, manifest i indeks w jednej transakcji i zwraca `{ chunks: number }`.
+- `PgVectorIndex` przyjmuje `{ indexVersion, dimensions }`. Wersja i wymiar idą do SQL jako literały, nie parametry (ustalenie 74).
+- Nazwę wersji sprawdza `INDEX_VERSION_PATTERN` (`^[a-z0-9_]{1,40}$`) z `src/retrieval/index-version.ts`, a nie `assertIdSegment`, bo nazwa trafia do nazwy indeksu.
+- `EMBEDDING_DIMENSIONS` ma zakres `256`–`2000`: HNSW na typie `vector` obsługuje do 2000 wymiarów.
+- `checkIndexReadiness` jest w `src/retrieval/index-readiness.ts` i sprawdza model, wymiar i chunker. Test RF15 uruchamia aplikację przez `startTestApp` z `PERSISTENCE=postgres`, a manifest zapisuje przez `PgIndexVersions` na osobnej puli.
+
 ## Zadanie 11.5: Wersje promptów i metadane biegów
 
 **Files:**

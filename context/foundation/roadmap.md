@@ -62,7 +62,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-09 | api-auth                       | tylko klient z kluczem API korzysta z endpointów rozmowy                    | S-02          | MS-05        | done |
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | done |
 | S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | done |
-| S-05 | knowledge-base-answers         | pracownik dostaje odpowiedź z bazy wiedzy z cytowanym, sprawdzonym źródłem  | S-04          | MS-07        | proposed |
+| S-05 | knowledge-base-answers         | pracownik dostaje odpowiedź z bazy wiedzy z cytowanym, sprawdzonym źródłem  | S-04          | MS-07        | in-progress |
 | S-06 | refund-with-approval           | osoba zatwierdzająca akceptuje albo odrzuca zwrot, a zwrot wykonuje się dokładnie raz | S-04, S-09 | MS-08   | proposed |
 | S-07 | ticket-triage                  | pracownik uruchamia triage i dostaje szkic odpowiedzi albo eskalację        | S-05          | MS-09        | proposed |
 | S-10 | agent-guardrails               | pracownik dostaje odpowiedź mimo chwilowej awarii modelu, bez wycieku PII   | S-02, F-02    | MS-10        | proposed |
@@ -236,9 +236,9 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Zakres dodatkowy (2026-12-05):** wersja indeksu i manifest z `/v1/ready` (zadanie 11.4, z M-2), fragmenty owinięte jako dane (część zadania 11.8, z M-2), `validateCitations` (zadanie 5.4), zadania 10.6 i 11.2.
 - **Unknowns:**
   - ~~Który model embeddingów jest domyślny i jaki z tego wynika wymiar kolumny wektora? — Owner: user. Block: no.~~ Rozstrzygnięte 2026-12-03 (F-02): wartości domyślnej nie ma. `EMBEDDING_MODEL` i `EMBEDDING_DIMENSIONS` są wymagane, a `.env.example` podaje `openai:text-embedding-3-small` i 1536.
-  - Jak trzymać wersję indeksu o innym wymiarze wektora: osobna tabela czy indeks częściowy? — Owner: team. Block: no.
+  - ~~Jak trzymać wersję indeksu o innym wymiarze wektora: osobna tabela czy indeks częściowy? — Owner: team. Block: no.~~ Rozstrzygnięte 2026-12-05 (`knowledge-base-answers`): indeks częściowy. Kolumna `embedding` ma typ `vector` bez wymiaru, a każda wersja dostaje własny indeks HNSW na wyrażeniu `embedding::vector(<d>)` z predykatem `index_version = '<v>'` (migracja `002_index_versions`).
 - **Risk:** Treść bazy wiedzy trafia do kontekstu agenta, który w S-06 dostaje narzędzie zwrotu; owijanie dokumentów i reguła zwrotu z S-06 zamykają tę drogę wstrzyknięcia.
-- **Status:** proposed
+- **Status:** in-progress
 
 ### S-06: Zwrot z zatwierdzeniem
 

@@ -13,6 +13,7 @@ import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
 import { InMemoryVectorIndex } from "./adapters/in-memory-vector-index.js";
 import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
+import { PgIndexVersions } from "./adapters/pg-index-versions.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
 import { PgVectorIndex } from "./adapters/pg-vector-index.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
@@ -37,6 +38,7 @@ import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/mode
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
 import type { IdempotencyStore } from "./ports/idempotency-store.js";
+import type { IndexVersions } from "./ports/index-versions.js";
 import type { Retriever } from "./ports/retriever.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
@@ -96,6 +98,11 @@ export interface Core {
   readonly vectorIndex: VectorIndex;
   /** Knowledge base search on `vectorIndex` with multi-query on `models.utility`. */
   readonly retriever: Retriever;
+  /**
+   * Index version manifests: `PgIndexVersions` on the core's pool, `null` without a pool. With a
+   * value, `/v1/ready` checks the manifest of `env.INDEX_VERSION` against the env.
+   */
+  readonly indexVersions: IndexVersions | null;
   readonly ports: CorePorts;
   /**
    * Agent of `POST /v1/chat` on `models.agent`, without a checkpointer: a checkpointer run needs
@@ -119,6 +126,7 @@ export interface CoreOverrides {
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
   vectorIndex?: VectorIndex;
+  indexVersions?: IndexVersions;
   tracing?: Tracing;
   /** How long `close()` waits for the trace flush; `TRACING_FLUSH_TIMEOUT_MS` when unset. */
   tracingFlushTimeoutMs?: number;
@@ -283,6 +291,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   };
   const { ports, persistence, owned } = await createPersistence(env, overrides, logger);
   let vectorIndex: VectorIndex;
+  let indexVersions: IndexVersions | null;
   let retriever: Retriever;
   let supportAgent: SupportAgent;
   let conversationAgent: SupportAgent;
@@ -296,6 +305,9 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
             indexVersion: env.INDEX_VERSION,
             dimensions: env.EMBEDDING_DIMENSIONS,
           }));
+    indexVersions =
+      overrides.indexVersions ??
+      (persistence.pool === null ? null : new PgIndexVersions(persistence.pool));
     retriever = createRetriever({
       vectorIndex,
       embeddings,
@@ -330,6 +342,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     tickets,
     vectorIndex,
     retriever,
+    indexVersions,
     ports,
     supportAgent,
     conversationAgent,

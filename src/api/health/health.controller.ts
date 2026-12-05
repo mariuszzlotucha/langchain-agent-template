@@ -1,6 +1,8 @@
 import { Controller, Get, Inject } from "@nestjs/common";
 import type { Core } from "../../composition.js";
 import { AppError } from "../../errors/app-error.js";
+import { CHUNKER_ID } from "../../ingestion/split.js";
+import { checkIndexReadiness } from "../../retrieval/index-readiness.js";
 import { Public } from "../common/auth/public.decorator.js";
 import { CORE } from "../tokens.js";
 
@@ -18,7 +20,10 @@ export class HealthController {
 
   /**
    * Readiness. With the core's Postgres pool, `SELECT 1` through it; a failure gives
-   * `503 UPSTREAM_UNAVAILABLE`. Without a pool (`PERSISTENCE=memory`) always ready.
+   * `503 UPSTREAM_UNAVAILABLE`. Then, with `core.indexVersions`, the manifest of `INDEX_VERSION`
+   * must match the env's embedding model, dimension and chunker; otherwise
+   * `503 INDEX_NOT_READY`, with the reason in the `warn` log only. Without a pool
+   * (`PERSISTENCE=memory`) and without an `indexVersions` override always ready.
    */
   @Get("ready")
   async ready(): Promise<{ status: "ready" }> {
@@ -30,6 +35,22 @@ export class HealthController {
         throw new AppError("UPSTREAM_UNAVAILABLE", "Upstream service unavailable", undefined, {
           cause: error,
         });
+      }
+    }
+    const { env, indexVersions, logger } = this.core;
+    if (indexVersions !== null) {
+      const readiness = await checkIndexReadiness(indexVersions, {
+        indexVersion: env.INDEX_VERSION,
+        embeddingModel: env.EMBEDDING_MODEL,
+        embeddingDimensions: env.EMBEDDING_DIMENSIONS,
+        chunkerId: CHUNKER_ID,
+      });
+      if (!readiness.ready) {
+        logger.warn(
+          { reason: readiness.reason, indexVersion: env.INDEX_VERSION },
+          "index not ready",
+        );
+        throw new AppError("INDEX_NOT_READY", "Index not ready");
       }
     }
     return { status: "ready" };

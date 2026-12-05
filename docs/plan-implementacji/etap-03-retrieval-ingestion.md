@@ -130,3 +130,10 @@ Algorytm dla każdego źródła:
   - Decyzja: hash treści + klucz `(tenant_id, source_id, content_hash)` + usuwanie nieaktualnych fragmentów źródła, czyli odpowiednik `cleanup: "incremental"`.
   - Konsekwencje: po aktualizacji `@langchain/core` do ≥ 1.5 można wrócić do `index()` z `@langchain/classic`.
 - [ ] **Step 7: Commit** — `feat(ingestion): add markdown loading, splitting and hash-based dedupe (ADR 0003)`
+
+**Stan po S-05 (2026-12-05, zmiana `knowledge-base-answers`):** ingestion usuwa też źródła, których nie ma już w katalogu:
+- `VectorIndex` ma operację `deleteMissingSources(tenantId, keepSourceIds): Promise<number>`. Usuwa wszystkie fragmenty tenanta ze źródeł spoza listy i zwraca liczbę usuniętych źródeł.
+- Po pętli po źródłach `ingestDocuments` woła `deleteMissingSources` z identyfikatorami wszystkich bieżących dokumentów. `documents` musi więc być całą bazą wiedzy tenanta, a nie jej częścią.
+- `IngestReport` ma pole `sourcesDeleted`.
+- Pusta lista dokumentów (pusty katalog) to błąd `AppError("VALIDATION_FAILED", "No documents to ingest")`. Bez tej reguły ingestion pustego katalogu usunęłaby całą bazę wiedzy tenanta.
+- `InMemoryVectorIndex` jest adapterem produkcyjnym w `src/adapters/in-memory-vector-index.ts` (indeks przy `PERSISTENCE=memory`), a nie fałszywką w `tests/fakes/`.

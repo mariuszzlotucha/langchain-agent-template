@@ -541,8 +541,8 @@ Bramka gotowości z manifestem wersji (11.4), README i wpisy decyzji w dokumenta
 
 #### Automated
 
-- [x] 3.1 Testy z punktów 1–8 najpierw padają, potem przechodzą: `npm test`
-- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Testy z punktów 1–8 najpierw padają, potem przechodzą: `npm test` — 061806b
+- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 061806b
 
 #### Manual
 
@@ -553,8 +553,8 @@ Bramka gotowości z manifestem wersji (11.4), README i wpisy decyzji w dokumenta
 
 #### Automated
 
-- [ ] 4.1 Testy z punktów 1 i 2 najpierw padają, potem przechodzą: `npm test && npm run test:integration`
-- [ ] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Testy z punktów 1 i 2 najpierw padają, potem przechodzą: `npm test && npm run test:integration`
+- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 #### Manual
 

@@ -143,6 +143,35 @@ npm run typecheck && npm run lint && npm test
 
 Skrypty `dev`, `start`, `db:setup`, `evals` i `langgraph:dev` zadziałają dopiero, gdy powstaną pliki, które uruchamiają. Pliki `.env` są ładowane przez `--env-file`, bez pakietu `dotenv`.
 
+### 1.2. Wersje indeksu
+
+Baza wiedzy w Postgresie ma wersje indeksu. Każda wersja ma manifest (model embeddingów, wymiar wektora, chunker) i własny indeks HNSW. Aplikacja czyta wersję z `INDEX_VERSION`. `GET /v1/ready` zwraca `503 INDEX_NOT_READY`, gdy tej wersji nie ma w manifeście albo gdy manifest ma inne ustawienia niż `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` i chunker. Powód jest tylko w logu (`warn`, `index not ready`).
+
+Przełączenie na nową wersję, np. z `v1` na `v2`:
+
+1. Zaindeksuj nową wersję, gdy stara nadal obsługuje ruch. Ustawienia embeddingów nowej wersji podaj w env tego polecenia:
+
+   ```
+   npm run ingest -- --dir <katalog> --tenant <tenantId> --index-version v2
+   ```
+
+2. Sprawdź nową wersję. Docelowo robią to evale z etapu 12. Do tego czasu uruchom instancję z `INDEX_VERSION=v2` i zadaj pytanie kontrolne, na które odpowiedź jest w bazie wiedzy:
+
+   ```
+   curl -s localhost:3000/v1/chat \
+     -H "authorization: Bearer $API_KEY" -H "x-tenant-id: <tenantId>" -H "x-user-id: <userId>" \
+     -H "content-type: application/json" -d '{"message":"Ile mam dni na zwrot towaru?"}'
+   ```
+
+   Odpowiedź powinna mieć `citations` ze źródłem z bazy wiedzy i pusty `warnings`.
+3. Zmień `INDEX_VERSION` na `v2` (i ustawienia embeddingów, jeśli się zmieniły) i zrestartuj aplikację. `curl localhost:3000/v1/ready` powinien zwrócić `200`.
+4. Wycofanie: przywróć poprzednią wartość `INDEX_VERSION` i ustawienia, potem zrestartuj aplikację. Działa, dopóki stara wersja istnieje.
+5. Gdy nowa wersja działa, usuń starą: `npm run index-versions -- delete --version v1`. Polecenie odmawia usunięcia wersji z `INDEX_VERSION`.
+
+`npm run index-versions -- list` pokazuje wersje z liczbą fragmentów.
+
+Baza z danymi sprzed migracji `002_index_versions` (S-04): migracja nadaje istniejącym fragmentom wersję `v1`, ale nie zapisuje manifestu, więc `/v1/ready` zwraca `503`. Jeśli fragmenty powstały z obecnymi ustawieniami env, zapisz manifest: `npm run index-versions -- record --version v1`. W przeciwnym razie zaindeksuj bazę wiedzy ponownie.
+
 ---
 
 ## 2. Zasady
