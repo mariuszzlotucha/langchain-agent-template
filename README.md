@@ -170,6 +170,10 @@ Przełączenie na nową wersję, np. z `v1` na `v2`:
 
 `npm run index-versions -- list` pokazuje wersje z liczbą fragmentów.
 
+Indeksowanie (`npm run ingest`) uruchamiaj jedno naraz dla danego tenanta i wersji indeksu. Katalog z `--dir` to pełny stan bazy wiedzy tenanta: źródła, których w nim nie ma, zostają usunięte z indeksu tej wersji.
+
+Obciążenie bazy: każde wyszukiwanie w bazie wiedzy zajmuje połączenie z puli na krótką transakcję, a wyszukiwanie z kilkoma zapytaniami robi do 3 takich wyszukiwań równolegle w jednym wywołaniu narzędzia. To około 3 połączenia na jedną trwającą rozmowę, więc dobierz rozmiar puli (`max` w `src/memory/postgres.ts`, teraz 10) do liczby równoległych rozmów. Indeksowanie robi kilka zapytań i jedno wywołanie embeddingów na plik. To wystarcza dla bazy wiedzy wielkości tego szablonu, ale nie dla tysięcy plików.
+
 Baza z danymi sprzed migracji `002_index_versions` (S-04): migracja nadaje istniejącym fragmentom wersję `v1`, ale nie zapisuje manifestu, więc `/v1/ready` zwraca `503`. Jeśli fragmenty powstały z obecnymi ustawieniami env, zapisz manifest: `npm run index-versions -- record --version v1`. W przeciwnym razie zaindeksuj bazę wiedzy ponownie.
 
 ---

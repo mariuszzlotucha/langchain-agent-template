@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { withTransaction } from "./pg-transaction.js";
 
 /** One schema change. `up` returns the SQL; `runMigrations` runs it once per database. */
 export interface Migration {
@@ -67,18 +68,15 @@ export const MIGRATIONS: readonly Migration[] = [appTables, indexVersions];
 /**
  * Applies the migrations missing from `schema_migrations`, in one transaction, and returns
  * their ids. `migrations` defaults to all of them; tests pass a prefix. The transaction first lifts the pool's `statement_timeout` (an HNSW build takes
- * longer), then takes an advisory lock, so parallel runs apply each migration once.
+ * longer), then takes an advisory lock, so parallel runs apply each migration once. A connection
+ * whose ROLLBACK failed is destroyed (`withTransaction`).
  */
 export async function runMigrations(
   pool: pg.Pool,
   options: { embeddingDimensions: number },
   migrations: readonly Migration[] = MIGRATIONS,
 ): Promise<string[]> {
-  const client = await pool.connect();
-  // A connection whose ROLLBACK failed is destroyed instead of going back to the pool.
-  let broken: Error | undefined;
-  try {
-    await client.query("BEGIN");
+  return withTransaction(pool, async (client) => {
     await client.query("SET LOCAL statement_timeout = 0");
     await client.query(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
     await client.query(
@@ -93,14 +91,6 @@ export async function runMigrations(
       await client.query("INSERT INTO schema_migrations (id) VALUES ($1)", [migration.id]);
       applied.push(migration.id);
     }
-    await client.query("COMMIT");
     return applied;
-  } catch (error: unknown) {
-    await client.query("ROLLBACK").catch((rollbackError: unknown) => {
-      broken = rollbackError instanceof Error ? rollbackError : new Error("ROLLBACK failed");
-    });
-    throw error;
-  } finally {
-    client.release(broken);
-  }
+  });
 }

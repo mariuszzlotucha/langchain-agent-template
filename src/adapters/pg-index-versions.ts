@@ -1,9 +1,9 @@
 import type pg from "pg";
 import { AppError } from "../errors/app-error.js";
 import { MIGRATION_LOCK_KEY, vectorDimensions } from "../memory/migrations.js";
+import { withTransaction } from "../memory/pg-transaction.js";
 import type { IndexManifest, IndexVersions } from "../ports/index-versions.js";
 import { assertIndexVersion, indexVersionIndexName } from "../retrieval/index-version.js";
-import { withTransaction } from "./pg-transaction.js";
 
 interface ManifestRow {
   index_version: string;

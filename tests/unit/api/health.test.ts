@@ -121,6 +121,23 @@ describe("GET /v1/ready with index versions", () => {
     expect(warn).toMatchObject({ level: 40, reason: "missing", indexVersion: "v1" });
   });
 
+  it("gives 503 UPSTREAM_UNAVAILABLE when reading the manifest throws", async () => {
+    const versions = new FixedIndexVersions();
+    versions.get = async () => {
+      throw new Error("connect ECONNREFUSED 127.0.0.1:5432");
+    };
+    const { url } = await start(versions);
+
+    const res = await fetch(`${url}/v1/ready`);
+
+    expect(res.status).toBe(503);
+    const text = await res.text();
+    expect((JSON.parse(text) as { error: { code: string } }).error.code).toBe(
+      "UPSTREAM_UNAVAILABLE",
+    );
+    expect(text).not.toContain("ECONNREFUSED");
+  });
+
   it("gives 503 INDEX_NOT_READY when the manifest has other settings, without the reason in the body", async () => {
     const { url } = await start(
       new FixedIndexVersions([{ ...manifest, embeddingModel: "openai:text-embedding-3-large" }]),

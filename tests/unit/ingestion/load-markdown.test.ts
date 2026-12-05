@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,5 +34,21 @@ describe("loadMarkdownDir", () => {
     expect(docs).toEqual([
       { sourceId: "faq/platnosci.md", title: "platnosci", text: "Płacisz kartą albo BLIK-iem.\n" },
     ]);
+  });
+
+  it("skips symbolic links to *.md files", async () => {
+    root = await mkdtemp(join(tmpdir(), "kb-"));
+    const outside = await mkdtemp(join(tmpdir(), "kb-outside-"));
+    try {
+      await writeFile(join(outside, "sekret.md"), "# Sekret\n");
+      await writeFile(join(root, "zwroty.md"), "# Zwroty\n");
+      await symlink(join(outside, "sekret.md"), join(root, "link.md"));
+
+      const docs = await loadMarkdownDir(root);
+
+      expect(docs.map((d) => d.sourceId)).toEqual(["zwroty.md"]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 });

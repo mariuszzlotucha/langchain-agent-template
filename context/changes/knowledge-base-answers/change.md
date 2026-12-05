@@ -1,7 +1,7 @@
 ---
 change_id: knowledge-base-answers
 title: Odpowiedzi z bazy wiedzy z cytowanym źródłem
-status: implemented
+status: impl_reviewed
 created: 2026-12-05
 updated: 2026-12-05
 archived_at: null

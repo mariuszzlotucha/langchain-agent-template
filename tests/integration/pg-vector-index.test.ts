@@ -110,6 +110,23 @@ describe("PgVectorIndex", () => {
     expect(await second.existingHashes("t1", "zwroty.md")).toEqual(new Set(["h1"]));
   });
 
+  it("deletes in one version without touching the same chunk in another", async () => {
+    const first = await indexFor("delete_v1", 8);
+    const second = await indexFor("delete_v2", 8);
+    const same = chunk({ hash: "h1", embedding: vector(8, 0) });
+    await first.upsert([same]);
+    await second.upsert([same]);
+
+    expect(await first.deleteStale("t1", "zwroty.md", [])).toBe(1);
+    await first.upsert([same]);
+    expect(await first.deleteMissingSources("t1", [])).toBe(1);
+
+    const found = await second.search(vector(8, 0), { tenantId: "t1", k: 10 });
+    expect(found.map((c) => c.chunkId)).toEqual(["zwroty.md#h1"]);
+    expect(await second.existingHashes("t1", "zwroty.md")).toEqual(new Set(["h1"]));
+    expect(await first.existingHashes("t1", "zwroty.md")).toEqual(new Set());
+  });
+
   it("serves versions of different dimensions from one table", async () => {
     const small = await indexFor("dim_v1", 8);
     const large = await indexFor("dim_v2", 16);

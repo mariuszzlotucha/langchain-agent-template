@@ -8,11 +8,12 @@
 import { parseArgs } from "node:util";
 import { PgIndexVersions } from "../src/adapters/pg-index-versions.js";
 import { PgVectorIndex } from "../src/adapters/pg-vector-index.js";
-import { type Core, createCore } from "../src/composition.js";
+import { buildEmbeddings } from "../src/composition.js";
 import { ConfigError, loadEnv } from "../src/config/env.js";
 import { ingestDocuments } from "../src/ingestion/ingest.js";
 import { loadMarkdownDir } from "../src/ingestion/load-markdown.js";
 import { CHUNKER_ID } from "../src/ingestion/split.js";
+import { createPgPool } from "../src/memory/postgres.js";
 import { assertIdSegment } from "../src/memory/thread-id.js";
 import { assertIndexVersion } from "../src/retrieval/index-version.js";
 import { redactKeys } from "./redact-keys.js";
@@ -27,7 +28,6 @@ function describeError(error: unknown): string {
 }
 
 async function main(): Promise<void> {
-  let core: Core | undefined;
   try {
     const { values } = parseArgs({
       options: {
@@ -42,26 +42,34 @@ async function main(): Promise<void> {
     const env = loadEnv(process.env);
     const indexVersion = assertIndexVersion(values["index-version"] ?? env.INDEX_VERSION);
 
-    core = await createCore(env);
-    const pool = core.persistence.pool;
-    if (pool === null) throw new ConfigError(["PERSISTENCE: must be postgres for ingest"]);
-    await new PgIndexVersions(pool).record({
-      indexVersion,
-      embeddingModel: env.EMBEDDING_MODEL,
-      embeddingDimensions: env.EMBEDDING_DIMENSIONS,
-      chunkerId: CHUNKER_ID,
+    if (env.DATABASE_URL === undefined) throw new ConfigError(["DATABASE_URL: is required"]);
+    // Only the pool and the embeddings: the full core would also build chat models and agents.
+    const embeddings = buildEmbeddings(env);
+
+    const pool = createPgPool(env.DATABASE_URL, {
+      statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS,
     });
-    const report = await ingestDocuments(
-      {
-        vectorIndex: new PgVectorIndex(pool, {
-          indexVersion,
-          dimensions: env.EMBEDDING_DIMENSIONS,
-        }),
-        embeddings: core.embeddings,
-      },
-      { tenantId, documents: await loadMarkdownDir(values.dir) },
-    );
-    process.stdout.write(`${JSON.stringify(report)}\n`);
+    try {
+      await new PgIndexVersions(pool).record({
+        indexVersion,
+        embeddingModel: env.EMBEDDING_MODEL,
+        embeddingDimensions: env.EMBEDDING_DIMENSIONS,
+        chunkerId: CHUNKER_ID,
+      });
+      const report = await ingestDocuments(
+        {
+          vectorIndex: new PgVectorIndex(pool, {
+            indexVersion,
+            dimensions: env.EMBEDDING_DIMENSIONS,
+          }),
+          embeddings,
+        },
+        { tenantId, documents: await loadMarkdownDir(values.dir) },
+      );
+      process.stdout.write(`${JSON.stringify(report)}\n`);
+    } finally {
+      await pool.end();
+    }
   } catch (error) {
     if (error instanceof ConfigError) {
       for (const issue of error.issues) process.stderr.write(`${issue}\n`);
@@ -69,8 +77,6 @@ async function main(): Promise<void> {
       process.stderr.write(`${describeError(error)}\n`);
     }
     process.exitCode = 1;
-  } finally {
-    await core?.close();
   }
 }
 

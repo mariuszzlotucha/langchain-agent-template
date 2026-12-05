@@ -1,9 +1,9 @@
 import type pg from "pg";
 import { AppError } from "../errors/app-error.js";
 import { vectorDimensions } from "../memory/migrations.js";
+import { withTransaction } from "../memory/pg-transaction.js";
 import type { IndexedChunk, ScoredChunk, VectorIndex } from "../ports/vector-index.js";
 import { assertIndexVersion } from "../retrieval/index-version.js";
-import { withTransaction } from "./pg-transaction.js";
 
 /** pgvector text literal, e.g. `[0.1,0.2]`. */
 export function toVectorLiteral(v: readonly number[]): string {

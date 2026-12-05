@@ -19,6 +19,7 @@ export interface IngestReport {
  * chunks → `upsert` → `deleteStale` with all current hashes. Then `deleteMissingSources` removes
  * sources that are no longer listed, so `documents` must be the whole knowledge base of the
  * tenant. An empty list is rejected before any change, so a wrong directory cannot wipe the index.
+ * Run one ingestion per tenant and index version at a time: there is no lock between runs.
  */
 export async function ingestDocuments(
   deps: { vectorIndex: VectorIndex; embeddings: EmbeddingsInterface },

@@ -2,7 +2,7 @@ import { Controller, Get, Inject } from "@nestjs/common";
 import type { Core } from "../../composition.js";
 import { AppError } from "../../errors/app-error.js";
 import { CHUNKER_ID } from "../../ingestion/split.js";
-import { checkIndexReadiness } from "../../retrieval/index-readiness.js";
+import { checkIndexReadiness, type IndexReadiness } from "../../retrieval/index-readiness.js";
 import { Public } from "../common/auth/public.decorator.js";
 import { CORE } from "../tokens.js";
 
@@ -22,7 +22,8 @@ export class HealthController {
    * Readiness. With the core's Postgres pool, `SELECT 1` through it; a failure gives
    * `503 UPSTREAM_UNAVAILABLE`. Then, with `core.indexVersions`, the manifest of `INDEX_VERSION`
    * must match the env's embedding model, dimension and chunker; otherwise
-   * `503 INDEX_NOT_READY`, with the reason in the `warn` log only. Without a pool
+   * `503 INDEX_NOT_READY`, with the reason in the `warn` log only. A failure to read the
+   * manifest gives `503 UPSTREAM_UNAVAILABLE`, like `SELECT 1`. Without a pool
    * (`PERSISTENCE=memory`) and without an `indexVersions` override always ready.
    */
   @Get("ready")
@@ -39,12 +40,19 @@ export class HealthController {
     }
     const { env, indexVersions, logger } = this.core;
     if (indexVersions !== null) {
-      const readiness = await checkIndexReadiness(indexVersions, {
-        indexVersion: env.INDEX_VERSION,
-        embeddingModel: env.EMBEDDING_MODEL,
-        embeddingDimensions: env.EMBEDDING_DIMENSIONS,
-        chunkerId: CHUNKER_ID,
-      });
+      let readiness: IndexReadiness;
+      try {
+        readiness = await checkIndexReadiness(indexVersions, {
+          indexVersion: env.INDEX_VERSION,
+          embeddingModel: env.EMBEDDING_MODEL,
+          embeddingDimensions: env.EMBEDDING_DIMENSIONS,
+          chunkerId: CHUNKER_ID,
+        });
+      } catch (error: unknown) {
+        throw new AppError("UPSTREAM_UNAVAILABLE", "Upstream service unavailable", undefined, {
+          cause: error,
+        });
+      }
       if (!readiness.ready) {
         logger.warn(
           { reason: readiness.reason, indexVersion: env.INDEX_VERSION },

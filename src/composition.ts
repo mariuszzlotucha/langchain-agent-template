@@ -184,7 +184,8 @@ async function createModels(env: Env, overrides: Partial<CoreModels> = {}): Prom
   };
 }
 
-function buildEmbeddings(env: Env): EmbeddingsInterface {
+/** Embeddings of `EMBEDDING_MODEL`; also used by `scripts/ingest.ts`, which needs no full core. */
+export function buildEmbeddings(env: Env): EmbeddingsInterface {
   const apiKey = apiKeyFor(env, env.EMBEDDING_MODEL);
   return createEmbeddings(env.EMBEDDING_MODEL, {
     dimensions: env.EMBEDDING_DIMENSIONS,
