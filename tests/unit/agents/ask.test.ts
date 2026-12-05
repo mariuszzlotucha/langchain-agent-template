@@ -145,8 +145,8 @@ describe("askSupportAgent", () => {
   });
 
   describe("with a support_answer retried in the same turn", () => {
-    // The real agent cannot retry an invalid support_answer while call-limit middleware is in the
-    // stack (langchain runs the model twice and the step fails), so the states are built by hand.
+    // The states are built by hand to pin the counting rule alone. The real agent's retry of an
+    // invalid support_answer is covered in tests/graph/support-agent.test.ts (ustalenie 56).
     const stateAgent = (state: { messages: unknown[]; structuredResponse?: unknown }) =>
       ({ invoke: () => Promise.resolve(state) }) as unknown as SupportAgent;
     const failedAnswer = (id: string) =>

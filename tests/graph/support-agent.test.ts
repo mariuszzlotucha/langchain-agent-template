@@ -6,7 +6,10 @@ import { InMemoryTicketRepository } from "../../src/adapters/in-memory-ticket-re
 import { seedTickets } from "../../src/adapters/seed-tickets.js";
 import { finalizeSupportAnswer } from "../../src/agents/support/finalize.js";
 import { createSupportAgent } from "../../src/agents/support/support.agent.js";
-import { SUPPORT_ANSWER_TOOL } from "../../src/agents/support/support.schema.js";
+import {
+  SUPPORT_ANSWER_MAX_CHARS,
+  SUPPORT_ANSWER_TOOL,
+} from "../../src/agents/support/support.schema.js";
 import { toAppError } from "../../src/errors/app-error.js";
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
@@ -59,6 +62,82 @@ describe("support agent", () => {
     expect(SystemMessage.isInstance(first[0])).toBe(true);
     expect(first[0]?.text).toContain(TOOL_NAMES.getTicket);
     expect(first[0]?.text).toContain(SUPPORT_ANSWER_TOOL);
+  });
+
+  it.each([
+    ["an empty answer", ""],
+    ["an answer over the length limit", "x".repeat(SUPPORT_ANSWER_MAX_CHARS + 1)],
+  ])("asks the model again after support_answer with %s", async (_case, invalidAnswer) => {
+    const model = fakeModel()
+      .respondWithTools([
+        {
+          name: SUPPORT_ANSWER_TOOL,
+          args: { answer: invalidAnswer, citations: [], needsHuman: false },
+          id: "bad",
+        },
+      ])
+      .respondWithTools([
+        {
+          name: SUPPORT_ANSWER_TOOL,
+          args: { answer: "ok", citations: [], needsHuman: false },
+          id: "good",
+        },
+      ]);
+    const agent = createSupportAgent({ model, tickets: tickets() });
+
+    const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 25 });
+
+    expect([finalizeSupportAnswer(result), model.callCount]).toEqual([
+      { answer: "ok", needsHuman: false, warnings: [] },
+      2,
+    ]);
+    const retryInput = model.calls[1]?.messages ?? [];
+    const toolError = retryInput.find((m) => ToolMessage.isInstance(m) && m.tool_call_id === "bad");
+    expect(toolError?.text).toMatch(/^TOOL_ERROR: invalid arguments for support_answer/);
+  });
+
+  it("asks the model again after two support_answer calls in one reply", async () => {
+    const answer = (id: string) => ({
+      name: SUPPORT_ANSWER_TOOL,
+      args: { answer: id, citations: [], needsHuman: false },
+      id,
+    });
+    const model = fakeModel()
+      .respondWithTools([answer("a1"), answer("a2")])
+      .respondWithTools([answer("a3")]);
+    const agent = createSupportAgent({ model, tickets: tickets() });
+
+    const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT });
+
+    expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual(["a3", 2]);
+  });
+
+  it("ends endless invalid support_answer calls at the model call limit", async () => {
+    const model = fakeModel();
+    for (let i = 0; i < 40; i++) {
+      model.respondWithTools([
+        {
+          name: SUPPORT_ANSWER_TOOL,
+          args: { answer: "", citations: [], needsHuman: false },
+          id: `e${i}`,
+        },
+      ]);
+    }
+    const agent = createSupportAgent({ model, tickets: tickets() });
+
+    const error = await agent
+      .invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 100 })
+      .catch((e: unknown) => e);
+
+    expect({
+      name: (error as Error).name,
+      code: toAppError(error).code,
+      modelCalls: model.callCount,
+    }).toEqual({
+      name: "ModelCallLimitMiddlewareError",
+      code: "RUN_LIMIT_EXCEEDED",
+      modelCalls: SUPPORT_LIMITS.modelRunLimit,
+    });
   });
 
   it("[RF11] a run stopped by the model call limit does not block the next run", async () => {

@@ -5,7 +5,7 @@
 - **Scope**: Full plan
 - **Reviewed phases**: 1, 2, 3
 - **Date**: 2026-12-05
-- **Verdict**: REJECTED (F8; F1–F7 poprawione)
+- **Verdict**: NEEDS ATTENTION → po triage wszystkie ustalenia FIXED
 - **Findings**: 1 critical, 3 warnings, 4 observations
 
 ## Verdicts
@@ -14,7 +14,7 @@
 |-----------|---------|
 | Plan Adherence | PASS |
 | Scope Discipline | PASS |
-| Safety & Quality | FAIL |
+| Safety & Quality | FAIL → FIXED |
 | Architecture | PASS |
 | Pattern Consistency | PASS |
 | Success Criteria | PASS |
@@ -119,5 +119,5 @@ Success Criteria: `npm run typecheck`, `npm run lint`, `npm test` (24 files, 250
 - **Location**: src/agents/support/support.agent.ts, src/middleware/stack.ts
 - **Detail**: Znalezione podczas poprawek F4. Gdy model wywoła `support_answer` z argumentami niezgodnymi ze schematem (np. pusty `answer` albo > 4000 znaków), `toolStrategy` zwraca `Command(goto: model_request)`, a jednocześnie działa statyczna krawędź do `afterModel` limitów (`langchain/dist/agents/ReactAgent.js:219`). Dwie gałęzie w jednym kroku dają `InvalidUpdateError: Invalid update for channel "jumpTo" with values [null,null]` (`INVALID_CONCURRENT_GRAPH_UPDATE`), więc zamiast ponowienia klient dostaje 500 INTERNAL. Potwierdzone sondą na prawdziwym agencie (`fakeModel`: pusty `answer`, potem poprawny).
 - **Fix**: Test na prawdziwym agencie (nieprawidłowy, potem poprawny `support_answer` → odpowiedź), potem obejście: `toolStrategy(SupportAnswerSchema, { handleError: ... })` albo inna konfiguracja stosu, sprawdzone w typach; ustalenie w `ustalenia.md`.
-- **Decision**: PENDING
+- **Decision**: FIXED — `toolStrategy(SupportAnswerSchema, { handleError: false })` i middleware `structuredAnswerRetry` (`src/middleware/structured-answer-retry.ts`): błąd parsowania odpowiedzi daje pusty `Command`, a wywołanie `support_answer` dostaje `ToolMessage` z `TOOL_ERROR`, więc model ponawia przez zwykłą pętlę z limitami. 4 testy w `tests/graph/support-agent.test.ts`, ustalenie 56. Obejście zależy od wnętrza langchain 1.6.10: po podbiciu wersji uruchomić te testy.
 
