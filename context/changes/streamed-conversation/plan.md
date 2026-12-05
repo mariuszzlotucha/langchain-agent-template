@@ -496,16 +496,16 @@ Trzy klocki w `src/api/`, testowane bez aplikacji:
 
 #### Automated
 
-- [x] 1.1 Testy kontraktu lease, `threadIds` i kompozycji przechodzą, po wcześniejszym FAIL: `npm test`
-- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
-- [x] 1.3 Test architektury przechodzi bez wyjątków dla nowego adaptera: `npm test -- tests/unit/architecture.test.ts`
+- [x] 1.1 Testy kontraktu lease, `threadIds` i kompozycji przechodzą, po wcześniejszym FAIL: `npm test` — 3ae3170
+- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 3ae3170
+- [x] 1.3 Test architektury przechodzi bez wyjątków dla nowego adaptera: `npm test -- tests/unit/architecture.test.ts` — 3ae3170
 
 ### Phase 2: Strumień agenta w rdzeniu
 
 #### Automated
 
-- [ ] 2.1 Testy `streamSupportAgent` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/agents/support-stream.test.ts`
-- [ ] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy `streamSupportAgent` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/agents/support-stream.test.ts`
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 3: Warstwa SSE
 
