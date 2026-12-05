@@ -391,9 +391,9 @@ Nowe zmienne mają wartości domyślne albo rozwiązują się do `MODEL_TIMEOUT_
 
 #### Automated
 
-- [x] 3.1 Testy `replyOnce` i endpointu najpierw FAIL, potem PASS: `npm test`
-- [x] 3.2 Istniejące testy health, błędów i architektury nadal przechodzą: `npm test`
-- [x] 3.3 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Testy `replyOnce` i endpointu najpierw FAIL, potem PASS: `npm test` — a79b19e
+- [x] 3.2 Istniejące testy health, błędów i architektury nadal przechodzą: `npm test` — a79b19e
+- [x] 3.3 Bramka zielona: `npm run typecheck && npm run lint && npm test` — a79b19e
 
 #### Manual
 
