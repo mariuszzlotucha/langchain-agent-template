@@ -518,8 +518,8 @@ Trzy klocki w `src/api/`, testowane bez aplikacji:
 
 #### Automated
 
-- [x] 4.1 Testy e2e i serwisu przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api/conversations`
-- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Testy e2e i serwisu przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api/conversations` — 565bcbc
+- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 565bcbc
 
 #### Manual
 
