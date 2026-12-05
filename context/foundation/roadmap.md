@@ -53,7 +53,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 
 | ID   | Change ID                      | Outcome (user can …)                                                        | Prerequisites | PRD refs     | Status   |
 | ---- | ------------------------------ | --------------------------------------------------------------------------- | ------------- | ------------ | -------- |
-| S-00 | foundation-tests               | zespół uruchamia `npm test` i wie, że szkielet Nest i wybór modelu działają  | F-01, F-02    | MS-00        | in-progress |
+| S-00 | foundation-tests               | zespół uruchamia `npm test` i wie, że szkielet Nest i wybór modelu działają  | F-01, F-02    | MS-00        | done     |
 | F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | done     |
 | F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | done     |
 | S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | S-00          | MS-03        | proposed |
@@ -143,7 +143,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Czy redakcja z `scripts/model-check.ts` jest eksportowana, czy trzeba ją wydzielić do funkcji? — Owner: team. Block: no.
 - **Risk:** Wszystkie kolejne wycinki dopisują testy do tej bramki; bez niej każdy z nich musiałby ją budować sam. Celowe zepsucie sprawdza, że testy naprawdę coś łapią.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-01: Pierwsza odpowiedź modelu
 
@@ -320,3 +320,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 
 - **F-01: (foundation) aplikacja Nest startuje z `npm run build && npm start`, odpowiada na `GET /v1/health`, czyta konfigurację przez `loadEnv` i zamienia błędy na odpowiedzi przez `AppError`.** — Archived 2026-12-03 → `context/archive/2026-12-03-nest-app-skeleton/`. Lesson: —.
 - **F-02: (foundation) model czatu i embeddingów wybiera `.env` w formacie `<dostawca>:<model>`; `loadEnv` wymaga klucza tylko użytego dostawcy, a pakiety dostawców importuje wyłącznie `src/models/`.** — Archived 2026-12-03 → `context/archive/2026-12-03-swappable-model-provider/`. Lesson: —.
+- **S-00: zespół uruchamia `npm run typecheck && npm run lint && npm test` i dostaje zielony wynik, który obejmuje API Nest z F-01 i wybór modelu z F-02; celowe zepsucie któregoś z nich daje czerwony test.** — Archived 2026-12-05 → `context/archive/2026-12-05-foundation-tests/`. Lesson: —.
