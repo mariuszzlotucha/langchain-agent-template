@@ -3,6 +3,7 @@ import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 
@@ -41,7 +42,7 @@ describe("POST /v1/chat", () => {
   const post = (body: unknown) =>
     fetch(`${app.url}/v1/chat`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authHeaders() },
       body: JSON.stringify(body),
     });
 
@@ -139,6 +140,19 @@ describe("POST /v1/chat", () => {
     expect(await res.json()).toEqual({ reply: "Bez usage", needsHuman: false });
     expect(app.core.usage.missingUsageTotal).toBe(before + 1);
   });
+
+  it("answers 401 UNAUTHENTICATED without an API key and does not call the model", async () => {
+    const before = model.callCount;
+    const { authorization: _key, ...withoutKey } = authHeaders();
+    const res = await fetch(`${app.url}/v1/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...withoutKey },
+      body: JSON.stringify({ message: "Cześć" }),
+    });
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("UNAUTHENTICATED");
+    expect(model.callCount).toBe(before);
+  });
 });
 
 describe("POST /v1/chat with a model that calls tools without end", () => {
@@ -157,7 +171,7 @@ describe("POST /v1/chat with a model that calls tools without end", () => {
   it("answers 422 RUN_LIMIT_EXCEEDED", async () => {
     const res = await fetch(`${app.url}/v1/chat`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...authHeaders() },
       body: JSON.stringify({ message: "pętla" }),
     });
     expect(res.status).toBe(422);
@@ -189,7 +203,7 @@ describe("POST /v1/chat with tracing callbacks", () => {
     answerAfterTicket(model, "T-1001 jest otwarty");
     const res = await fetch(`${app.url}/v1/chat`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-request-id": requestId },
+      headers: { "content-type": "application/json", "x-request-id": requestId, ...authHeaders() },
       body: JSON.stringify({ message: "Jaki jest status T-1001?" }),
     });
     expect(res.status).toBe(200);

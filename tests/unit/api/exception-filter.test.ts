@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post } from "@nestjs/common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
+import { Public } from "../../../src/api/common/auth/public.decorator.js";
 import { ZodValidationPipe } from "../../../src/api/common/pipes/zod-validation.pipe.js";
 import { AppError, type AppErrorCode, HTTP_STATUS } from "../../../src/errors/app-error.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
@@ -8,6 +9,7 @@ import { startTestApp, type TestApp } from "../../support/http-app.js";
 const echoSchema = z.object({ name: z.string().min(1) });
 
 // No constructor injection: Vitest (esbuild) emits no decorator metadata.
+@Public()
 @Controller("test")
 class ErrorTestController {
   @Get("error/:code")
