@@ -17,7 +17,7 @@ describe("HTTP errors and request id", () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
   it("unknown path is 404 NOT_FOUND with requestId equal to the header", async () => {
@@ -55,6 +55,8 @@ describe("HTTP errors and request id", () => {
     expect((await readError(missing)).error.requestId).toBe(header);
   });
 
+  // The two body-parser cases POST to a GET route on purpose: the global JSON parser
+  // rejects the body before routing, so any path works. A regression shows up as 404.
   it("JSON body over 64 KB is 413 PAYLOAD_TOO_LARGE", async () => {
     const res = await fetch(`${app.url}/v1/health`, {
       method: "POST",

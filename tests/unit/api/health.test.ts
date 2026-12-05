@@ -9,7 +9,7 @@ describe("health endpoints", () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
   it("GET /v1/health answers ok without x-powered-by", async () => {

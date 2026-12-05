@@ -50,15 +50,26 @@ describe("createChatModel", () => {
   });
 
   it.each([
-    "openai:gpt-4.1-mini",
-    "anthropic:claude-sonnet-4-5",
-    "openrouter:anthropic/claude-sonnet-4.5",
-  ])("%s: passes temperature only when given", async (spec) => {
+    {
+      spec: "openai:gpt-4.1-mini",
+      bare: () => new ChatOpenAI({ model: "gpt-4.1-mini", apiKey: options.apiKey }),
+    },
+    {
+      spec: "anthropic:claude-sonnet-4-5",
+      bare: () => new ChatAnthropic({ model: "claude-sonnet-4-5", apiKey: options.apiKey }),
+    },
+    {
+      spec: "openrouter:anthropic/claude-sonnet-4.5",
+      bare: () =>
+        new ChatOpenRouter({ model: "anthropic/claude-sonnet-4.5", apiKey: options.apiKey }),
+    },
+  ])("$spec: passes temperature only when given", async ({ spec, bare }) => {
     const withTemperature = await concrete(
       await createChatModel(spec, { ...options, temperature: 0.2 }),
     );
     const without = await concrete(await createChatModel(spec, options));
     expect(Reflect.get(withTemperature, "temperature")).toBe(0.2);
-    expect(Reflect.get(without, "temperature")).not.toBe(0.2);
+    // Without the option the factory adds nothing: the class keeps its own default.
+    expect(Reflect.get(without, "temperature")).toBe(Reflect.get(bare(), "temperature"));
   });
 });

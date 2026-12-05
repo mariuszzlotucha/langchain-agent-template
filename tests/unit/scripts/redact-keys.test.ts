@@ -12,6 +12,8 @@ describe("redactKeys", () => {
     expect(result).toContain("[masked key]");
     expect(result).not.toContain("E123");
     expect(result).not.toContain("sk-fake");
+    // Trailing punctuation belongs to the token and is replaced with it.
+    expect(result).toBe("401 Incorrect API key provided: [masked key]");
   });
 
   it("ignores empty and unset key values", () => {

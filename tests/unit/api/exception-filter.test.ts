@@ -36,7 +36,7 @@ describe("AppExceptionFilter and ZodValidationPipe", () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    await app?.close();
   });
 
   it.each(Object.entries(HTTP_STATUS))(

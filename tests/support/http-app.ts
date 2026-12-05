@@ -6,6 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { vi } from "vitest";
 import { AppModule } from "../../src/api/app.module.js";
 import { configureApp } from "../../src/api/configure-app.js";
+import { envSchema } from "../../src/config/env.js";
 import { testEnvSource } from "./test-env.js";
 
 export type TestApp = { url: string; close(): Promise<void> };
@@ -24,7 +25,9 @@ export async function startTestApp(
     LANGSMITH_TRACING: "false",
     ...options.env,
   };
-  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  // Clear every schema key first, so variables from the developer's shell never reach the app.
+  const cleared = Object.fromEntries(Object.keys(envSchema.shape).map((key) => [key, undefined]));
+  for (const [key, value] of Object.entries({ ...cleared, ...env })) vi.stubEnv(key, value);
 
   let root: Type = AppModule;
   if (options.controllers !== undefined && options.controllers.length > 0) {
