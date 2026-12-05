@@ -504,15 +504,15 @@ Trzy klocki w `src/api/`, testowane bez aplikacji:
 
 #### Automated
 
-- [x] 2.1 Testy `streamSupportAgent` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/agents/support-stream.test.ts`
-- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy `streamSupportAgent` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/agents/support-stream.test.ts` — b186142
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — b186142
 
 ### Phase 3: Warstwa SSE
 
 #### Automated
 
-- [ ] 3.1 Testy `mapStreamChunk`, `SseWriter` i `ActiveRuns` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api`
-- [ ] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Testy `mapStreamChunk`, `SseWriter` i `ActiveRuns` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api`
+- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 4: Endpoint rozmowy
 
