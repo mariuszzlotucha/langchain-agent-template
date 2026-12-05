@@ -171,6 +171,8 @@ Workflow `review.yml` i akcja `ai-reviewer` jak w `streak-board`, testy kroków 
 - PR tylko z dokumentacją kończy się `skipped`, a check przechodzi.
 - Etykieta inna niż `ai-cr:review` kopiuje ostatni wynik bez wywołania modelu.
 
+Notka (2026-12-05): bez osobnego PR testowego. Punkty 2.4–2.6 sprawdzamy na pierwszym prawdziwym PR do `main`. Commity idą zwykle prosto na `main`, więc do tego czasu `ai-review` uruchamiają tylko PR Dependabota (po dodaniu sekretu Dependabota).
+
 **Implementation Note**: Pierwszy przebieg `review.yml` na własnym PR nie jest dowodem, bo PR zmienia bramkę (wzór: README `streak-board`). Sprawdzenie ręczne odbywa się na osobnym PR po merge'u.
 
 ---
