@@ -533,9 +533,9 @@ Bramka gotowości z manifestem wersji (11.4), README i wpisy decyzji w dokumenta
 
 #### Manual
 
-- [ ] 2.3 `npm run db:up && npm run db:setup` wypisuje `applied: ["002_index_versions"]` na bazie z S-04
-- [ ] 2.4 `npm run ingest -- --dir tests/fixtures/kb --tenant demo` daje `chunksInserted > 0`, drugi raz `chunksInserted: 0`
-- [ ] 2.5 `npm run index-versions -- list` pokazuje `v1` z liczbą fragmentów
+- [x] 2.3 `npm run db:up && npm run db:setup` wypisuje `applied: ["002_index_versions"]` na bazie z S-04
+- [x] 2.4 `npm run ingest -- --dir tests/fixtures/kb --tenant demo` daje `chunksInserted > 0`, drugi raz `chunksInserted: 0`
+- [x] 2.5 `npm run index-versions -- list` pokazuje `v1` z liczbą fragmentów
 
 ### Phase 3: Narzędzie, cytowania i API
 
@@ -546,8 +546,8 @@ Bramka gotowości z manifestem wersji (11.4), README i wpisy decyzji w dokumenta
 
 #### Manual
 
-- [ ] 3.3 Po ingestion z fazy 2: `curl` do `POST /v1/chat` z pytaniem „Ile mam dni na zwrot?” zwraca `citations` z `sourceId: "zwroty.md"`
-- [ ] 3.4 `curl -N` do `/v1/conversations/c1/messages` z tym samym pytaniem: zdarzenie `final` ma te same `citations`
+- [x] 3.3 Po ingestion z fazy 2: `curl` do `POST /v1/chat` z pytaniem „Ile mam dni na zwrot?” zwraca `citations` z `sourceId: "zwroty.md"`
+- [x] 3.4 `curl -N` do `/v1/conversations/c1/messages` z tym samym pytaniem: zdarzenie `final` ma te same `citations`
 
 ### Phase 4: Gotowość i dokumentacja
 
@@ -558,5 +558,17 @@ Bramka gotowości z manifestem wersji (11.4), README i wpisy decyzji w dokumenta
 
 #### Manual
 
-- [ ] 4.3 Aplikacja z `EMBEDDING_MODEL` innym niż w manifeście `v1`: `curl /v1/ready` daje `503` z `INDEX_NOT_READY`; po powrocie ustawień `200`
-- [ ] 4.4 `npm run index-versions -- delete --version v1` przy `INDEX_VERSION=v1` kończy się kodem 1
+- [x] 4.3 Aplikacja z `EMBEDDING_MODEL` innym niż w manifeście `v1`: `curl /v1/ready` daje `503` z `INDEX_NOT_READY`; po powrocie ustawień `200`
+- [x] 4.4 `npm run index-versions -- delete --version v1` przy `INDEX_VERSION=v1` kończy się kodem 1
+
+### Wynik sprawdzenia ręcznego (2026-12-05)
+
+`.env` ma `EMBEDDING_MODEL=text-embedding-3-small` bez prefiksu dostawcy, co odrzuca walidacja już na `main`. Wszystkie kroki szły z `EMBEDDING_MODEL=openai:text-embedding-3-small` w środowisku; `.env` bez zmian.
+
+- 2.3: `db:setup` → `{"applied":["001_app_tables","002_index_versions"]}`. Baza w wolumenie była pusta, więc objęło też `001`; migrację `002` na danych po `001` sprawdza `tests/integration/migrations.test.ts`.
+- 2.4: pierwszy `ingest` → `chunksInserted: 2`, `textsEmbedded: 2`; drugi → `chunksInserted: 0`, `chunksSkipped: 2`, `textsEmbedded: 0`.
+- 2.5: `index-versions list` → `v1`, `openai:text-embedding-3-small`, 1536, `recursive-800-120`, `chunks: 2`.
+- 3.3: `POST /v1/chat` „Ile mam dni na zwrot?” → odpowiedź o 14 dniach, `citations: [{ id: "S1", sourceId: "zwroty.md", chunkId: "zwroty.md#986b10f5eb77", title: "Zwroty" }]`, `warnings: []`, `needsHuman: false`.
+- 3.4: strumień `/v1/conversations/c4/messages` (z `x-user-roles: support:agent`; bez roli 403) → `tool_call`, `progress` (`retrieval`), `tool_result` (`ok: true`), `final` z tymi samymi `citations`, `done`.
+- 4.3: start z `EMBEDDING_MODEL=openai:text-embedding-3-large` → `/v1/ready` 503 `INDEX_NOT_READY`, w logu `reason: "settings_mismatch"`; po powrocie ustawień 200 `{"status":"ready"}`.
+- 4.4: `index-versions delete --version v1` przy `INDEX_VERSION=v1` → `Error: Refusing to delete the active INDEX_VERSION v1`, kod wyjścia 1.
