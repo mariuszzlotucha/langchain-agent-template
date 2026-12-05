@@ -192,6 +192,14 @@ describe("buildStartupSummary", () => {
       buildStartupSummary(loadEnv({ ...base, DATABASE_URL: withKeyPassword })).DATABASE_URL,
     ).toBe("postgresql://localhost:5432/agent");
   });
+
+  it("leaves the tracing aliases out, because Env does not carry their values", () => {
+    const s = buildStartupSummary(loadEnv(base));
+    for (const alias of ["LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING"]) {
+      expect(s).not.toHaveProperty(alias);
+    }
+    expect(s.LANGSMITH_TRACING).toBe(false);
+  });
 });
 
 describe("testEnv", () => {

@@ -129,4 +129,21 @@ describe("RunUsageCollector", () => {
     });
     expect(late[0]?.costUsd).toBeCloseTo(cost(2_000, 300), 12);
   });
+
+  it("logs a late model error after close with a redacted message", () => {
+    const { collector, lines } = setup();
+    const totals = collector.close();
+    collector.handleLLMError(new Error("provider failed for jan@example.com"), "run-1");
+    expect(collector.close()).toEqual(totals);
+    const late = lines.filter((line) => line.msg === "late model error");
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatchObject({
+      level: 40,
+      requestId: "req-1",
+      model: "openai:m",
+      name: "Error",
+      message: "provider failed for [EMAIL]",
+    });
+    expect(late[0]).not.toHaveProperty("stack");
+  });
 });

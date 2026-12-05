@@ -3,6 +3,7 @@ import { AIMessage } from "@langchain/core/messages";
 import type { LLMResult } from "@langchain/core/outputs";
 import type { Logger } from "pino";
 import type { ModelReply, ModelUsage, UsageRecorder } from "./model-usage.js";
+import { describeErrorForLog } from "./redact.js";
 
 /** Sum over the model calls of one turn. */
 export interface RunTotals {
@@ -30,7 +31,8 @@ export interface RunUsageCollectorDeps {
  * they run in a background queue and the sum read after `invoke` may miss the last call.
  * After `close()` the totals are fixed: a call that ends later (a provider that ignores the abort
  * signal) still goes through `usage.record` (its `model usage` log and the recorder's counters),
- * is logged as `late model usage` too, and is not added to the closed totals.
+ * is logged as `late model usage` too, and is not added to the closed totals. A call that fails
+ * after `close()` is logged as `late model error` (redacted, without the stack).
  *
  * Every chat model run in the callback tree is priced with `spec`, because callbacks are
  * inherited. That is right only while the agent's model is the only model in the run. A second
@@ -71,8 +73,13 @@ export class RunUsageCollector extends BaseCallbackHandler {
   }
 
   /** A failed call may still be billed, so its cost is unknown. */
-  override handleLLMError(_error: unknown, _runId: string): void {
-    if (this.#closed !== null) return;
+  override handleLLMError(error: unknown, _runId: string): void {
+    if (this.#closed !== null) {
+      const { requestId, spec, logger } = this.#deps;
+      const { stack: _stack, ...fields } = describeErrorForLog(error);
+      logger.warn({ requestId, model: spec, ...fields }, "late model error");
+      return;
+    }
     this.#modelCalls += 1;
     this.#costUsd = null;
   }

@@ -30,7 +30,7 @@ const flag = () =>
  * which has no anonymizer. They are accepted only together with `LANGSMITH_TRACING=true`, when
  * every run gets the core tracer through `callbacks`.
  */
-const TRACING_ALIASES = [
+export const TRACING_ALIASES = [
   "LANGSMITH_TRACING_V2",
   "LANGCHAIN_TRACING_V2",
   "LANGCHAIN_TRACING",
