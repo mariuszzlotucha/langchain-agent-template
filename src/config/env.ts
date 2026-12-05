@@ -95,7 +95,8 @@ export const envSchema = z
     RETRIEVAL_MIN_SCORE: variable(z.coerce.number().min(0).max(1).default(0.3)),
     REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0).default(10000)),
     REFUND_MAX_AMOUNT_MINOR: variable(int(1).default(100000)),
-    // Tenant ticketów przykładowych w repozytorium w pamięci (do S-04). Żądanie z innym x-tenant-id ich nie widzi.
+    // Tenant of the seed tickets in the in-memory repository (until S-04).
+    // A request with another x-tenant-id does not see them.
     SEED_TENANT_ID: variable(z.string().regex(ID_SEGMENT).default("t1")),
   })
   // Zod skips this refinement while any single field is invalid, so cross-field
