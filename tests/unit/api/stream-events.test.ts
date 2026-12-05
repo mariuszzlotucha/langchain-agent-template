@@ -2,11 +2,8 @@ import { AIMessage, AIMessageChunk, HumanMessage, ToolMessage } from "@langchain
 import { describe, expect, it } from "vitest";
 import type { SupportStreamChunk } from "../../../src/agents/support/stream.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
-import {
-  formatSseEvent,
-  mapStreamChunk,
-  type SseEvent,
-} from "../../../src/api/conversations/stream-events.js";
+import { formatSseEvent, type SseEvent } from "../../../src/api/common/sse/sse-event.js";
+import { mapStreamChunk } from "../../../src/api/conversations/stream-events.js";
 
 const fromNode = (node: string) => ({ langgraph_node: node });
 

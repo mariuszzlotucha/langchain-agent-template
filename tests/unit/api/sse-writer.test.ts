@@ -10,6 +10,7 @@ class FakeTarget extends EventEmitter implements SseTarget {
   ended = 0;
   writableFinished = false;
   headersSent = false;
+  destroyed = false;
 
   status(code: number): this {
     this.statusCode = code;
@@ -113,6 +114,19 @@ describe("SseWriter", () => {
     target.writableFinished = true;
     target.emit("close");
     expect(listener).not.toHaveBeenCalled();
+    writer.close();
+  });
+
+  it("is closed after open when the client is already gone", () => {
+    vi.useFakeTimers();
+    const target = new FakeTarget();
+    target.destroyed = true;
+    const writer = new SseWriter(target, { heartbeatMs: 1000 });
+    writer.open();
+    expect(writer.closed).toBe(true);
+    writer.send({ type: "done", data: {} });
+    vi.advanceTimersByTime(5000);
+    expect(target.writes).toEqual([]);
     writer.close();
   });
 

@@ -1,4 +1,4 @@
-import { formatSseEvent, type SseEvent } from "../../conversations/stream-events.js";
+import { formatSseEvent, type SseEvent } from "./sse-event.js";
 
 /** The part of an Express `Response` that SSE needs. A fake `EventEmitter` replaces it in tests. */
 export interface SseTarget {
@@ -10,6 +10,8 @@ export interface SseTarget {
   on(event: "close", listener: () => void): unknown;
   readonly writableFinished: boolean;
   readonly headersSent: boolean;
+  /** `true` when the client left before `open()`: its `close` event has already been emitted. */
+  readonly destroyed: boolean;
 }
 
 export interface SseWriterOptions {
@@ -50,6 +52,11 @@ export class SseWriter {
     this.target.setHeader("Connection", "keep-alive");
     this.target.setHeader("X-Accel-Buffering", "no");
     this.target.on("close", () => this.handleTargetClose());
+    if (this.target.destroyed) {
+      // No `close` event will come: the writer is closed from the start and writes nothing.
+      this.isClosed = true;
+      return;
+    }
     this.target.flushHeaders();
     this.heartbeat = setInterval(() => this.write(": ping\n\n"), this.heartbeatMs);
   }

@@ -31,4 +31,16 @@ describe("ActiveRuns", () => {
     expect(kept.signal.aborted).toBe(true);
     expect(removed.signal.aborted).toBe(false);
   });
+
+  it("aborts a run registered after abortAll", () => {
+    const runs = new ActiveRuns();
+    runs.abortAll("shutdown");
+    const late = new AbortController();
+    const unregister = runs.register(late);
+    expect(late.signal.aborted).toBe(true);
+    expect((late.signal.reason as Error).name).toBe("AbortError");
+    expect((late.signal.reason as Error).message).toBe("shutdown");
+    unregister();
+    expect(runs.size).toBe(0);
+  });
 });

@@ -27,7 +27,8 @@ export class ConversationsService {
    * error with a status other than 200 (`FORBIDDEN`, `VALIDATION_FAILED`, `THREAD_BUSY`) is thrown
    * before `writer.open()`: after the headers the exception filter can only end the response.
    * From the stream on, a run error is an `error` event, then `done`. A client disconnect aborts
-   * the run; every path releases the lease and logs one `conversation turn`.
+   * the run, also one before `writer.open()`. Every path after acquiring the lease releases it and
+   * logs one `conversation turn`; the earlier 400, 403 and 409 are logged by the exception filter.
    */
   async streamMessage(
     identity: Identity,
@@ -54,6 +55,8 @@ export class ConversationsService {
       const controller = new AbortController();
       writer.onClientClose(() => controller.abort(new DOMException("Client closed", "AbortError")));
       unregister = this.activeRuns.register(controller);
+      // A client gone before `open()` emits no `close` event: abort the run here instead.
+      if (writer.closed) controller.abort(new DOMException("Client closed", "AbortError"));
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(env.RUN_TIMEOUT_MS)]);
       try {
         turn = await streamSupportAgent(

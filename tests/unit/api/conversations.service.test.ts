@@ -22,6 +22,7 @@ class FakeTarget extends EventEmitter implements SseTarget {
   writes: string[] = [];
   writableFinished = false;
   headersSent = false;
+  destroyed = false;
   failFlush = false;
 
   status(): this {
@@ -216,6 +217,24 @@ describe("ConversationsService.streamMessage", () => {
     const events = target.events();
     expect(events.map((e) => e.event)).toEqual(["tool_result", "error", "done"]);
     expect(events[1]?.data).toMatchObject({ code: "RUN_TIMEOUT", requestId: TEST_REQUEST_ID });
+  });
+
+  it("aborts the run and frees the lease when the client left before the stream opened", async () => {
+    const { core, service, signals, lines } = await setup({ RUN_TIMEOUT_MS: 200 });
+    const target = new FakeTarget();
+    target.destroyed = true;
+    await service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(target.writes).toEqual([]);
+    const lease = await core.ports.threadLease.acquire(
+      threadIds.conversation(TEST_IDENTITY, "c1"),
+      1_000,
+    );
+    expect(lease).not.toBeNull();
+    const turns = lines.filter((line) => line.msg === "conversation turn");
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ outcome: "RUN_ABORTED" });
   });
 
   it("frees the lease when opening the stream throws", async () => {

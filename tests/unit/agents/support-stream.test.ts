@@ -153,6 +153,24 @@ describe("streamSupportAgent", () => {
     expect(toAppError(error).code).toBe("RUN_TIMEOUT");
   });
 
+  it("gives RUN_TIMEOUT when the stream throws a plain error after the time limit", async () => {
+    // Like the pregel runner: after the signal fires it throws `new Error("Abort")`, not the reason.
+    const agent = {
+      stream(_input: unknown, config: { signal: AbortSignal }) {
+        return new Promise((_resolve, reject) => {
+          config.signal.addEventListener("abort", () => reject(new Error("Abort")), { once: true });
+        });
+      },
+    };
+    const deps = {
+      ...setup(fakeModel()),
+      agent: agent as unknown as ReturnType<typeof setup>["agent"],
+    };
+    const { options } = opts(AbortSignal.timeout(20));
+    const error = await streamSupportAgent(deps, "Cześć", options).catch((e: unknown) => e);
+    expect(toAppError(error).code).toBe("RUN_TIMEOUT");
+  });
+
   it("passes a model error through and logs chat run failed with its code", async () => {
     const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
     const model = fakeModel().respond(rateLimit);

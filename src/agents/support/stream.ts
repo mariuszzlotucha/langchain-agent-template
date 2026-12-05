@@ -1,5 +1,5 @@
 import { type BaseMessage, HumanMessage } from "@langchain/core/messages";
-import { runTimeoutError } from "../../errors/app-error.js";
+import { AppError, runTimeoutError } from "../../errors/app-error.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
 import {
   type AskSupportAgentDeps,
@@ -75,12 +75,16 @@ export async function streamSupportAgent(
   return { answer: finalizeSupportAnswer({ messages, structuredResponse }), ...collector.close() };
 }
 
-/** `runTimeoutError`, then any other error of an aborted (not timed out) run as `AbortError`. */
+/**
+ * `RUN_TIMEOUT` for any error of a timed-out run (the pregel runner throws `new Error("Abort")`,
+ * not the signal's reason), then any other error of an aborted run as `AbortError`.
+ */
 function abortError(signal: AbortSignal, error: unknown): unknown {
-  const thrown = runTimeoutError(signal, error);
-  if (!signal.aborted) return thrown;
+  if (!signal.aborted) return runTimeoutError(signal, error);
   const reason: unknown = signal.reason;
-  if (reason instanceof Error && reason.name === "TimeoutError") return thrown;
+  if (reason instanceof Error && reason.name === "TimeoutError") {
+    return new AppError("RUN_TIMEOUT", "Run timed out", undefined, { cause: error });
+  }
   if (reason instanceof Error && reason.name === "AbortError") return reason;
   return new DOMException("Run aborted", "AbortError");
 }

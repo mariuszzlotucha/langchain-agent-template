@@ -1,26 +1,8 @@
 import { AIMessage, AIMessageChunk, ToolMessage } from "@langchain/core/messages";
 import { z } from "zod";
-import type { FinalAnswer } from "../../agents/support/finalize.js";
 import type { SupportStreamChunk } from "../../agents/support/stream.js";
 import { SUPPORT_ANSWER_TOOL } from "../../agents/support/support.schema.js";
-import type { AppErrorCode } from "../../errors/app-error.js";
-
-/** A tool call that waits for a human decision. Task 5.4 replaces it with `PendingApproval`. */
-export interface ApprovalRequired {
-  interruptId: string;
-  toolName: string;
-  allowedDecisions: string[];
-}
-
-export type SseEvent =
-  | { type: "token"; data: { text: string } }
-  | { type: "progress"; data: { stage: string; detail?: string } }
-  | { type: "tool_call"; data: { name: string } }
-  | { type: "tool_result"; data: { name: string; ok: boolean } }
-  | { type: "approval_required"; data: ApprovalRequired }
-  | { type: "final"; data: FinalAnswer }
-  | { type: "error"; data: { code: AppErrorCode; message: string; requestId: string } }
-  | { type: "done"; data: Record<string, never> };
+import type { SseEvent } from "../common/sse/sse-event.js";
 
 const progressSchema = z.object({
   type: z.literal("progress"),
@@ -56,11 +38,6 @@ export function mapStreamChunk(chunk: SupportStreamChunk): SseEvent[] {
   if (!progress.success) return NONE;
   const { stage, detail } = progress.data;
   return [{ type: "progress", data: detail === undefined ? { stage } : { stage, detail } }];
-}
-
-/** `event: <type>\nid: <id>\ndata: <json>\n\n` */
-export function formatSseEvent(event: SseEvent, id: number): string {
-  return `event: ${event.type}\nid: ${id}\ndata: ${JSON.stringify(event.data)}\n\n`;
 }
 
 function mapMessage(data: unknown): SseEvent[] {

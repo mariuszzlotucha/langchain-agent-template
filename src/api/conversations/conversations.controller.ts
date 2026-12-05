@@ -12,7 +12,6 @@ import { conversationIdSchema, type SendMessageBody, sendMessageBodySchema } fro
 export class ConversationsController {
   /** Built per app from `MAX_INPUT_CHARS`, so it cannot be a decorator argument of `@Body`. */
   private readonly bodyPipe: ZodValidationPipe<SendMessageBody>;
-  private readonly conversationIdPipe = new ZodValidationPipe(conversationIdSchema);
 
   constructor(
     @Inject(ConversationsService) private readonly conversations: ConversationsService,
@@ -27,13 +26,12 @@ export class ConversationsController {
    */
   @Post(":conversationId/messages")
   async sendMessage(
-    @Param("conversationId") rawConversationId: string,
+    @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,
     @Body() body: unknown,
     @Req() req: Request,
     @Res() res: Response,
     @CurrentIdentity() identity: Identity,
   ): Promise<void> {
-    const conversationId = this.conversationIdPipe.transform(rawConversationId);
     const { message } = this.bodyPipe.transform(body);
     // pino-http sets `req.id` through `resolveRequestId`, which always returns a string.
     await this.conversations.streamMessage(identity, conversationId, message, res, String(req.id));
