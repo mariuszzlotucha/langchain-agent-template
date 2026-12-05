@@ -1,0 +1,275 @@
+import { EventEmitter } from "node:events";
+import { ToolMessage } from "@langchain/core/messages";
+import { fakeModel } from "@langchain/core/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SupportAgent } from "../../../src/agents/support/support.agent.js";
+import { ActiveRuns } from "../../../src/api/common/active-runs.js";
+import type { SseTarget } from "../../../src/api/common/sse/sse-writer.js";
+import { ConversationsService } from "../../../src/api/conversations/conversations.service.js";
+import { type Core, createCore } from "../../../src/composition.js";
+import type { Env } from "../../../src/config/env.js";
+import type { Identity } from "../../../src/domain/identity.js";
+import { toAppError } from "../../../src/errors/app-error.js";
+import { threadIds } from "../../../src/memory/thread-id.js";
+import { createLogger } from "../../../src/observability/logger.js";
+import { hmacId } from "../../../src/observability/redact.js";
+import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { parseSse } from "../../support/sse.js";
+import { testEnv } from "../../support/test-env.js";
+import { TEST_IDENTITY, TEST_REQUEST_ID } from "../../support/test-identity.js";
+
+class FakeTarget extends EventEmitter implements SseTarget {
+  writes: string[] = [];
+  writableFinished = false;
+  headersSent = false;
+  destroyed = false;
+  failFlush = false;
+
+  status(): this {
+    return this;
+  }
+  setHeader(): this {
+    return this;
+  }
+  flushHeaders(): void {
+    if (this.failFlush) throw new Error("socket gone");
+    this.headersSent = true;
+  }
+  write(chunk: string): boolean {
+    this.writes.push(chunk);
+    return true;
+  }
+  end(): void {
+    this.writableFinished = true;
+  }
+
+  events() {
+    return parseSse(this.writes.join(""));
+  }
+}
+
+/**
+ * Agent stand-in: `stream` yields one `get_ticket` result, then waits for the run signal and
+ * throws its reason, like a stream that races the signal.
+ */
+function waitingAgent() {
+  const signals: AbortSignal[] = [];
+  const agent = {
+    async stream(_input: unknown, config: { signal: AbortSignal }) {
+      const { signal } = config;
+      signals.push(signal);
+      return (async function* () {
+        yield [
+          "updates",
+          {
+            tools: {
+              messages: [
+                new ToolMessage({ content: "{}", tool_call_id: "c1", name: TOOL_NAMES.getTicket }),
+              ],
+            },
+          },
+        ] as const;
+        await new Promise((_resolve, reject) => {
+          if (signal.aborted) reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      })();
+    },
+  };
+  return { agent: agent as unknown as SupportAgent, signals };
+}
+
+/** pino logger writing JSON lines to memory. */
+function memoryLogger() {
+  const lines: Array<Record<string, unknown>> = [];
+  const logger = createLogger(
+    { LOG_LEVEL: "info" },
+    { write: (line: string) => void lines.push(JSON.parse(line)) },
+  );
+  return { logger, lines };
+}
+
+let cores: Core[] = [];
+
+async function setup(env: Partial<Env> = {}) {
+  const { logger, lines } = memoryLogger();
+  const core = await createCore(testEnv(env), { logger, models: { agent: fakeModel() } });
+  cores.push(core);
+  const stub = waitingAgent();
+  const activeRuns = new ActiveRuns();
+  const service = new ConversationsService({ ...core, supportAgent: stub.agent }, activeRuns);
+  return { core, service, activeRuns, signals: stub.signals, lines };
+}
+
+afterEach(async () => {
+  for (const core of cores) await core.close();
+  cores = [];
+});
+
+const otherUser: Identity = {
+  ...TEST_IDENTITY,
+  userId: "u2",
+  userIdHash: hmacId("u2", testEnv().REDACTION_HMAC_SECRET),
+};
+
+/** Resolves when the stand-in has yielded its element and the service wrote `tool_result`. */
+const runStarted = (target: FakeTarget) =>
+  vi.waitFor(() => {
+    expect(target.events().map((e) => e.event)).toContain("tool_result");
+  });
+
+describe("ConversationsService.streamMessage", () => {
+  it("aborts the run, frees the lease and stops writing when the client closes (RF3)", async () => {
+    const { core, service, signals, lines } = await setup();
+    const target = new FakeTarget();
+    const run = service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+    await runStarted(target);
+
+    const writesBeforeClose = target.writes.length;
+    target.emit("close");
+    await run;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(target.writes).toHaveLength(writesBeforeClose);
+    const lease = await core.ports.threadLease.acquire(
+      threadIds.conversation(TEST_IDENTITY, "c1"),
+      1_000,
+    );
+    expect(lease).not.toBeNull();
+
+    const turns = lines.filter((line) => line.msg === "conversation turn");
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({
+      requestId: TEST_REQUEST_ID,
+      conversationId: "c1",
+      tenantId: TEST_IDENTITY.tenantId,
+      userIdHash: TEST_IDENTITY.userIdHash,
+      model: core.env.MODEL,
+      outcome: "RUN_ABORTED",
+      durationMs: expect.any(Number),
+    });
+    expect(turns[0]).not.toHaveProperty("thread_id");
+    expect(turns[0]).not.toHaveProperty("threadId");
+    expect(JSON.stringify(turns[0])).not.toContain("Cześć");
+  });
+
+  it("clears the run timeout timer when the run ends early", async () => {
+    const runTimeoutMs = 987_654;
+    const { service } = await setup({ RUN_TIMEOUT_MS: runTimeoutMs });
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      const target = new FakeTarget();
+      const run = service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+      await runStarted(target);
+      target.emit("close");
+      await run;
+
+      const index = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === runTimeoutMs);
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(setTimeoutSpy.mock.results[index]?.value);
+    } finally {
+      setTimeoutSpy.mockRestore();
+      clearTimeoutSpy.mockRestore();
+    }
+  });
+
+  it("ends the stream with error RUN_ABORTED and done when the app shuts down", async () => {
+    const { service, activeRuns } = await setup();
+    const target = new FakeTarget();
+    const run = service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+    await runStarted(target);
+    expect(activeRuns.size).toBe(1);
+
+    activeRuns.abortAll("shutdown");
+    await run;
+
+    const events = target.events();
+    expect(events.map((e) => e.event)).toEqual(["tool_result", "error", "done"]);
+    expect(events[1]?.data).toEqual({
+      code: "RUN_ABORTED",
+      message: "Run aborted",
+      requestId: TEST_REQUEST_ID,
+    });
+    expect(activeRuns.size).toBe(0);
+  });
+
+  it("lets exactly one of two parallel messages of one conversation run (RF1)", async () => {
+    const { service, activeRuns } = await setup();
+    const first = new FakeTarget();
+    const second = new FakeTarget();
+    const results = await Promise.allSettled([
+      Promise.race([
+        service.streamMessage(TEST_IDENTITY, "c1", "a", first, TEST_REQUEST_ID),
+        runStarted(first),
+      ]),
+      Promise.race([
+        service.streamMessage(TEST_IDENTITY, "c1", "b", second, TEST_REQUEST_ID),
+        runStarted(second),
+      ]),
+    ]);
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect(toAppError((rejected[0] as PromiseRejectedResult).reason).code).toBe("THREAD_BUSY");
+    expect(activeRuns.size).toBe(1);
+    activeRuns.abortAll("test end");
+    await vi.waitFor(() => expect(activeRuns.size).toBe(0));
+  });
+
+  it("runs the same conversationId of two users in parallel", async () => {
+    const { service, activeRuns, signals } = await setup();
+    const first = new FakeTarget();
+    const second = new FakeTarget();
+    const runs = [
+      service.streamMessage(TEST_IDENTITY, "c1", "a", first, TEST_REQUEST_ID),
+      service.streamMessage(otherUser, "c1", "b", second, TEST_REQUEST_ID),
+    ];
+    await runStarted(first);
+    await runStarted(second);
+    expect(signals).toHaveLength(2);
+    activeRuns.abortAll("test end");
+    await Promise.all(runs);
+  });
+
+  it("ends the stream with error RUN_TIMEOUT after RUN_TIMEOUT_MS", async () => {
+    const { service } = await setup({ RUN_TIMEOUT_MS: 50 });
+    const target = new FakeTarget();
+    await service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+    const events = target.events();
+    expect(events.map((e) => e.event)).toEqual(["tool_result", "error", "done"]);
+    expect(events[1]?.data).toMatchObject({ code: "RUN_TIMEOUT", requestId: TEST_REQUEST_ID });
+  });
+
+  it("aborts the run and frees the lease when the client left before the stream opened", async () => {
+    const { core, service, signals, lines } = await setup({ RUN_TIMEOUT_MS: 200 });
+    const target = new FakeTarget();
+    target.destroyed = true;
+    await service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(target.writes).toEqual([]);
+    const lease = await core.ports.threadLease.acquire(
+      threadIds.conversation(TEST_IDENTITY, "c1"),
+      1_000,
+    );
+    expect(lease).not.toBeNull();
+    const turns = lines.filter((line) => line.msg === "conversation turn");
+    expect(turns).toHaveLength(1);
+    expect(turns[0]).toMatchObject({ outcome: "RUN_ABORTED" });
+  });
+
+  it("frees the lease when opening the stream throws", async () => {
+    const { core, service, signals } = await setup();
+    const target = new FakeTarget();
+    target.failFlush = true;
+    await expect(
+      service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID),
+    ).rejects.toThrow("socket gone");
+    expect(signals).toHaveLength(0);
+    const lease = await core.ports.threadLease.acquire(
+      threadIds.conversation(TEST_IDENTITY, "c1"),
+      1_000,
+    );
+    expect(lease).not.toBeNull();
+  });
+});

@@ -40,7 +40,7 @@ export interface SupportTurn {
  * One agent turn for one user message. The caller owns the time limit through `signal`: an abort
  * after the signal timed out becomes `RUN_TIMEOUT`, whatever error the provider SDK threw.
  * Usage and cost come from `RunUsageCollector`, one entry per model call.
- * S-03 adds streaming here.
+ * The streaming version is `streamSupportAgent` in `stream.ts`.
  */
 export async function askSupportAgent(
   deps: AskSupportAgentDeps,
@@ -66,26 +66,37 @@ export async function askSupportAgent(
       }),
     );
   } catch (error: unknown) {
-    const thrown = runTimeoutError(opts.signal, error);
-    // A run that throws has no `chat reply` log: this keeps the cost of the calls it made.
-    const { usage, costUsd, modelCalls } = collector.close();
-    try {
-      deps.logger.warn(
-        {
-          requestId,
-          model: deps.spec,
-          code: toAppError(thrown).code,
-          usage,
-          costUsd,
-          modelCalls,
-        },
-        "chat run failed",
-      );
-    } catch {
-      // A failing logger (e.g. a broken log stream) must not replace the run error.
-    }
-    throw thrown;
+    throw logFailedRun(deps, requestId, collector, runTimeoutError(opts.signal, error));
   }
 
   return { answer: finalizeSupportAnswer(state), ...collector.close() };
+}
+
+/**
+ * Closes the collector of a run that threw and logs `chat run failed`; returns `thrown`.
+ * A run that throws has no `chat reply` log: this keeps the cost of the calls it made.
+ */
+export function logFailedRun(
+  deps: AskSupportAgentDeps,
+  requestId: string,
+  collector: RunUsageCollector,
+  thrown: unknown,
+): unknown {
+  const { usage, costUsd, modelCalls } = collector.close();
+  try {
+    deps.logger.warn(
+      {
+        requestId,
+        model: deps.spec,
+        code: toAppError(thrown).code,
+        usage,
+        costUsd,
+        modelCalls,
+      },
+      "chat run failed",
+    );
+  } catch {
+    // A failing logger (e.g. a broken log stream) must not replace the run error.
+  }
+  return thrown;
 }

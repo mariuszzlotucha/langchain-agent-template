@@ -5,6 +5,7 @@ import type { Core, CoreOverrides } from "../composition.js";
 import { ChatModule } from "./chat/chat.module.js";
 import { ApiKeyIdentityGuard } from "./common/auth/api-key-identity.guard.js";
 import { resolveRequestId } from "./common/request-id.js";
+import { ConversationsModule } from "./conversations/conversations.module.js";
 import { CoreModule } from "./core.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { MeModule } from "./me/me.module.js";
@@ -28,6 +29,7 @@ export class AppModule {
         }),
         HealthModule,
         ChatModule,
+        ConversationsModule,
         MeModule,
       ],
       // Every route needs the API key and identity headers unless it has `@Public()`.

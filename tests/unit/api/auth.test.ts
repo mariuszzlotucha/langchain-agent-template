@@ -94,7 +94,7 @@ describe("API key identity guard on GET /v1/me", () => {
   });
 
   it("answers empty roles when x-user-roles is missing", async () => {
-    const res = await me(authHeaders());
+    const res = await me(authHeaders({ roles: [] }));
     expect(res.status).toBe(200);
     expect(((await res.json()) as { roles: string[] }).roles).toEqual([]);
   });

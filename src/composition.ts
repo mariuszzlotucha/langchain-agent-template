@@ -1,6 +1,7 @@
 import type { EmbeddingsInterface } from "@langchain/core/embeddings";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { Logger } from "pino";
+import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
 import { createSupportAgent, type SupportAgent } from "./agents/support/support.agent.js";
@@ -14,6 +15,7 @@ import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
+import type { ThreadLease } from "./ports/thread-lease.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
 
 /**
@@ -25,6 +27,12 @@ export interface CoreModels {
   utility: BaseChatModel;
   summary: BaseChatModel;
   fallback: BaseChatModel | null;
+}
+
+/** Infrastructure ports the API uses directly. `tickets` stays on `Core` for now. */
+export interface CorePorts {
+  /** One run per conversation thread; in memory until S-04 adds Postgres. */
+  readonly threadLease: ThreadLease;
 }
 
 /**
@@ -41,6 +49,7 @@ export interface Core {
   /** Token and cost of model replies; counts replies without `usage_metadata`. */
   readonly usage: UsageRecorder;
   readonly tickets: TicketRepository;
+  readonly ports: CorePorts;
   /** One agent per process on `models.agent`, without a checkpointer until S-04. */
   readonly supportAgent: SupportAgent;
   close(): Promise<void>;
@@ -52,6 +61,7 @@ export interface CoreOverrides {
   embeddings?: EmbeddingsInterface;
   prices?: ModelPriceTable;
   tickets?: TicketRepository;
+  threadLease?: ThreadLease;
   tracing?: Tracing;
   /** How long `close()` waits for the trace flush; `TRACING_FLUSH_TIMEOUT_MS` when unset. */
   tracingFlushTimeoutMs?: number;
@@ -127,6 +137,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
+  const ports: CorePorts = { threadLease: overrides.threadLease ?? new InMemoryThreadLease() };
   const supportAgent = createSupportAgent({
     model: models.agent,
     tickets,
@@ -154,6 +165,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     tracing,
     usage,
     tickets,
+    ports,
     supportAgent,
     async close() {
       if (closed) return;
