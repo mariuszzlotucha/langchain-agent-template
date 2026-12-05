@@ -21,6 +21,7 @@ import { toAppError } from "../../src/errors/app-error.js";
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { createUsageRecorder } from "../../src/observability/model-usage.js";
+import type { ScoredChunk } from "../../src/ports/vector-index.js";
 import { collectTurnSources } from "../../src/retrieval/citations.js";
 import { createMultiQueryTransform } from "../../src/retrieval/query-transforms.js";
 import { createRetriever } from "../../src/retrieval/retriever.js";
@@ -436,6 +437,56 @@ describe("support agent with the knowledge base", () => {
     expect(final.citations).toEqual([
       ZWROTY,
       { id: "S21", sourceId: "dostawa.md", chunkId: "dostawa.md#0a1b2c3d4e5f", title: "Dostawa" },
+    ]);
+  });
+
+  it("keeps source ids unique across turns of one thread and resolves earlier turns' citations", async () => {
+    const dostawa: ScoredChunk = {
+      chunkId: "dostawa.md#0a1b2c3d4e5f",
+      sourceId: "dostawa.md",
+      title: "Dostawa",
+      text: "Dostawa trwa 2 dni robocze.",
+      similarity: 0.9,
+    };
+    const model = fakeModel()
+      .respondWithTools([search("zwrot", "turn1_search")])
+      .respondWithTools([answerWith("Masz 14 dni [S1].", ["S1"], "turn1_answer")])
+      .respondWithTools([search("dostawa", "turn2_search")])
+      .respondWithTools([
+        answerWith("14 dni [S1], dostawa 2 dni [S21].", ["S1", "S21"], "turn2_answer"),
+      ]);
+    const retriever = createRetriever({
+      vectorIndex: new StaticVectorIndex((call) =>
+        call === 0 ? [...DEFAULT_KB_CHUNKS] : [dostawa],
+      ),
+      embeddings: new CountingEmbeddings(),
+      minScore: 0.3,
+      topK: 5,
+      tracingClient: null,
+    });
+    const agent = createSupportAgent({
+      model,
+      tickets: tickets(),
+      retriever,
+      checkpointer: new MemorySaver(),
+    });
+    const thread = { configurable: { thread_id: "two-turns" }, context: TEST_CONTEXT };
+
+    const first = await agent.invoke(userSays("Ile mam dni na zwrot?"), thread);
+    expect(finalizeSupportAnswer(first).citations).toEqual([ZWROTY]);
+
+    const second = await agent.invoke(userSays("A dostawa?"), thread);
+
+    const turnTwoResult = second.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "turn2_search",
+    );
+    expect(turnTwoResult?.text).toContain('id="S21"');
+    expect(turnTwoResult?.text).not.toContain('id="S1"');
+    const final = finalizeSupportAnswer(second);
+    expect(final.warnings).toEqual([]);
+    expect(final.citations.map((c) => [c.id, c.sourceId])).toEqual([
+      ["S1", "zwroty.md"],
+      ["S21", "dostawa.md"],
     ]);
   });
 

@@ -16,22 +16,23 @@ const SourceRefSchema = z.object({
 
 const ArtifactSchema = z.object({ sources: z.array(SourceRefSchema) });
 
-/** ToolMessages of source tools (`SOURCE_TOOL_NAMES`) after the last HumanMessage, in order. */
-function turnSourceResults(messages: readonly BaseMessage[]): ToolMessage[] {
-  const lastHuman = messages.findLastIndex((message) => HumanMessage.isInstance(message));
+/** ToolMessages of source tools (`SOURCE_TOOL_NAMES`) in `messages`, in order. */
+function sourceResults(messages: readonly BaseMessage[]): ToolMessage[] {
   return messages
-    .slice(lastHuman + 1)
     .filter((message): message is ToolMessage => ToolMessage.isInstance(message))
     .filter((message) => message.name !== undefined && SOURCE_TOOL_NAMES.includes(message.name));
 }
 
-/**
- * Sources the answer of this turn may cite, by id, in the order the searches returned them.
- * A result without a valid artifact (e.g. a tool error) adds nothing.
- */
-export function collectTurnSources(messages: readonly BaseMessage[]): Map<string, SourceRef> {
+/** ToolMessages of source tools after the last HumanMessage, in order. */
+function turnSourceResults(messages: readonly BaseMessage[]): ToolMessage[] {
+  const lastHuman = messages.findLastIndex((message) => HumanMessage.isInstance(message));
+  return sourceResults(messages.slice(lastHuman + 1));
+}
+
+/** Sources of `results` by id, in order. A result without a valid artifact adds nothing. */
+function sourcesById(results: readonly ToolMessage[]): Map<string, SourceRef> {
   const sources = new Map<string, SourceRef>();
-  for (const message of turnSourceResults(messages)) {
+  for (const message of results) {
     const artifact = ArtifactSchema.safeParse(message.artifact);
     if (!artifact.success) continue;
     for (const { url, ...source } of artifact.data.sources) {
@@ -39,6 +40,24 @@ export function collectTurnSources(messages: readonly BaseMessage[]): Map<string
     }
   }
   return sources;
+}
+
+/**
+ * Sources the searches of this turn returned, by id, in order.
+ * A result without a valid artifact (e.g. a tool error) adds nothing.
+ */
+export function collectTurnSources(messages: readonly BaseMessage[]): Map<string, SourceRef> {
+  return sourcesById(turnSourceResults(messages));
+}
+
+/**
+ * Sources the answer may cite: those of every turn in `messages`, by id, in order. The checkpointer
+ * keeps earlier turns' documents in context and ids are unique in the thread (`sourceIdOffset`),
+ * so an answer may cite a document from an earlier turn. Messages dropped from the state (e.g. by
+ * summarization) take their sources with them.
+ */
+export function collectThreadSources(messages: readonly BaseMessage[]): Map<string, SourceRef> {
+  return sourcesById(sourceResults(messages));
 }
 
 /**
@@ -56,11 +75,13 @@ export function turnSearchOutcome(
 /**
  * Citations checked in code (tasks 5.4, 10.6): known ids become their sources in the answer's
  * order without repeats; unknown ids are dropped with `UNKNOWN_CITATION`. An answer citing
- * nothing while the turn has sources gets `MISSING_CITATIONS`. `needsHuman` is the caller's.
+ * nothing while this turn has sources (`turnHasSources`, by default `sources` is not empty) gets
+ * `MISSING_CITATIONS`. `needsHuman` is the caller's.
  */
 export function validateCitations<Answer extends { citations: readonly string[] }>(
   answer: Answer,
   sources: ReadonlyMap<string, SourceRef>,
+  turnHasSources = sources.size > 0,
 ): { citations: SourceRef[]; warnings: CitationWarning[] } {
   const citations: SourceRef[] = [];
   let unknown = false;
@@ -71,6 +92,6 @@ export function validateCitations<Answer extends { citations: readonly string[] 
   }
   const warnings: CitationWarning[] = [];
   if (unknown) warnings.push("UNKNOWN_CITATION");
-  if (answer.citations.length === 0 && sources.size > 0) warnings.push("MISSING_CITATIONS");
+  if (answer.citations.length === 0 && turnHasSources) warnings.push("MISSING_CITATIONS");
   return { citations, warnings };
 }

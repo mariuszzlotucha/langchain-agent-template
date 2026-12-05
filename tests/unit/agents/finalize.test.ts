@@ -157,6 +157,35 @@ describe("finalizeSupportAnswer", () => {
       }),
     ).toEqual({ answer: "x", citations: [], needsHuman: true, warnings: ["MISSING_CITATIONS"] }));
 
+  it("resolves a citation of a source from an earlier turn of the thread", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          ...searchTurn([ZWROTY]),
+          new AIMessage("Masz 14 dni [S1]."),
+          new HumanMessage("A dalej?"),
+        ],
+        structuredResponse: { answer: "Jak mówiłem [S1].", citations: ["S1"], needsHuman: false },
+      }),
+    ).toEqual({
+      answer: "Jak mówiłem [S1].",
+      citations: [ZWROTY],
+      needsHuman: false,
+      warnings: [],
+    }));
+
+  it("gives no MISSING_CITATIONS when only an earlier turn had sources", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          ...searchTurn([ZWROTY]),
+          new AIMessage("Masz 14 dni [S1]."),
+          new HumanMessage("Dzięki"),
+        ],
+        structuredResponse: { answer: "Proszę.", citations: [], needsHuman: false },
+      }),
+    ).toEqual({ answer: "Proszę.", citations: [], needsHuman: false, warnings: [] }));
+
   it("requires a human when the search found nothing and the answer cites nothing", () =>
     expect(
       finalizeSupportAnswer({
@@ -194,10 +223,12 @@ describe("finalizeSupportAnswer", () => {
 describe("SupportAnswerSchema", () => {
   const answer = (citations: string[]) => ({ answer: "x", citations, needsHuman: false });
 
-  it("accepts source ids up to three digits", () =>
-    expect(SupportAnswerSchema.safeParse(answer(["S1", "S21", "S240"])).success).toBe(true));
+  it("accepts source ids up to four digits", () =>
+    expect(SupportAnswerSchema.safeParse(answer(["S1", "S21", "S1000", "S9999"])).success).toBe(
+      true,
+    ));
 
-  it.each([["S1000"], ["S"], ["s1"], ["1"]])("rejects the citation %s", (id) =>
+  it.each([["S10000"], ["S"], ["s1"], ["1"]])("rejects the citation %s", (id) =>
     expect(SupportAnswerSchema.safeParse(answer([id])).success).toBe(false),
   );
 });

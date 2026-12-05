@@ -41,12 +41,12 @@ describe("sourceIdOffset", () => {
   it("gives 20 ids to each call", () => expect(SOURCE_IDS_PER_CALL).toBe(20));
 
   it("numbers searches of one AIMessage in tool_calls order", () =>
-    expect([sourceIdOffset(messages, "c1"), sourceIdOffset(messages, "c2")]).toEqual([0, 20]));
+    expect([sourceIdOffset(messages, "c1"), sourceIdOffset(messages, "c2")]).toEqual([20, 40]));
 
   it("continues in the next AIMessage; get_ticket calls between them do not count", () =>
-    expect(sourceIdOffset(messages, "c3")).toBe(40));
+    expect(sourceIdOffset(messages, "c3")).toBe(60));
 
-  it("does not count calls from before the last HumanMessage", () =>
+  it("counts calls of earlier turns too, so ids are unique in the whole thread", () =>
     expect(sourceIdOffset(messages, "old")).toBe(0));
 
   it("gives 0 for an unknown tool call id", () => expect(sourceIdOffset(messages, "nope")).toBe(0));

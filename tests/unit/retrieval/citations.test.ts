@@ -1,6 +1,7 @@
 import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 import {
+  collectThreadSources,
   collectTurnSources,
   turnSearchOutcome,
   validateCitations,
@@ -73,6 +74,23 @@ describe("collectTurnSources", () => {
     ).toBe(0));
 });
 
+describe("collectThreadSources", () => {
+  it("collects sources of search results of every turn, in order", () => {
+    const messages: BaseMessage[] = [
+      new HumanMessage("stara tura"),
+      searchCall("old"),
+      searchResult("old", ["S1"]),
+      new HumanMessage("nowa tura"),
+      searchCall("c1"),
+      searchResult("c1", ["S21", "S22"]),
+      ticketResult("t1"),
+    ];
+    const collected = collectThreadSources(messages);
+    expect([...collected.keys()]).toEqual(["S1", "S21", "S22"]);
+    expect(collected.get("S1")).toEqual(ref("S1"));
+  });
+});
+
 describe("turnSearchOutcome", () => {
   it("is not_called without a search in this turn", () =>
     expect(
@@ -129,6 +147,11 @@ describe("validateCitations", () => {
     expect(
       validateCitations({ answer: "x", citations: [], needsHuman: false }, sources(["S1"])),
     ).toEqual({ citations: [], warnings: ["MISSING_CITATIONS"] }));
+
+  it("gives no MISSING_CITATIONS when only earlier turns have sources", () =>
+    expect(
+      validateCitations({ answer: "x", citations: [], needsHuman: false }, sources(["S1"]), false),
+    ).toEqual({ citations: [], warnings: [] }));
 
   it("gives no warning for no citations without sources", () =>
     expect(

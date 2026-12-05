@@ -51,4 +51,20 @@ describe("loadMarkdownDir", () => {
       await rm(outside, { recursive: true, force: true });
     }
   });
+
+  it("skips files inside a symbolically linked directory", async () => {
+    root = await mkdtemp(join(tmpdir(), "kb-"));
+    const outside = await mkdtemp(join(tmpdir(), "kb-outside-"));
+    try {
+      await writeFile(join(outside, "x.md"), "# Poza bazą\n");
+      await writeFile(join(root, "zwroty.md"), "# Zwroty\n");
+      await symlink(outside, join(root, "linked"), "dir");
+
+      const docs = await loadMarkdownDir(root);
+
+      expect(docs.map((d) => d.sourceId)).toEqual(["zwroty.md"]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
 });

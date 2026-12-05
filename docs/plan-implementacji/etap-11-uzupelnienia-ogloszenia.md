@@ -282,6 +282,12 @@ Zasady:
 - [ ] **Step 4:** Run `npm test` → PASS.
 - [ ] **Step 5: Commit** — `fix(tools): keep source ids unique across searches in one turn`
 
+**Stan po S-05 (2026-12-05, przegląd PR #17):** identyfikatory są unikalne w całym wątku, a nie tylko w turze. Agent rozmowy ma checkpointer, więc dokumenty z wcześniejszych tur zostają w kontekście modelu, a numeracja od `S1` w każdej turze dawała dwa różne fragmenty pod tym samym id. Kod różni się od opisu wyżej:
+- `sourceIdOffset` liczy wywołania narzędzi z `SOURCE_TOOL_NAMES` we wszystkich wiadomościach wątku (`runtime.state.messages`), nie tylko po ostatnim `HumanMessage`. Kolejność jak wyżej, także dla kilku wywołań w jednym `AIMessage` (RF12). Druga tura z wyszukiwaniem zaczyna więc od `S21`.
+- `finalizeSupportAnswer` sprawdza cytowania na źródłach całego wątku (`collectThreadSources`), więc odpowiedź może cytować dokument z wcześniejszej tury. `MISSING_CITATIONS` i `turnSearchOutcome` (`NO_RELEVANT_CONTEXT`) dalej patrzą tylko na bieżącą turę.
+- Regex cytowań to `^S\d{1,4}$`: długi wątek przekracza `S999`.
+- Wiadomości usunięte ze stanu (na przykład przez podsumowanie historii) znikają z numeracji i ze źródeł do cytowania razem ze swoimi dokumentami.
+
 ## Zadanie 11.3: Metryki Prometheus
 
 **Files:**

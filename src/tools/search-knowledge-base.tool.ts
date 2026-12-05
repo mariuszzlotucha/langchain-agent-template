@@ -27,7 +27,7 @@ const SearchKnowledgeBaseInput = z.object({ query: z.string().min(2).max(300) })
 
 /**
  * Searches the knowledge base of the run's tenant. The model gets the fragments as data
- * (`formatDocumentsForModel`) with ids unique in the turn (`sourceIdOffset`); the artifact keeps
+ * (`formatDocumentsForModel`) with ids unique in the thread (`sourceIdOffset`); the artifact keeps
  * their sources for the citation check. No results: `NO_RELEVANT_CONTEXT` and no sources.
  */
 export function createSearchKnowledgeBaseTool(deps: { retriever: Retriever }) {

@@ -1,6 +1,7 @@
 import { AIMessage, type BaseMessage, HumanMessage } from "@langchain/core/messages";
 import {
   type CitationWarning,
+  collectThreadSources,
   collectTurnSources,
   turnSearchOutcome,
   validateCitations,
@@ -12,7 +13,7 @@ export type AnswerWarning = "NO_STRUCTURED_RESPONSE" | CitationWarning | "NO_REL
 
 export interface FinalAnswer {
   answer: string;
-  /** Sources of this turn the answer cites, checked in code; never an id the turn did not have. */
+  /** Sources of the thread the answer cites, checked in code; never an id the thread did not have. */
   citations: SourceRef[];
   needsHuman: boolean;
   warnings: AnswerWarning[];
@@ -23,7 +24,8 @@ export const FALLBACK_ANSWER_TEXT =
 
 /**
  * The answer for the client. With `support_answer` its citations are checked against the sources
- * of this turn; `UNKNOWN_CITATION`, `MISSING_CITATIONS` and a turn whose searches found nothing
+ * of the whole thread (ids are unique in it, task 11.2); `MISSING_CITATIONS` looks only at the
+ * sources of this turn. `UNKNOWN_CITATION`, `MISSING_CITATIONS` and a turn whose searches found nothing
  * (`NO_RELEVANT_CONTEXT`, answer without citations) set `needsHuman`, otherwise the model does.
  * Without `support_answer` it falls back to the text of the last AIMessage of this turn (after the
  * last HumanMessage), cut to `SUPPORT_ANSWER_MAX_CHARS`, and without that text to
@@ -38,7 +40,8 @@ export function finalizeSupportAnswer(state: {
   if (structured) {
     const { citations, warnings } = validateCitations(
       structured,
-      collectTurnSources(state.messages),
+      collectThreadSources(state.messages),
+      collectTurnSources(state.messages).size > 0,
     );
     const contextMissing = noContext && citations.length === 0;
     return {
