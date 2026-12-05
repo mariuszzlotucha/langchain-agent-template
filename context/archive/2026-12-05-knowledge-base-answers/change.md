@@ -1,10 +1,10 @@
 ---
 change_id: knowledge-base-answers
 title: Odpowiedzi z bazy wiedzy z cytowanym źródłem
-status: impl_reviewed
+status: archived
 created: 2026-12-05
 updated: 2026-12-05
-archived_at: null
+archived_at: 2026-12-05T20:16:50Z
 ---
 
 ## Notes
