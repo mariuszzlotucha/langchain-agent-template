@@ -1,4 +1,4 @@
-import { AIMessage, AIMessageChunk, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 import type { SupportStreamChunk } from "../../../src/agents/support/stream.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
@@ -103,6 +103,25 @@ describe("mapStreamChunk", () => {
     expect(mapStreamChunk(["updates", { model_request: { messages: [message] } }])).toEqual([
       { type: "tool_call", data: { name: "get_ticket" } },
     ]);
+  });
+
+  it("maps only the last AIMessage of a model_request update that repeats the history", () => {
+    // With `toolStrategy` the final model_request update carries the whole turn again (probe).
+    const messages = [
+      new HumanMessage("Status T-1001?"),
+      new AIMessage({
+        content: "",
+        tool_calls: [{ id: "c1", name: "get_ticket", args: { ticketId: "T-1001" } }],
+      }),
+      new ToolMessage({ content: "{}", tool_call_id: "c1", name: "get_ticket" }),
+      new AIMessage({
+        content: "",
+        tool_calls: [{ id: "c2", name: SUPPORT_ANSWER_TOOL, args: { answer: "x" } }],
+      }),
+      new ToolMessage({ content: "ok", tool_call_id: "c2", name: SUPPORT_ANSWER_TOOL }),
+      new AIMessage('Returning structured response: {"answer":"x"}'),
+    ];
+    expect(mapStreamChunk(["updates", { model_request: { messages } }])).toEqual([]);
   });
 
   it("maps tool results without support_answer and with ok from status", () => {

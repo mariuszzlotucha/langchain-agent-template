@@ -1,0 +1,150 @@
+import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
+import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
+import { threadIds } from "../../../src/memory/thread-id.js";
+import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { authHeaders } from "../../support/auth-headers.js";
+import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { parseSse } from "../../support/sse.js";
+import { TEST_IDENTITY } from "../../support/test-identity.js";
+
+const MAX_INPUT_CHARS = 200;
+
+type ErrorBody = { error: { code: string; message: string; requestId: string } };
+
+const callTool = (name: string, args: Record<string, unknown>, id: string) =>
+  new AIMessage<StandardMessageStructure>({
+    content: "",
+    tool_calls: [{ name, args, id, type: "tool_call" }],
+  });
+
+/** Queues one agent turn: `get_ticket`, then `support_answer` with `answer`. */
+const answerAfterTicket = (model: FakeBuiltModel, answer: string) =>
+  model
+    .respond(callTool(TOOL_NAMES.getTicket, { ticketId: "T-1001" }, "c1"))
+    .respond(callTool(SUPPORT_ANSWER_TOOL, { answer, citations: [], needsHuman: false }, "c2"));
+
+describe("POST /v1/conversations/:conversationId/messages", () => {
+  let app: TestApp;
+  let model: FakeBuiltModel;
+
+  const post = (
+    conversationId: string,
+    body: unknown,
+    headers: Record<string, string> = authHeaders(),
+  ) =>
+    fetch(`${app.url}/v1/conversations/${conversationId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
+    });
+
+  beforeAll(async () => {
+    model = fakeModel();
+    app = await startTestApp({
+      env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS) },
+      core: { models: { agent: model } },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it("streams tool_call, tool_result, final and done for a ticket question", async () => {
+    answerAfterTicket(model, "T-1001 jest otwarty");
+    const res = await post("c-ticket", { message: "Jaki jest status T-1001?" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
+    const text = await res.text();
+    const events = parseSse(text);
+    expect(events.map((e) => e.event)).toEqual(["tool_call", "tool_result", "final", "done"]);
+    expect(events.map((e) => e.id)).toEqual([1, 2, 3, 4]);
+    expect(events[0]?.data).toEqual({ name: TOOL_NAMES.getTicket });
+    expect(events[1]?.data).toEqual({ name: TOOL_NAMES.getTicket, ok: true });
+    expect(events[2]?.data).toEqual({
+      answer: "T-1001 jest otwarty",
+      needsHuman: false,
+      warnings: [],
+    });
+    expect(text).not.toContain("Returning structured response");
+  });
+
+  it("frees the lease of the conversation after the run", async () => {
+    answerAfterTicket(model, "ok");
+    const res = await post("c-after", { message: "Status T-1001?" });
+    await res.text();
+    const threadId = threadIds.conversation(TEST_IDENTITY, "c-after");
+    await vi.waitFor(async () => {
+      const lease = await app.core.ports.threadLease.acquire(threadId, 1_000);
+      expect(lease).not.toBeNull();
+      await lease?.release();
+    });
+  });
+
+  it("answers 409 THREAD_BUSY as JSON when the conversation runs (RF1), without the model", async () => {
+    const threadId = threadIds.conversation(TEST_IDENTITY, "c-busy");
+    const lease = await app.core.ports.threadLease.acquire(threadId, 60_000);
+    try {
+      const before = model.callCount;
+      const res = await post("c-busy", { message: "Cześć" });
+      expect(res.status).toBe(409);
+      expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+      expect(((await res.json()) as ErrorBody).error.code).toBe("THREAD_BUSY");
+      expect(model.callCount).toBe(before);
+    } finally {
+      await lease?.release();
+    }
+  });
+
+  it("answers 403 FORBIDDEN as JSON without the support:agent role and leaves the lease free", async () => {
+    const before = model.callCount;
+    const res = await post("c-role", { message: "Cześć" }, authHeaders({ roles: [] }));
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("FORBIDDEN");
+    expect(model.callCount).toBe(before);
+    const lease = await app.core.ports.threadLease.acquire(
+      threadIds.conversation(TEST_IDENTITY, "c-role"),
+      1_000,
+    );
+    expect(lease).not.toBeNull();
+    await lease?.release();
+  });
+
+  it("answers 401 without the API key", async () => {
+    const { authorization: _key, ...withoutKey } = authHeaders();
+    const res = await post("c-key", { message: "Cześć" }, withoutKey);
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("UNAUTHENTICATED");
+  });
+
+  it.each([
+    ["a blank message", "c-valid", { message: "   " }],
+    [
+      "a message one character over MAX_INPUT_CHARS",
+      "c-valid",
+      { message: "a".repeat(MAX_INPUT_CHARS + 1) },
+    ],
+    ["a conversationId outside ID_SEGMENT", encodeURIComponent("a:b"), { message: "Cześć" }],
+  ])("rejects %s with 400 VALIDATION_FAILED without calling the model", async (_, id, body) => {
+    const before = model.callCount;
+    const res = await post(id, body);
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("VALIDATION_FAILED");
+    expect(model.callCount).toBe(before);
+  });
+
+  it("ends the stream with error (code and requestId) and done when the model fails (RF4)", async () => {
+    model.respond(Object.assign(new Error("provider failed"), { status: 429 }));
+    const res = await post("c-fail", { message: "Cześć" });
+    expect(res.status).toBe(200);
+    const events = parseSse(await res.text());
+    expect(events.map((e) => e.event)).toEqual(["error", "done"]);
+    expect(events[0]?.data).toEqual({
+      code: "UPSTREAM_UNAVAILABLE",
+      message: "Upstream service unavailable",
+      requestId: res.headers.get("x-request-id"),
+    });
+  });
+});

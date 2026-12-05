@@ -511,15 +511,15 @@ Trzy klocki w `src/api/`, testowane bez aplikacji:
 
 #### Automated
 
-- [x] 3.1 Testy `mapStreamChunk`, `SseWriter` i `ActiveRuns` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api`
-- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Testy `mapStreamChunk`, `SseWriter` i `ActiveRuns` przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api` — 9b7c823
+- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 9b7c823
 
 ### Phase 4: Endpoint rozmowy
 
 #### Automated
 
-- [ ] 4.1 Testy e2e i serwisu przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api/conversations`
-- [ ] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Testy e2e i serwisu przechodzą, po wcześniejszym FAIL: `npm test -- tests/unit/api/conversations`
+- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 

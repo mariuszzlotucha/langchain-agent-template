@@ -104,10 +104,14 @@ function mapInterrupts(update: unknown): SseEvent[] {
   return events;
 }
 
+/**
+ * Tool calls of the last `AIMessage` of the update only: with `toolStrategy` the final
+ * `model_request` update repeats the whole turn, so earlier tool calls would be sent again.
+ */
 function mapToolCalls(update: unknown): SseEvent[] {
-  return nodeMessages(update)
-    .filter((message) => AIMessage.isInstance(message))
-    .flatMap((message) => message.tool_calls ?? [])
+  const last = nodeMessages(update).findLast((message) => AIMessage.isInstance(message));
+  if (!AIMessage.isInstance(last)) return NONE;
+  return (last.tool_calls ?? [])
     .filter((call) => call.name !== SUPPORT_ANSWER_TOOL)
     .map((call) => ({ type: "tool_call", data: { name: call.name } }));
 }
