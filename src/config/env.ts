@@ -78,7 +78,13 @@ export const envSchema = z
     OPENAI_API_KEY: variable(z.string().optional()),
     ANTHROPIC_API_KEY: variable(z.string().optional()),
     OPENROUTER_API_KEY: variable(z.string().optional()),
-    DATABASE_URL: variable(z.url({ protocol: /^postgres(ql)?$/ })),
+    // memory: checkpointer, store, lease and idempotency in the process, lost on restart.
+    // Not allowed in production; postgres needs DATABASE_URL (superRefine).
+    PERSISTENCE: variable(z.enum(["memory", "postgres"]).default("postgres")),
+    // Required with PERSISTENCE=postgres (superRefine).
+    DATABASE_URL: variable(z.url({ protocol: /^postgres(ql)?$/ }).optional()),
+    // statement_timeout of every pool; migrations lift it in their own transaction.
+    DB_STATEMENT_TIMEOUT_MS: variable(int(100).default(15000)),
     API_KEY: variable(secret()),
     REDACTION_HMAC_SECRET: variable(secret()),
     LANGSMITH_TRACING: variable(flag()),
@@ -95,7 +101,7 @@ export const envSchema = z
     RETRIEVAL_MIN_SCORE: variable(z.coerce.number().min(0).max(1).default(0.3)),
     REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0).default(10000)),
     REFUND_MAX_AMOUNT_MINOR: variable(int(1).default(100000)),
-    // Tenant of the seed tickets in the in-memory repository (until S-04).
+    // Tenant of the seed tickets in the in-memory ticket repository.
     // A request with another x-tenant-id does not see them.
     SEED_TENANT_ID: variable(z.string().regex(ID_SEGMENT).default("t1")),
   })
@@ -156,6 +162,20 @@ export const envSchema = z
           });
         }
       }
+    }
+    if (env.PERSISTENCE === "postgres" && env.DATABASE_URL === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["DATABASE_URL"],
+        message: "is required when PERSISTENCE is postgres",
+      });
+    }
+    if (env.PERSISTENCE === "memory" && env.NODE_ENV === "production") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["PERSISTENCE"],
+        message: "must be postgres in production: memory loses conversations on restart",
+      });
     }
     if (env.REFUND_AUTO_APPROVE_LIMIT_MINOR > env.REFUND_MAX_AMOUNT_MINOR) {
       ctx.addIssue({

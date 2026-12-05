@@ -8,8 +8,11 @@ import {
 } from "@langchain/langgraph";
 import type pg from "pg";
 import type { Logger } from "pino";
+import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
+import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
+import { PgThreadLease } from "./adapters/pg-thread-lease.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
 import {
   createSupportAgent,
@@ -17,6 +20,11 @@ import {
   type SupportAgentDeps,
 } from "./agents/support/support.agent.js";
 import type { Env } from "./config/env.js";
+import {
+  createPgPool,
+  createPostgresCheckpointer,
+  createPostgresStore,
+} from "./memory/postgres.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
@@ -26,6 +34,7 @@ import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
+import type { IdempotencyStore } from "./ports/idempotency-store.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
 
@@ -42,13 +51,17 @@ export interface CoreModels {
 
 /** Infrastructure ports the API uses directly. `tickets` stays on `Core` for now. */
 export interface CorePorts {
-  /** One run per conversation thread; in memory until the Postgres adapter is wired in. */
+  /** One run per conversation thread: `PgThreadLease` with `PERSISTENCE=postgres`. */
   readonly threadLease: ThreadLease;
+  /** `Idempotency-Key` entries: `PgIdempotencyStore` with `PERSISTENCE=postgres`. */
+  readonly idempotency: IdempotencyStore;
 }
 
 /**
- * Conversation state. `pool` is the core's own Postgres pool, `null` without a database: then
- * `checkpointer` is a `MemorySaver` and `store` an `InMemoryStore`, both lost on restart.
+ * Conversation state. With `PERSISTENCE=postgres`, `pool` is the core's own Postgres pool,
+ * `checkpointer` a `PostgresSaver` on it and `store` a `PostgresStore` with its own pool. With
+ * `PERSISTENCE=memory`, `pool` is `null`, `checkpointer` a `MemorySaver` and `store` an
+ * `InMemoryStore`, both lost on restart.
  */
 export interface CorePersistence {
   readonly pool: pg.Pool | null;
@@ -89,6 +102,7 @@ export interface CoreOverrides {
   prices?: ModelPriceTable;
   tickets?: TicketRepository;
   threadLease?: ThreadLease;
+  idempotency?: IdempotencyStore;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
   tracing?: Tracing;
@@ -156,6 +170,67 @@ function buildEmbeddings(env: Env): EmbeddingsInterface {
   });
 }
 
+/** Resources the core opened itself; `close()` releases only these, never an override. */
+interface OwnedResources {
+  pool: pg.Pool | null;
+  store: BaseStore | null;
+}
+
+/** Ports and persistence for `env.PERSISTENCE`; each override replaces its default. */
+async function createPersistence(
+  env: Env,
+  overrides: CoreOverrides,
+): Promise<{ ports: CorePorts; persistence: CorePersistence; owned: OwnedResources }> {
+  if (env.PERSISTENCE === "memory") {
+    return {
+      ports: {
+        threadLease: overrides.threadLease ?? new InMemoryThreadLease(),
+        idempotency: overrides.idempotency ?? new InMemoryIdempotencyStore(),
+      },
+      persistence: {
+        pool: null,
+        checkpointer: overrides.checkpointer ?? new MemorySaver(),
+        store: overrides.store ?? new InMemoryStore(),
+      },
+      owned: { pool: null, store: null },
+    };
+  }
+  // loadEnv requires DATABASE_URL with PERSISTENCE=postgres; Env still types it as optional.
+  const databaseUrl = env.DATABASE_URL;
+  if (databaseUrl === undefined) throw new Error("DATABASE_URL is required with postgres");
+  const options = { statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS };
+  const pool = createPgPool(databaseUrl, options);
+  let store: BaseStore;
+  let ownedStore: BaseStore | null = null;
+  if (overrides.store === undefined) {
+    const postgresStore = createPostgresStore(databaseUrl, options);
+    try {
+      await postgresStore.start();
+    } catch (error: unknown) {
+      // Close the store's own pool and ours before rethrowing, so a failed start leaks nothing.
+      await postgresStore.stop().catch(() => {});
+      await pool.end().catch(() => {});
+      throw error;
+    }
+    store = postgresStore;
+    ownedStore = postgresStore;
+  } else {
+    store = overrides.store;
+  }
+  return {
+    ports: {
+      threadLease: overrides.threadLease ?? new PgThreadLease(pool),
+      idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
+    },
+    persistence: {
+      pool,
+      checkpointer: overrides.checkpointer ?? createPostgresCheckpointer(pool),
+      store,
+    },
+    owned: { pool, store: ownedStore },
+  };
+}
+
 export async function createCore(env: Env, overrides: CoreOverrides = {}): Promise<Core> {
   const logger = overrides.logger ?? createLogger(env);
   // Models and embeddings may throw (provider SDKs check keys). Create resources that need
@@ -166,12 +241,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
-  const ports: CorePorts = { threadLease: overrides.threadLease ?? new InMemoryThreadLease() };
-  const persistence: CorePersistence = {
-    pool: null,
-    checkpointer: overrides.checkpointer ?? new MemorySaver(),
-    store: overrides.store ?? new InMemoryStore(),
-  };
+  const { ports, persistence, owned } = await createPersistence(env, overrides);
   const agentDeps: SupportAgentDeps = {
     model: models.agent,
     tickets,
@@ -211,8 +281,9 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     async close() {
       if (closed) return;
       closed = true;
-      // Close order: tracing first, then store.stop() and pool.end() (stage 4). A failed or
-      // slow flush loses traces only; the rest of close() always runs.
+      // Close order: tracing, then store.stop(), then pool.end(). Each step has its own try, so
+      // a failed or slow step never skips the next one. Never the checkpointer's end(): it ends
+      // the pool (ustalenie 17). Overrides belong to the caller and stay open.
       try {
         await flushWithTimeout(
           () => tracing.flush(),
@@ -221,6 +292,22 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       } catch (error: unknown) {
         const { stack: _stack, ...fields } = describeErrorForLog(error);
         logger.warn(fields, "tracing flush failed");
+      }
+      if (owned.store !== null) {
+        try {
+          await owned.store.stop();
+        } catch (error: unknown) {
+          const { stack: _stack, ...fields } = describeErrorForLog(error);
+          logger.warn(fields, "store stop failed");
+        }
+      }
+      if (owned.pool !== null) {
+        try {
+          await owned.pool.end();
+        } catch (error: unknown) {
+          const { stack: _stack, ...fields } = describeErrorForLog(error);
+          logger.warn(fields, "pool end failed");
+        }
       }
       logger.info({ missingUsageTotal: usage.missingUsageTotal }, "core closed");
     },

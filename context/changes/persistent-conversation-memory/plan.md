@@ -568,15 +568,15 @@ const IDEMPOTENCY_TTL_MS = 86_400_000;
 
 #### Automated
 
-- [x] 3.1 Kontrakty najpierw padają, potem przechodzą na obu implementacjach: `npm test && npm run test:integration`
-- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Kontrakty najpierw padają, potem przechodzą na obu implementacjach: `npm test && npm run test:integration` — 4c0f74a
+- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 4c0f74a
 
 ### Phase 4: Przełącznik i trwałość w rdzeniu
 
 #### Automated
 
-- [ ] 4.1 Testy env, rdzenia, gotowości i integracyjne z punktów 1–4 najpierw padają, potem przechodzą: `npm test && npm run test:integration`
-- [ ] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Testy env, rdzenia, gotowości i integracyjne z punktów 1–4 najpierw padają, potem przechodzą: `npm test && npm run test:integration`
+- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 #### Manual
 

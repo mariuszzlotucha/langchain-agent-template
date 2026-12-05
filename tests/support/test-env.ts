@@ -4,6 +4,8 @@ import { type Env, loadEnv } from "../../src/config/env.js";
 export function testEnvSource(): Record<string, string> {
   return {
     NODE_ENV: "test",
+    // No pool in unit tests; integration tests set postgres and the container's URL.
+    PERSISTENCE: "memory",
     MODEL: "openai:gpt-4.1-mini",
     EMBEDDING_MODEL: "openai:text-embedding-3-small",
     EMBEDDING_DIMENSIONS: "1536",
