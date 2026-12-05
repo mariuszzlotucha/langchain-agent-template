@@ -72,6 +72,18 @@ describe("replyOnce", () => {
     expect((error as AppError).cause).toBe(abortError);
   });
 
+  it("keeps a provider error thrown just as the run time limit passed", async () => {
+    const controller = new AbortController();
+    controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
+    const model = fakeModel().respond(rateLimit);
+    const error = await replyOnce({ model, spec: "openai:m", usage: usage() }, "Cześć", {
+      requestId: "req-1",
+      signal: controller.signal,
+    }).catch((e: unknown) => e);
+    expect(error).toBe(rateLimit);
+  });
+
   it("keeps an abort by the caller as it is", async () => {
     const controller = new AbortController();
     controller.abort();
