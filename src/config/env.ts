@@ -49,7 +49,15 @@ export const envSchema = z
     SUMMARY_MODEL: variable(model().optional()),
     FALLBACK_MODEL: variable(model().optional()),
     JUDGE_MODEL: variable(model().optional()),
+    // MODEL_TIMEOUT_MS is the main role's timeout. Unset role timeouts take it in loadEnv.
     MODEL_TIMEOUT_MS: variable(int(1000).default(60000)),
+    SUMMARY_TIMEOUT_MS: variable(int(1000).optional()),
+    FALLBACK_TIMEOUT_MS: variable(int(1000).optional()),
+    JUDGE_TIMEOUT_MS: variable(int(1000).optional()),
+    MODEL_MAX_TOKENS: variable(int(1, 64000).default(1024)),
+    SUMMARY_MAX_TOKENS: variable(int(1, 64000).default(512)),
+    FALLBACK_MAX_TOKENS: variable(int(1, 64000).default(1024)),
+    JUDGE_MAX_TOKENS: variable(int(1, 64000).default(1024)),
     MODEL_MAX_RETRIES: variable(int(0, 6).default(2)),
     RUN_TIMEOUT_MS: variable(int(5000).default(120000)),
     RECURSION_LIMIT: variable(int(5, 100).default(25)),
@@ -127,10 +135,23 @@ export const envSchema = z
     }
   });
 
-/** Parsed env with SUMMARY_MODEL and JUDGE_MODEL resolved to MODEL when unset. */
-export type Env = Omit<z.output<typeof envSchema>, "SUMMARY_MODEL" | "JUDGE_MODEL"> & {
+/**
+ * Parsed env with SUMMARY_MODEL and JUDGE_MODEL resolved to MODEL, and role timeouts resolved
+ * to MODEL_TIMEOUT_MS, when unset.
+ */
+export type Env = Omit<
+  z.output<typeof envSchema>,
+  | "SUMMARY_MODEL"
+  | "JUDGE_MODEL"
+  | "SUMMARY_TIMEOUT_MS"
+  | "FALLBACK_TIMEOUT_MS"
+  | "JUDGE_TIMEOUT_MS"
+> & {
   SUMMARY_MODEL: string;
   JUDGE_MODEL: string;
+  SUMMARY_TIMEOUT_MS: number;
+  FALLBACK_TIMEOUT_MS: number;
+  JUDGE_TIMEOUT_MS: number;
 };
 
 export class ConfigError extends Error {
@@ -182,6 +203,9 @@ export function loadEnv(source: Record<string, string | undefined>): Env {
       ...data,
       SUMMARY_MODEL: data.SUMMARY_MODEL ?? data.MODEL,
       JUDGE_MODEL: data.JUDGE_MODEL ?? data.MODEL,
+      SUMMARY_TIMEOUT_MS: data.SUMMARY_TIMEOUT_MS ?? data.MODEL_TIMEOUT_MS,
+      FALLBACK_TIMEOUT_MS: data.FALLBACK_TIMEOUT_MS ?? data.MODEL_TIMEOUT_MS,
+      JUDGE_TIMEOUT_MS: data.JUDGE_TIMEOUT_MS ?? data.MODEL_TIMEOUT_MS,
     };
   }
   const issues = result.error.issues.map((issue) => {

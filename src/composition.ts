@@ -5,6 +5,7 @@ import type { Env } from "./config/env.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
+import { type ModelRoleSettings, modelRoleSettings } from "./models/roles.js";
 import { createLogger } from "./observability/logger.js";
 
 /**
@@ -38,25 +39,29 @@ export interface CoreOverrides {
 
 /** Builds only the models not overridden. No network calls: startup does not depend on providers. */
 async function createModels(env: Env, overrides: Partial<CoreModels> = {}): Promise<CoreModels> {
-  const chatModel = (spec: string, maxRetries: number) => {
+  const chatModel = ({ spec, maxTokens, timeoutMs }: ModelRoleSettings, maxRetries: number) => {
     const apiKey = apiKeyFor(env, spec);
     return createChatModel(spec, {
-      timeoutMs: env.MODEL_TIMEOUT_MS,
+      timeoutMs,
       maxRetries,
+      maxTokens,
       ...(apiKey === undefined ? {} : { apiKey }),
     });
   };
-  const fallbackSpec = env.FALLBACK_MODEL;
+  const main = modelRoleSettings(env, "main");
+  const fallback = modelRoleSettings(env, "fallback");
   return {
-    agent: overrides.agent ?? (await chatModel(env.MODEL, 0)),
-    utility: overrides.utility ?? (await chatModel(env.MODEL, env.MODEL_MAX_RETRIES)),
-    summary: overrides.summary ?? (await chatModel(env.SUMMARY_MODEL, env.MODEL_MAX_RETRIES)),
+    agent: overrides.agent ?? (await chatModel(main, 0)),
+    utility: overrides.utility ?? (await chatModel(main, env.MODEL_MAX_RETRIES)),
+    summary:
+      overrides.summary ??
+      (await chatModel(modelRoleSettings(env, "summary"), env.MODEL_MAX_RETRIES)),
     fallback:
       overrides.fallback !== undefined
         ? overrides.fallback
-        : fallbackSpec === undefined
+        : fallback === null
           ? null
-          : await chatModel(fallbackSpec, 0),
+          : await chatModel(fallback, 0),
   };
 }
 

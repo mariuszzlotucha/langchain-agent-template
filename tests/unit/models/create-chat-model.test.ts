@@ -5,8 +5,9 @@ import { ChatOpenRouter } from "@langchain/openrouter";
 import { ConfigurableModel } from "langchain/chat_models/universal";
 import { describe, expect, it } from "vitest";
 import { createChatModel } from "../../../src/models/create-chat-model.js";
+import { TimedChatOpenRouter } from "../../../src/models/timed-chat-openrouter.js";
 
-const options = { timeoutMs: 1234, maxRetries: 3, apiKey: "sk-test-key" };
+const options = { timeoutMs: 1234, maxRetries: 3, maxTokens: 321, apiKey: "sk-test-key" };
 
 /** `initChatModel` wraps the provider model; returns the concrete instance without network. */
 async function concrete(model: BaseChatModel): Promise<BaseChatModel> {
@@ -26,6 +27,7 @@ describe("createChatModel", () => {
     if (!(model instanceof ChatOpenAI)) return;
     expect(model.model).toBe("gpt-4.1-mini");
     expect(model.timeout).toBe(1234);
+    expect(model.maxTokens).toBe(321);
     expect(model.apiKey).toBe("sk-test-key");
     expect(maxRetriesOf(model)).toBe(3);
   });
@@ -36,6 +38,7 @@ describe("createChatModel", () => {
     if (!(model instanceof ChatAnthropic)) return;
     expect(model.model).toBe("claude-sonnet-4-5");
     expect(model.clientOptions.timeout).toBe(1234);
+    expect(model.maxTokens).toBe(321);
     expect(model.apiKey).toBe("sk-test-key");
     expect(maxRetriesOf(model)).toBe(3);
   });
@@ -47,6 +50,14 @@ describe("createChatModel", () => {
     expect(model.model).toBe("anthropic/claude-sonnet-4.5");
     expect(model.apiKey).toBe("sk-test-key");
     expect(maxRetriesOf(model)).toBe(3);
+  });
+
+  it("openrouter: TimedChatOpenRouter with max tokens and timeout", async () => {
+    const model = await createChatModel("openrouter:anthropic/claude-sonnet-4.5", options);
+    expect(model).toBeInstanceOf(TimedChatOpenRouter);
+    if (!(model instanceof TimedChatOpenRouter)) return;
+    expect(model.maxTokens).toBe(321);
+    expect(model.timeoutMs).toBe(1234);
   });
 
   it.each([

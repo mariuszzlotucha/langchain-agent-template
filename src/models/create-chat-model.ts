@@ -1,11 +1,12 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { ChatOpenRouter } from "@langchain/openrouter";
 import { initChatModel } from "langchain";
 import { parseModelSpec } from "./providers.js";
+import { TimedChatOpenRouter } from "./timed-chat-openrouter.js";
 
 export interface ChatModelOptions {
   timeoutMs: number;
   maxRetries: number;
+  maxTokens: number;
   apiKey?: string;
   temperature?: number;
 }
@@ -21,9 +22,10 @@ export async function createChatModel(
   options: ChatModelOptions,
 ): Promise<BaseChatModel> {
   const { provider, model } = parseModelSpec(spec);
-  const { timeoutMs, maxRetries, apiKey, temperature } = options;
+  const { timeoutMs, maxRetries, maxTokens, apiKey, temperature } = options;
   const common = {
     maxRetries,
+    maxTokens,
     ...(apiKey === undefined ? {} : { apiKey }),
     ...(temperature === undefined ? {} : { temperature }),
   };
@@ -36,9 +38,9 @@ export async function createChatModel(
       // ChatAnthropic has no top-level `timeout`; the SDK client takes it in milliseconds.
       return initChatModel(spec, { ...common, clientOptions: { timeout: timeoutMs } });
     case "openrouter":
-      // ChatOpenRouter 0.4.27 has no `timeout` field, so timeoutMs is not applied here.
-      // Until S-10 the run is bounded by RUN_TIMEOUT_MS through `signal`. Do not wrap the
-      // model in withConfig: that returns a RunnableBinding, not a BaseChatModel.
-      return new ChatOpenRouter({ model, ...common });
+      // ChatOpenRouter 0.4.27 has no `timeout` field, so the subclass adds one through
+      // `signal`. Unlike OpenAI and Anthropic, it bounds the whole call with retries.
+      // Do not wrap the model in withConfig: that returns a RunnableBinding, not a BaseChatModel.
+      return new TimedChatOpenRouter({ model, ...common }, timeoutMs);
   }
 }

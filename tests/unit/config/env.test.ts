@@ -95,6 +95,42 @@ describe("loadEnv", () => {
     });
   });
 
+  describe("model roles", () => {
+    it("applies per-role max tokens defaults", () => {
+      const env = loadEnv(base);
+      expect([
+        env.MODEL_MAX_TOKENS,
+        env.SUMMARY_MAX_TOKENS,
+        env.FALLBACK_MAX_TOKENS,
+        env.JUDGE_MAX_TOKENS,
+      ]).toEqual([1024, 512, 1024, 1024]);
+    });
+
+    it("empty role timeouts take MODEL_TIMEOUT_MS", () => {
+      const env = loadEnv({
+        ...base,
+        MODEL_TIMEOUT_MS: "45000",
+        SUMMARY_TIMEOUT_MS: "",
+        FALLBACK_TIMEOUT_MS: "",
+        JUDGE_TIMEOUT_MS: "",
+      });
+      expect([env.SUMMARY_TIMEOUT_MS, env.FALLBACK_TIMEOUT_MS, env.JUDGE_TIMEOUT_MS]).toEqual([
+        45000, 45000, 45000,
+      ]);
+    });
+
+    it("keeps a role timeout when set", () =>
+      expect(loadEnv({ ...base, SUMMARY_TIMEOUT_MS: "5000" }).SUMMARY_TIMEOUT_MS).toBe(5000));
+
+    it("rejects MODEL_MAX_TOKENS=0", () =>
+      expect(() => loadEnv({ ...base, MODEL_MAX_TOKENS: "0" })).toThrow(/MODEL_MAX_TOKENS/));
+
+    it("rejects MAX_TOKENS above 64000 and role timeout below 1000", () => {
+      expect(() => loadEnv({ ...base, JUDGE_MAX_TOKENS: "64001" })).toThrow(/JUDGE_MAX_TOKENS/);
+      expect(() => loadEnv({ ...base, FALLBACK_TIMEOUT_MS: "999" })).toThrow(/FALLBACK_TIMEOUT_MS/);
+    });
+  });
+
   it("never echoes values in errors", () => {
     expect(() => loadEnv({ ...base, API_KEY: "short-secret-value" })).toThrow(ConfigError);
     try {
