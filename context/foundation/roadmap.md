@@ -60,7 +60,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-08 | langsmith-tracing              | zespół ogląda biegi w LangSmith bez surowych danych, połączone z logiem żądania | S-01      | MS-03        | done |
 | S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | done     |
 | S-09 | api-auth                       | tylko klient z kluczem API korzysta z endpointów rozmowy                    | S-02          | MS-05        | done |
-| S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | proposed |
+| S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | done |
 | S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | proposed |
 | S-05 | knowledge-base-answers         | pracownik dostaje odpowiedź z bazy wiedzy z cytowanym, sprawdzonym źródłem  | S-04          | MS-07        | proposed |
 | S-06 | refund-with-approval           | osoba zatwierdzająca akceptuje albo odrzuca zwrot, a zwrot wykonuje się dokładnie raz | S-04, S-09 | MS-08   | proposed |
@@ -210,7 +210,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Czy kształt elementów strumienia (ustalenie 19 głównego planu) jest taki sam u dostawców innych niż ten, na którym go sprawdzono? — Owner: team. Block: no.
 - **Risk:** Rozłączenie wykrywa tylko `res.on("close")` (ustalenie 13); test i sprawdzenie ręczne obejmują zamknięcie połączenia.
-- **Status:** proposed
+- **Status:** done
 
 ### S-04: Pamięć rozmowy
 
@@ -325,3 +325,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-02: pracownik pyta „Jaki jest status T-1001?” i dostaje odpowiedź agenta opartą na wyniku narzędzia `get_ticket`; po przekroczeniu limitu wywołań kolejna wiadomość w tej samej rozmowie działa.** — Archived 2026-12-05 → `context/archive/2026-12-05-agent-ticket-lookup/`. Lesson: —.
 - **S-08: zespół ogląda biegi w LangSmith, a dane osobowe i identyfikatory użytkownika są w nich zanonimizowane; każdy bieg ma `requestId`, więc łączy się z logiem żądania.** — Archived 2026-12-05 → `context/archive/2026-12-05-langsmith-tracing/`. Lesson: —.
 - **S-09: żądanie do endpointów rozmowy bez klucza API dostaje `401`, a tożsamość z guarda trafia do `thread_id` (`userIdHash`).** — Archived 2026-12-05 → `context/archive/2026-12-05-api-auth/`. Lesson: —.
+- **S-03: pracownik widzi tokeny, wywołania narzędzi i odpowiedź końcową na żywo, a zamknięcie karty przerywa bieg modelu; druga wiadomość w trakcie biegu dostaje `409 THREAD_BUSY`.** — Archived 2026-12-05 → `context/archive/2026-12-05-streamed-conversation/`. Lesson: —.
