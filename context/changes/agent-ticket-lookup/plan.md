@@ -409,17 +409,17 @@ Jedno pytanie o ticket to zwykle 2 wywołania modelu (narzędzie, potem `support
 
 #### Automated
 
-- [x] 1.1 Testy domeny, repozytorium i `get_ticket` najpierw FAIL, potem PASS: `npm test`
-- [x] 1.2 Test architektury przechodzi (domena bez LangChain): `npm test`
-- [x] 1.3 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy domeny, repozytorium i `get_ticket` najpierw FAIL, potem PASS: `npm test` — 1108629
+- [x] 1.2 Test architektury przechodzi (domena bez LangChain): `npm test` — 1108629
+- [x] 1.3 Bramka zielona: `npm run typecheck && npm run lint && npm test` — 1108629
 
 ### Phase 2: Agent, limity i odpowiedź końcowa
 
 #### Automated
 
-- [ ] 2.1 Testy agenta, stosu, `finalizeSupportAnswer` i `toAppError` najpierw FAIL, potem PASS: `npm test`
-- [ ] 2.2 Test [RF11]: po przekroczeniu limitu następny bieg w tym samym wątku działa: `npm test`
-- [ ] 2.3 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy agenta, stosu, `finalizeSupportAnswer` i `toAppError` najpierw FAIL, potem PASS: `npm test`
+- [x] 2.2 Test [RF11]: po przekroczeniu limitu następny bieg w tym samym wątku działa: `npm test`
+- [x] 2.3 Bramka zielona: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 3: Endpoint woła agenta
 

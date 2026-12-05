@@ -108,12 +108,15 @@ function classify(error: unknown): AppError {
   }
   const name = field(error, "name");
   const status = field(error, "status");
+  // Rule 4: GraphRecursionError, ToolCallLimitExceededError and ModelCallLimitMiddlewareError.
   // Name fallback: instanceof fails if a second copy of the package is installed.
+  // ModelCallLimitMiddlewareError matches by name only: langchain does not export its class.
   if (
     error instanceof GraphRecursionError ||
     error instanceof ToolCallLimitExceededError ||
     name === "GraphRecursionError" ||
-    name === "ToolCallLimitExceededError"
+    name === "ToolCallLimitExceededError" ||
+    name === "ModelCallLimitMiddlewareError"
   ) {
     return new AppError("RUN_LIMIT_EXCEEDED", "Run limit exceeded", undefined, cause);
   }
