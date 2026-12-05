@@ -1,0 +1,57 @@
+import type { EmbeddingsInterface } from "@langchain/core/embeddings";
+import type { Client } from "langsmith";
+import { traceable } from "langsmith/traceable";
+import type { RetrievalResult, Retriever } from "../ports/retriever.js";
+import type { VectorIndex } from "../ports/vector-index.js";
+import { reciprocalRankFusion } from "./fusion.js";
+import { applyQualityGate } from "./quality-gate.js";
+import type { QueryTransform } from "./query-transforms.js";
+
+export interface RetrieverDeps {
+  vectorIndex: VectorIndex;
+  embeddings: EmbeddingsInterface;
+  /** Without it only the query itself is searched. */
+  transform?: QueryTransform;
+  minScore: number;
+  /** Chunks kept after the quality gate; each query searches `topK * 2`. */
+  topK: number;
+  tracingClient: Client | null;
+}
+
+/**
+ * Pipeline: transform → one `embedDocuments` for all queries → `search` with `k = topK * 2` per
+ * query → RRF → quality gate. With a tracing client the run is a LangSmith `retriever` run whose
+ * outputs carry only the status and chunk ids, never chunk text.
+ */
+export function createRetriever(deps: RetrieverDeps): Retriever {
+  const run = async (query: string, tenantId: string): Promise<RetrievalResult> => {
+    const queries = deps.transform === undefined ? [query] : await deps.transform(query);
+    const vectors = await deps.embeddings.embedDocuments(queries);
+    const k = deps.topK * 2;
+    const rankings = await Promise.all(
+      vectors.map((vector) => deps.vectorIndex.search(vector, { tenantId, k })),
+    );
+    return applyQualityGate(reciprocalRankFusion(rankings), {
+      minScore: deps.minScore,
+      maxChunks: deps.topK,
+    });
+  };
+
+  // No client means tracing is off: no wrapper, so no run can reach LangSmith through a default
+  // client without the anonymizer.
+  const traced =
+    deps.tracingClient === null
+      ? run
+      : traceable(run, {
+          name: "retrieve",
+          run_type: "retriever",
+          client: deps.tracingClient,
+          tracingEnabled: true,
+          processOutputs: (outputs) => ({
+            status: outputs.status,
+            chunkIds: outputs.chunks.map((chunk) => chunk.chunkId),
+          }),
+        });
+
+  return { retrieve: (query, options) => traced(query, options.tenantId) };
+}
