@@ -87,6 +87,8 @@ export class SseWriter {
     for (const listener of this.listeners) listener();
   }
 
+  // Ignores `write()` returning `false` (no backpressure): a slow client buffers the run's output
+  // in memory. Output is bounded by the model's limits; revisit with rate limits (S-10).
   private write(chunk: string): void {
     if (!this.isClosed) this.target.write(chunk);
   }

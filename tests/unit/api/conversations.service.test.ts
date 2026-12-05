@@ -153,6 +153,27 @@ describe("ConversationsService.streamMessage", () => {
     expect(JSON.stringify(turns[0])).not.toContain("Cześć");
   });
 
+  it("clears the run timeout timer when the run ends early", async () => {
+    const runTimeoutMs = 987_654;
+    const { service } = await setup({ RUN_TIMEOUT_MS: runTimeoutMs });
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      const target = new FakeTarget();
+      const run = service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+      await runStarted(target);
+      target.emit("close");
+      await run;
+
+      const index = setTimeoutSpy.mock.calls.findIndex(([, delay]) => delay === runTimeoutMs);
+      expect(index).toBeGreaterThanOrEqual(0);
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(setTimeoutSpy.mock.results[index]?.value);
+    } finally {
+      setTimeoutSpy.mockRestore();
+      clearTimeoutSpy.mockRestore();
+    }
+  });
+
   it("ends the stream with error RUN_ABORTED and done when the app shuts down", async () => {
     const { service, activeRuns } = await setup();
     const target = new FakeTarget();

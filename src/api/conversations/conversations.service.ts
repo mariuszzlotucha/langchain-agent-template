@@ -47,6 +47,7 @@ export class ConversationsService {
     const writer = new SseWriter(target);
     let opened = false;
     let unregister: (() => void) | undefined;
+    let runTimer: ReturnType<typeof setTimeout> | undefined;
     let outcome = "completed";
     let turn: SupportTurn | undefined;
     try {
@@ -57,7 +58,14 @@ export class ConversationsService {
       unregister = this.activeRuns.register(controller);
       // A client gone before `open()` emits no `close` event: abort the run here instead.
       if (writer.closed) controller.abort(new DOMException("Client closed", "AbortError"));
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(env.RUN_TIMEOUT_MS)]);
+      // Own timer instead of `AbortSignal.timeout`, so `finally` can clear it when the run ends early.
+      // The `TimeoutError` reason keeps the `RUN_TIMEOUT` mapping in `streamSupportAgent`.
+      const timeout = new AbortController();
+      runTimer = setTimeout(
+        () => timeout.abort(new DOMException("Run timed out", "TimeoutError")),
+        env.RUN_TIMEOUT_MS,
+      );
+      const signal = AbortSignal.any([controller.signal, timeout.signal]);
       try {
         turn = await streamSupportAgent(
           { agent: supportAgent, spec: env.MODEL, usage, callbacks: tracing.callbacks, logger },
@@ -84,6 +92,7 @@ export class ConversationsService {
       outcome = toAppError(error).code;
       throw error;
     } finally {
+      clearTimeout(runTimer);
       if (opened) {
         writer.send({ type: "done", data: {} });
         writer.close();
