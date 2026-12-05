@@ -545,8 +545,8 @@ const IDEMPOTENCY_TTL_MS = 86_400_000;
 
 #### Automated
 
-- [x] 1.1 Testy pamięci z punktu 4 najpierw padają, potem przechodzą: `npm test`
-- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy pamięci z punktu 4 najpierw padają, potem przechodzą: `npm test` — e0729ab
+- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — e0729ab
 
 #### Manual
 
@@ -556,8 +556,8 @@ const IDEMPOTENCY_TTL_MS = 86_400_000;
 
 #### Automated
 
-- [ ] 2.1 Testy integracyjne z punktu 5 najpierw padają, potem przechodzą: `npm run test:integration`
-- [ ] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Testy integracyjne z punktu 5 najpierw padają, potem przechodzą: `npm run test:integration`
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 #### Manual
 
