@@ -353,8 +353,8 @@ Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dep
 
 #### Automated
 
-- [x] 4.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 4.2 Brak odwołań do `scripts/code-review` w dokumentach
+- [x] 4.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 7136ef4
+- [x] 4.2 Brak odwołań do `scripts/code-review` w dokumentach — 7136ef4
 
 #### Manual
 
