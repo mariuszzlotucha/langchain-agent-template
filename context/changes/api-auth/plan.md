@@ -250,9 +250,9 @@ Czat bierze tożsamość z guarda. Kontekst narzędzi i metadane biegu niosą te
 
 #### Automated
 
-- [x] 1.1 Nowe testy z `auth.test.ts`, `assert-role.test.ts` i `identity.test.ts` najpierw nie przechodzą
-- [x] 1.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 1.3 Test architektury przechodzi bez zmian reguł
+- [x] 1.1 Nowe testy z `auth.test.ts`, `assert-role.test.ts` i `identity.test.ts` najpierw nie przechodzą — 1c9b45e
+- [x] 1.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — 1c9b45e
+- [x] 1.3 Test architektury przechodzi bez zmian reguł — 1c9b45e
 
 #### Manual
 
@@ -262,9 +262,9 @@ Czat bierze tożsamość z guarda. Kontekst narzędzi i metadane biegu niosą te
 
 #### Automated
 
-- [ ] 2.1 Nowy test metadanych najpierw nie przechodzi
-- [ ] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 2.3 W `src/` nie ma kontekstu demo
+- [x] 2.1 Nowy test metadanych najpierw nie przechodzi
+- [x] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.3 W `src/` nie ma kontekstu demo
 
 #### Manual
 

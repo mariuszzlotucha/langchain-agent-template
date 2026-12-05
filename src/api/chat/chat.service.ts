@@ -1,7 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { askSupportAgent } from "../../agents/support/ask.js";
 import type { Core } from "../../composition.js";
-import { demoToolContext } from "../../tools/tool-context.js";
+import type { Identity } from "../../domain/identity.js";
+import { toolContextFor } from "../../tools/tool-context.js";
 import { CORE } from "../tokens.js";
 import type { ChatResponse } from "./dto.js";
 
@@ -10,7 +11,7 @@ export class ChatService {
   constructor(@Inject(CORE) private readonly core: Core) {}
 
   /** Errors reach `AppExceptionFilter` unwrapped; `RUN_TIMEOUT_MS` aborts the whole run. */
-  async reply(message: string, requestId: string): Promise<ChatResponse> {
+  async reply(message: string, identity: Identity, requestId: string): Promise<ChatResponse> {
     const { env, logger, supportAgent, tracing, usage } = this.core;
     const started = performance.now();
     const result = await askSupportAgent(
@@ -19,8 +20,7 @@ export class ChatService {
       {
         signal: AbortSignal.timeout(env.RUN_TIMEOUT_MS),
         recursionLimit: env.RECURSION_LIMIT,
-        // Until S-09: a fixed tenant instead of the identity from the guard.
-        context: demoToolContext(env.DEMO_TENANT_ID, requestId),
+        context: toolContextFor(identity, requestId),
       },
     );
     const durationMs = Math.round(performance.now() - started);
@@ -28,6 +28,8 @@ export class ChatService {
     logger.info(
       {
         requestId,
+        tenantId: identity.tenantId,
+        userIdHash: identity.userIdHash,
         model: env.MODEL,
         usage: result.usage,
         costUsd: result.costUsd,

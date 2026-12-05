@@ -1,11 +1,13 @@
-import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
+import { AIMessage, type StandardMessageStructure, ToolMessage } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
+import { hmacId } from "../../../src/observability/redact.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
+import { testEnv } from "../../support/test-env.js";
 
 const MAX_INPUT_CHARS = 200;
 /** MODEL from `testEnv()`; the price table makes the logged cost a number. */
@@ -77,7 +79,7 @@ describe("POST /v1/chat", () => {
     expect(res.headers.get("x-request-id")).toBeTruthy();
   });
 
-  it("logs chat reply with requestId, model, summed usage and cost, duration and calls", async () => {
+  it("logs chat reply with requestId, tenant, user hash, model, summed usage and cost, duration and calls", async () => {
     const info = vi.spyOn(app.core.logger, "info");
     try {
       answerAfterTicket(model, "Hej");
@@ -86,6 +88,8 @@ describe("POST /v1/chat", () => {
       const call = info.mock.calls.find((args) => args[1] === "chat reply");
       expect(call?.[0]).toEqual({
         requestId: res.headers.get("x-request-id"),
+        tenantId: "t1",
+        userIdHash: hmacId("u1", testEnv().REDACTION_HMAC_SECRET),
         model: SPEC,
         usage: { inputTokens: 20, outputTokens: 10, cacheReadTokens: 0 },
         costUsd: expect.closeTo((2 * (10 * 0.4 + 5 * 1.6)) / 1_000_000, 12),
@@ -203,14 +207,34 @@ describe("POST /v1/chat with tracing callbacks", () => {
     answerAfterTicket(model, "T-1001 jest otwarty");
     const res = await fetch(`${app.url}/v1/chat`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-request-id": requestId, ...authHeaders() },
+      headers: {
+        "content-type": "application/json",
+        "x-request-id": requestId,
+        ...authHeaders({ tenantId: "t1", userId: "u-meta" }),
+      },
       body: JSON.stringify({ message: "Jaki jest status T-1001?" }),
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("x-request-id")).toBe(requestId);
     expect(recording.starts.map((s) => s.kind)).toEqual(["chat_model", "tool", "chat_model"]);
+    const userIdHash = hmacId("u-meta", testEnv().REDACTION_HMAC_SECRET);
     for (const start of recording.starts) {
-      expect(start.metadata).toMatchObject({ requestId, tenantId: app.core.env.DEMO_TENANT_ID });
+      expect(start.metadata).toMatchObject({ requestId, tenantId: "t1", userIdHash });
     }
+  });
+
+  it("does not show seed tickets of t1 to another tenant", async () => {
+    answerAfterTicket(model, "Nie znalazłem T-1001");
+    const res = await fetch(`${app.url}/v1/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders({ tenantId: "t2" }) },
+      body: JSON.stringify({ message: "Jaki jest status T-1001?" }),
+    });
+    expect(res.status).toBe(200);
+    const lastCall = model.calls.at(-1);
+    const toolResult = lastCall?.messages.find(
+      (m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "c1",
+    );
+    expect(toolResult?.content).toBe("TICKET_NOT_FOUND");
   });
 });
