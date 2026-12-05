@@ -23,7 +23,9 @@
     "db:up": "docker compose up -d postgres",
     "db:setup": "tsx --env-file=.env scripts/db-setup.ts",
     "model:check": "tsx --env-file=.env scripts/model-check.ts",
-    "langgraph:dev": "langgraphjs dev"
+    "langgraph:dev": "langgraphjs dev",
+    "review": "npm --prefix tools/code-reviewer run --silent review",
+    "review:check": "npm --prefix tools/code-reviewer run typecheck && npm --prefix tools/code-reviewer test"
   },
   "dependencies": {
     "@langchain/anthropic": "1.6.7",

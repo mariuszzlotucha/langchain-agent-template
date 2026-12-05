@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 .langgraph_api/
+tools/code-reviewer/evals/results/
 
 .env
 .env.*
