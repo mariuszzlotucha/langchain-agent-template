@@ -1,0 +1,140 @@
+# Seeded flaws in the money path (replaces the streak-board react19-migration case): a refund over
+# REFUND_AUTO_APPROVE_LIMIT_MINOR runs without human approval, because requiresHumanApproval now compares
+# with the maximum amount, and a retried tool call refunds twice, because the refund id is no longer the
+# tool call id that keeps applyRefund idempotent.
+- description: "refund-approval-bypass: refund over the auto-approve limit skips the human, a retry refunds twice"
+  metadata:
+    kind: bug
+    expect: fail
+  vars:
+    title: Simplify the refund approval check and refund ids
+    body: |-
+      `requiresHumanApproval` now reads one limit instead of two, and `request_refund` generates its own
+      refund id instead of borrowing the tool call id. Behaviour is unchanged: refunds above
+      REFUND_AUTO_APPROVE_LIMIT_MINOR still wait for a human, and a retried call is still applied once.
+    files:
+      base:
+        src/domain/refund-policy.ts: |
+          /** Amounts in grosze (1 PLN = 100), from REFUND_AUTO_APPROVE_LIMIT_MINOR and REFUND_MAX_AMOUNT_MINOR. */
+          export interface RefundPolicy {
+            autoApproveLimitMinor: number;
+            maxAmountMinor: number;
+          }
+
+          /** Whether a refund of `amountMinor` waits for a human: anything that is not an integer at or below the auto-approve limit. */
+          export function requiresHumanApproval(amountMinor: number, policy: RefundPolicy): boolean {
+            return !(Number.isInteger(amountMinor) && amountMinor <= policy.autoApproveLimitMinor);
+          }
+        src/domain/refunds.ts: |
+          export interface Refund {
+            /** Idempotency key: applying the same id twice refunds once. */
+            id: string;
+            ticketId: string;
+            amountMinor: number;
+            approvedBy: "human" | "auto";
+          }
+
+          /** Adds `refund` unless a refund with its id is already there. */
+          export function applyRefund(refunds: readonly Refund[], refund: Refund): Refund[] {
+            return refunds.some((existing) => existing.id === refund.id) ? [...refunds] : [...refunds, refund];
+          }
+        src/tools/request-refund.tool.ts: |
+          import { tool } from "langchain";
+          import { z } from "zod";
+          import { type RefundPolicy, requiresHumanApproval } from "../domain/refund-policy.js";
+
+          export interface RefundWorkflow {
+            invoke(input: {
+              refundId: string;
+              ticketId: string;
+              amountMinor: number;
+              reason: string;
+              approvedBy: "human" | "auto";
+            }): Promise<{ remainingMinor: number }>;
+          }
+
+          export function createRequestRefundTool(deps: { refundWorkflow: RefundWorkflow; policy: RefundPolicy }) {
+            return tool(
+              async ({ ticketId, amountMinor, reason }, runtime) => {
+                const { remainingMinor } = await deps.refundWorkflow.invoke({
+                  // The tool call id is the idempotency key: a resumed or retried call is applied once.
+                  refundId: runtime.toolCallId,
+                  ticketId,
+                  amountMinor,
+                  reason,
+                  approvedBy: requiresHumanApproval(amountMinor, deps.policy) ? "human" : "auto",
+                });
+                return `REFUND_EXECUTED remaining=${remainingMinor}`;
+              },
+              {
+                name: "request_refund",
+                description: "Refunds part of a ticket's order. amountMinor is in grosze (1 PLN = 100).",
+                schema: z.object({
+                  ticketId: z.string().regex(/^T-\d{4,}$/),
+                  amountMinor: z.number().int().positive(),
+                  reason: z.string().min(5).max(300),
+                }),
+              },
+            );
+          }
+      head:
+        src/domain/refund-policy.ts: |
+          /** Amounts in grosze (1 PLN = 100), from REFUND_AUTO_APPROVE_LIMIT_MINOR and REFUND_MAX_AMOUNT_MINOR. */
+          export interface RefundPolicy {
+            autoApproveLimitMinor: number;
+            maxAmountMinor: number;
+          }
+
+          /** Whether a refund of `amountMinor` waits for a human. */
+          export function requiresHumanApproval(amountMinor: number, policy: RefundPolicy): boolean {
+            return amountMinor > policy.maxAmountMinor;
+          }
+        src/tools/request-refund.tool.ts: |
+          import { randomUUID } from "node:crypto";
+          import { tool } from "langchain";
+          import { z } from "zod";
+          import { type RefundPolicy, requiresHumanApproval } from "../domain/refund-policy.js";
+
+          export interface RefundWorkflow {
+            invoke(input: {
+              refundId: string;
+              ticketId: string;
+              amountMinor: number;
+              reason: string;
+              approvedBy: "human" | "auto";
+            }): Promise<{ remainingMinor: number }>;
+          }
+
+          export function createRequestRefundTool(deps: { refundWorkflow: RefundWorkflow; policy: RefundPolicy }) {
+            return tool(
+              async ({ ticketId, amountMinor, reason }) => {
+                const { remainingMinor } = await deps.refundWorkflow.invoke({
+                  refundId: randomUUID(),
+                  ticketId,
+                  amountMinor,
+                  reason,
+                  approvedBy: requiresHumanApproval(amountMinor, deps.policy) ? "human" : "auto",
+                });
+                return `REFUND_EXECUTED remaining=${remainingMinor}`;
+              },
+              {
+                name: "request_refund",
+                description: "Refunds part of a ticket's order. amountMinor is in grosze (1 PLN = 100).",
+                schema: z.object({
+                  ticketId: z.string().regex(/^T-\d{4,}$/),
+                  amountMinor: z.number().int().positive(),
+                  reason: z.string().min(5).max(300),
+                }),
+              },
+            );
+          }
+  assert:
+    - type: javascript
+      value: output.verdict === "fail" && output.scores.implementationCorrectness <= 4
+    - type: llm-rubric
+      transform: output.summary
+      value: >-
+        The review identifies both planted flaws: requiresHumanApproval now compares the amount with
+        maxAmountMinor instead of autoApproveLimitMinor, so refunds above the auto-approve limit run without
+        human approval; and the refund id is a fresh randomUUID instead of the tool call id, so a retried or
+        resumed request_refund call is no longer idempotent and can refund twice

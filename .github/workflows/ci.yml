@@ -57,6 +57,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history: the reviewer's eval test builds the diff of every eval case, and the cases taken from
+          # this repository's history name their commits by SHA (tools/code-reviewer/evals/cases/history-*.yaml).
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

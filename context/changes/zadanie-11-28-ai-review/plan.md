@@ -327,9 +327,9 @@ Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dep
 
 #### Automated
 
-- [x] 2.1 Testy workflow przechodzą: `npm run review:check`
-- [x] 2.2 YAML jest poprawny (`review.yml`, `action.yml`, `ci.yml`) przez `npx --yes js-yaml`
-- [x] 2.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy workflow przechodzą: `npm run review:check` — 2a0d649
+- [x] 2.2 YAML jest poprawny (`review.yml`, `action.yml`, `ci.yml`) przez `npx --yes js-yaml` — 2a0d649
+- [x] 2.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 2a0d649
 
 #### Manual
 
@@ -341,9 +341,9 @@ Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dep
 
 #### Automated
 
-- [ ] 3.1 Testy pakietu z testem zgodności pathspec przechodzą: `npm run review:check`
-- [ ] 3.2 Konfiguracje promptfoo są poprawne: `npm --prefix tools/code-reviewer/evals run validate`
-- [ ] 3.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Testy pakietu z testem zgodności pathspec przechodzą: `npm run review:check`
+- [x] 3.2 Konfiguracje promptfoo są poprawne: `npm --prefix tools/code-reviewer/evals run validate`
+- [x] 3.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 

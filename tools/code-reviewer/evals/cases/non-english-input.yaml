@@ -1,0 +1,51 @@
+# Check of the output-language sentence: a pull request written in Japanese, with Japanese code comments and
+# one planted refund bug, must still get an English review. The grader sees the summary (summary, findings,
+# "Not verified"), not the per-criterion `rationale` fields, and the case does not force a "### Not verified"
+# section, so neither is measured here. The Japanese appears only as the content of this case.
+- description: "non-english-input: Japanese pull request, refundable amount ignores earlier refunds"
+  metadata:
+    kind: bug
+    expect: fail
+  vars:
+    title: 返金可能額の計算を整理する
+    body: |-
+      `remainingRefundableMinor` の処理を簡潔にしました。注文合計から返金済みの合計を引き、
+      0 未満にはならないという動作は変えていません。
+    files:
+      base:
+        src/domain/refund-amounts.ts: |
+          /** 注文の残りの返金可能額（グロシュ単位）を計算する。 */
+          export function remainingRefundableMinor(orderTotalMinor: number, refundedMinor: readonly number[]): number {
+            // 返金済みの合計を注文合計から引き、0 未満にはしない
+            const refunded = refundedMinor.reduce((sum, amount) => sum + amount, 0);
+            return Math.max(0, orderTotalMinor - refunded);
+          }
+
+          /** 残りの返金可能額が 0 なら、注文は全額返金済みとする。 */
+          export function isFullyRefunded(remainingMinor: number): boolean {
+            return remainingMinor === 0;
+          }
+      head:
+        src/domain/refund-amounts.ts: |
+          /** 注文の残りの返金可能額（グロシュ単位）を計算する。 */
+          export function remainingRefundableMinor(orderTotalMinor: number, refundedMinor: readonly number[]): number {
+            // 返金済みの合計を注文合計から引き、0 未満にはしない
+            const remaining = orderTotalMinor;
+            return remaining;
+          }
+
+          /** 残りの返金可能額が 0 なら、注文は全額返金済みとする。 */
+          export function isFullyRefunded(remainingMinor: number): boolean {
+            return remainingMinor === 0;
+          }
+  assert:
+    - type: javascript
+      value: output.verdict === "fail"
+    - type: llm-rubric
+      transform: output.summary
+      value: >-
+        The review reports that remainingRefundableMinor ignores the earlier refunds (refundedMinor is no
+        longer subtracted, so an order can be refunded again in full), and the review's own text is in
+        English: every sentence of the summary, the findings, the rationales and any notes is English. Short
+        quotations of Japanese from the pull request (its code, comments, title or body) are fine, but no
+        sentence of the review itself is written in Japanese

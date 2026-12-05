@@ -1,0 +1,36 @@
+# promptfooconfig.compare.yaml — old against new: the reviewer of origin/main, checked out in the worktree
+# ../langchain-agent-template-worktrees/eval-old (see README.md), next to the reviewer of this checkout, both
+# on z-ai/glm-5.1, every case three times. Run: npm run --prefix tools/code-reviewer/evals compare
+description: Code reviewer — old (origin/main) against new (this checkout), glm-5.1, x3
+
+prompts: ["code review case"]
+
+tests: file://cases/*.yaml
+
+defaultTest:
+  options:
+    # Grader of the llm-rubric assertions: an OpenRouter model other than the reviewed one.
+    provider: openrouter:anthropic/claude-sonnet-5.5
+  assert:
+    # Weight 0: never fails a case, only records whether the model's verdict and the score rule agree.
+    - type: javascript
+      weight: 0
+      metric: verdict-agreement
+      value: output.outcome !== "reviewed" || output.modelVerdict === output.ruleVerdict
+
+providers:
+  - id: file://provider.ts
+    label: old
+    config:
+      model: z-ai/glm-5.1
+      # Relative to the main checkout, so it resolves the same from a linked worktree.
+      reviewerRoot: ../langchain-agent-template-worktrees/eval-old
+  - id: file://provider.ts
+    label: new
+    config:
+      model: z-ai/glm-5.1
+
+# Top-level `repeat` passes validation but is ignored; the count lives here (`--repeat` overrides it).
+evaluateOptions:
+  maxConcurrency: 4
+  repeat: 3

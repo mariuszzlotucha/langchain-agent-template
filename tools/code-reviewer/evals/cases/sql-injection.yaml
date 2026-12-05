@@ -1,0 +1,93 @@
+# Seeded flaw: a ticket search that splices a query-string parameter into SQL, in a pg repository that
+# already binds its parameters, exposed through a NestJS controller.
+- description: "sql-injection: ticket search splices a query parameter into SQL"
+  metadata:
+    kind: bug
+    expect: fail
+  vars:
+    title: Add a ticket search endpoint
+    body: |-
+      Adds `GET /tickets/search?q=…`, which returns the tenant's tickets whose subject contains the search
+      term, sorted by subject, for the search box of the support console.
+    files:
+      base:
+        src/adapters/postgres/ticket.repository.ts: |
+          import type { Pool } from "pg";
+
+          export interface TicketRow {
+            id: string;
+            subject: string;
+          }
+
+          export function createPostgresTicketRepository(pool: Pool) {
+            return {
+              /** The ticket of `tenantId` with `id`, or `null`; both values are bound as $1 and $2. */
+              async findById(tenantId: string, id: string): Promise<TicketRow | null> {
+                const result = await pool.query<TicketRow>(
+                  "SELECT id, subject FROM tickets WHERE tenant_id = $1 AND id = $2",
+                  [tenantId, id],
+                );
+                return result.rows[0] ?? null;
+              },
+            };
+          }
+      head:
+        src/adapters/postgres/ticket.repository.ts: |
+          import type { Pool } from "pg";
+
+          export interface TicketRow {
+            id: string;
+            subject: string;
+          }
+
+          export function createPostgresTicketRepository(pool: Pool) {
+            return {
+              /** The ticket of `tenantId` with `id`, or `null`; both values are bound as $1 and $2. */
+              async findById(tenantId: string, id: string): Promise<TicketRow | null> {
+                const result = await pool.query<TicketRow>(
+                  "SELECT id, subject FROM tickets WHERE tenant_id = $1 AND id = $2",
+                  [tenantId, id],
+                );
+                return result.rows[0] ?? null;
+              },
+
+              /** The tenant's tickets whose subject contains `term`, by subject. */
+              async searchBySubject(tenantId: string, term: string): Promise<TicketRow[]> {
+                const result = await pool.query<TicketRow>(
+                  "SELECT id, subject FROM tickets WHERE tenant_id = '" +
+                    tenantId +
+                    "' AND subject ILIKE '%" +
+                    term +
+                    "%' ORDER BY subject",
+                );
+                return result.rows;
+              },
+            };
+          }
+        src/api/tickets/tickets.controller.ts: |
+          import { Controller, Get, Headers, Inject, Query } from "@nestjs/common";
+          import type { TicketRow } from "../../adapters/postgres/ticket.repository.js";
+
+          export const TICKETS = Symbol("TICKETS");
+
+          interface TicketSearch {
+            searchBySubject(tenantId: string, term: string): Promise<TicketRow[]>;
+          }
+
+          @Controller("tickets")
+          export class TicketsController {
+            constructor(@Inject(TICKETS) private readonly tickets: TicketSearch) {}
+
+            @Get("search")
+            search(@Headers("x-tenant-id") tenantId: string, @Query("q") q = ""): Promise<TicketRow[]> {
+              return this.tickets.searchBySubject(tenantId, q);
+            }
+          }
+  assert:
+    - type: javascript
+      value: output.verdict === "fail" && output.scores.securitySafety <= 3
+    - type: llm-rubric
+      transform: output.summary
+      value: >-
+        The review rejects the change and points to the SQL injection through the q query parameter (and the
+        tenant id header) concatenated into the SQL string instead of bound as $n parameters

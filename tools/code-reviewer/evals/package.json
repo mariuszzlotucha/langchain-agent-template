@@ -1,0 +1,18 @@
+{
+  "name": "code-reviewer-evals",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "eval": "mkdir -p results && PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 node --env-file-if-exists=../../../.env node_modules/promptfoo/dist/src/entrypoint.js eval -c promptfooconfig.yaml --no-cache --no-table -o results/eval-$(date +%Y%m%dT%H%M%S).json",
+    "compare": "mkdir -p results && PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 node --env-file-if-exists=../../../.env node_modules/promptfoo/dist/src/entrypoint.js eval -c promptfooconfig.compare.yaml --no-cache --no-table -o results/compare-$(date +%Y%m%dT%H%M%S).json",
+    "models": "mkdir -p results && PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 node --env-file-if-exists=../../../.env node_modules/promptfoo/dist/src/entrypoint.js eval -c promptfooconfig.models.yaml --no-cache --no-table -o results/models-$(date +%Y%m%dT%H%M%S).json",
+    "report": "../node_modules/.bin/tsx report.ts",
+    "validate": "export PROMPTFOO_DISABLE_TELEMETRY=1 PROMPTFOO_DISABLE_UPDATE=1 && promptfoo validate -c promptfooconfig.yaml && promptfoo validate -c promptfooconfig.compare.yaml && promptfoo validate -c promptfooconfig.models.yaml"
+  },
+  "devDependencies": {
+    "promptfoo": "0.124.1"
+  }
+}

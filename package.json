@@ -25,7 +25,8 @@
     "model:check": "tsx --env-file=.env scripts/model-check.ts",
     "langgraph:dev": "langgraphjs dev",
     "review": "npm --prefix tools/code-reviewer run --silent review",
-    "review:check": "npm --prefix tools/code-reviewer run typecheck && npm --prefix tools/code-reviewer test"
+    "review:check": "npm --prefix tools/code-reviewer run typecheck && npm --prefix tools/code-reviewer test",
+    "evals:review": "npm --prefix tools/code-reviewer/evals run eval"
   },
   "dependencies": {
     "@langchain/anthropic": "1.6.7",

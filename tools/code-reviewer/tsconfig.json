@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["*.ts", "prompts", "schemas", "tests"]
+  "include": ["*.ts", "prompts", "schemas", "tests", "evals/*.ts"]
 }
