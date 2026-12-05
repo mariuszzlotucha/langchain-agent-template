@@ -341,9 +341,9 @@ Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dep
 
 #### Automated
 
-- [x] 3.1 Testy pakietu z testem zgodności pathspec przechodzą: `npm run review:check`
-- [x] 3.2 Konfiguracje promptfoo są poprawne: `npm --prefix tools/code-reviewer/evals run validate`
-- [x] 3.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Testy pakietu z testem zgodności pathspec przechodzą: `npm run review:check` — f8f1029
+- [x] 3.2 Konfiguracje promptfoo są poprawne: `npm --prefix tools/code-reviewer/evals run validate` — f8f1029
+- [x] 3.3 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — f8f1029
 
 #### Manual
 
@@ -353,8 +353,8 @@ Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dep
 
 #### Automated
 
-- [ ] 4.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 4.2 Brak odwołań do `scripts/code-review` w dokumentach
+- [x] 4.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 4.2 Brak odwołań do `scripts/code-review` w dokumentach
 
 #### Manual
 

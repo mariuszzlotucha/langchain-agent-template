@@ -18,7 +18,7 @@ Struktura wynika z analiz w folderze `docs/`:
 
 ## 1. Struktura
 
-Pliki konfiguracyjne w katalogu głównym już istnieją. Pliki w `src/`, `tests/`, `evals/` i `scripts/` to plan.
+Pliki konfiguracyjne w katalogu głównym, `.github/` i `tools/code-reviewer/` już istnieją. Pliki w `src/`, `tests/`, `evals/` i `scripts/` to plan.
 
 ```
 langchain-agent-template/
@@ -33,7 +33,11 @@ langchain-agent-template/
 ├─ docker-compose.yml        # postgres + pgvector
 ├─ .env.example              # LANGSMITH_TRACING=false, puste klucze, MODEL=provider:model
 ├─ .gitignore                # .env, dist, coverage
-├─ .github/workflows/ci.yml  # typecheck → lint → test → evals (bramka)
+├─ .github/workflows/ci.yml  # changes → check: audit, typecheck, lint, test, build, review:check (sekcja 5)
+├─ .github/workflows/review.yml         # wymagany check ai-review (recenzent z commita bazowego)
+├─ .github/workflows/claude-review.yml  # doradczy przegląd Claude'a na etykietę claude-review
+├─ .github/actions/ai-reviewer/         # akcja composite: npm ci i CLI recenzenta
+├─ .github/dependabot.yml   # lockfile korzenia i pakietów recenzenta, akcje
 ├─ docs/adr/                 # krótkie decyzje architektoniczne
 │
 ├─ src/
@@ -115,10 +119,17 @@ langchain-agent-template/
 │  ├─ run-evals.ts           # evaluate()
 │  └─ thresholds.ts          # progi dla bramki w CI
 │
-└─ scripts/
-   ├─ db-setup.ts            # checkpointer.setup(), migracje
-   ├─ ingest.ts
-   └─ sync-dataset.ts        # jsonl → dataset w LangSmith
+├─ scripts/
+│  ├─ db-setup.ts            # checkpointer.setup(), migracje
+│  ├─ ingest.ts
+│  └─ sync-dataset.ts        # jsonl → dataset w LangSmith
+│
+└─ tools/
+   └─ code-reviewer/         # recenzent PR (CI): osobny pakiet na AI SDK 7, własny lockfile
+      ├─ review.ts           # CLI: git diff | npm run --silent review
+      ├─ agent.ts            # dwie fazy: dowody (readFile, searchCode), potem ReviewResult
+      ├─ tests/              # npm run review:check
+      └─ evals/              # promptfoo, ręcznie: npm run evals:review
 ```
 
 ### 1.1. Uruchomienie
@@ -180,3 +191,55 @@ Skrypty `dev`, `start`, `db:setup`, `evals` i `langgraph:dev` zadziałają dopie
 - `utils/withBackoffRetry`: ponawianie jest wbudowane w modele i middleware LangChain.
 - Płaskiego folderu z dziesiątkami grafów: każdy graf ma własny folder.
 - `MemorySaver` w kodzie produkcyjnym: jest tylko w testach.
+
+---
+
+## 5. CI i przegląd PR
+
+### 5.1. Workflow
+
+- `ci.yml`, na `push` i PR do `main`:
+  - `changes` sprawdza, czy zmiana dotyka czegoś poza `context/`, `docs/` i `*.md`. Przy samej dokumentacji pozostałe joby są pomijane przez `if:`, a pominięty job spełnia wymagany check.
+  - `check`: `npm ci`, `npm audit --omit=dev --audit-level=high`, `typecheck`, `lint`, `test`, `build`, potem `npm ci --prefix tools/code-reviewer` i `npm run review:check`. Checkout ma `fetch-depth: 0`, bo test evali recenzenta buduje diff przypadków z historii repozytorium.
+  - `evals` to na razie zaślepka. Bramkę evali dodaje zadanie 8.3.
+- `review.yml`: job `ai-review` na każdym PR do `main` (`opened`, `synchronize`, `reopened`, `labeled`), bez filtrów ścieżek. Zasady bramki i etykiet: `CODE_REVIEW.md`, sekcja 5.
+- `claude-review.yml`: doradczy przegląd Claude'a po dodaniu etykiety `claude-review`. Nie blokuje merge'a.
+- `dependabot.yml`: raz w tygodniu PR tylko z lockfile dla korzenia, `tools/code-reviewer/` i `tools/code-reviewer/evals/`, bez majorów. Raz w miesiącu akcje GitHuba. PR Dependabota nie ma sekretów. Sam lockfile wypada z diffu `ai-review`, więc check kończy się `skipped`.
+
+Ruleset `main` wymaga checków `check` i `ai-review`. Ustawia go właściciel po pierwszym zielonym przebiegu `ai-review` na osobnym PR.
+
+Sekrety repozytorium: `OPENROUTER_API_KEY` (recenzent, limit kredytu klucza to budżet przeglądów) i `CLAUDE_CODE_OAUTH_TOKEN` (`claude-review`). Etykiety `ai-cr:passed`, `ai-cr:failed`, `ai-cr:review` i `claude-review` muszą istnieć w repozytorium. Workflow tylko je dodają i zdejmują.
+
+### 5.2. Bramka `ai-review`
+
+- Job checkoutuje commit bazowy PR z `persist-credentials: false`. Głowę PR pobiera tylko jako obiekty git (`git fetch origin <head-sha>`), więc PR nie podmienia recenzenta, promptu, akcji ani zależności. Repozytorium jest prywatne, więc ten jeden `git fetch` dostaje `github.token` przez zmienne `GIT_CONFIG_*`. Token nie trafia do wiersza poleceń ani do `.git/config`.
+- Diff pomija `context/`, `docs/`, `*.md`, trzy `package-lock.json` (korzeń, `tools/code-reviewer/`, `tools/code-reviewer/evals/`) i `tools/code-reviewer/evals/cases/*.yaml`. Ta sama lista jest w `CI_DIFF_PATHSPECS` w `tools/code-reviewer/evals/provider.ts`. Test w `tools/code-reviewer/tests/evals.test.ts` pilnuje, żeby się zgadzały.
+- Wyniki:
+
+  | Wynik | Kiedy | Etykieta | Check |
+  |---|---|---|---|
+  | `reviewed` | werdykt `pass` | `ai-cr:passed` | przechodzi |
+  | `reviewed` | werdykt `fail` | `ai-cr:failed` | nie przechodzi |
+  | `skipped` | pusty diff po wykluczeniach | brak | przechodzi |
+  | `too-large` | diff ponad 200 000 znaków | `ai-cr:failed` | nie przechodzi |
+  | `unreviewable` | plik źródłowy wygląda w diffie na binarny, zwykle przez bajt NUL. Usuń bajt. Prawdziwie binarny typ pliku dopisz najpierw na `main` do `BINARY_EXTENSIONS` w `tools/code-reviewer/config.ts`, potem scal `main` do gałęzi | `ai-cr:failed` | nie przechodzi |
+  | `error` | błąd API albo sieci, limit 600 s, brak klucza, błędny wynik modelu | brak | nie przechodzi |
+
+- Poprawka recenzenta, promptu albo akcji trafia najpierw na `main` w osobnym PR, który ocenia jeszcze stary recenzent. Potem scal `main` do czekającej gałęzi i wypchnij zmianę. Sama etykieta zostawia stary commit bazowy.
+- `pull_request` uruchamia wersję `review.yml` z PR. PR, który zmienia `.github/workflows/` albo `.github/actions/`, może więc zmienić bramkę. Taki PR właściciel czyta sam, a jego zielony check nie jest dowodem.
+
+**Break-glass.** Gdy `ai-review` nie może przejść z powodów spoza PR (zepsuty recenzent na `main`, wyczerpany limit kredytu, długa awaria OpenRoutera, uzasadniony diff ponad 200 000 znaków), właściciel zdejmuje `ai-review` z rulesetu `main`, scala PR, przywraca check i sprawdza, że raportuje na następnym PR. Przy przywracaniu check musi zachować źródło GitHub Actions (`integration_id`). Bez niego każdy status o nazwie `ai-review` spełni wymaganie. Decyduje tylko właściciel. Agent nigdy sam nie zdejmuje checku, a werdykt `fail` nie jest powodem. Przed usunięciem `review.yml` najpierw zdejmij `ai-review` z rulesetu, bo wymagany check bez workflow nigdy nie zaraportuje.
+
+### 5.3. Recenzent lokalnie
+
+```
+npm ci --prefix tools/code-reviewer
+git diff main...HEAD | REVIEW_BASE_REF=main REVIEW_HEAD_REF=HEAD npm run --silent review
+npm run review:check
+```
+
+- Klucz `OPENROUTER_API_KEY` pochodzi z `.env` w korzeniu albo z powłoki. Powłoka wygrywa. `REVIEWER_MODEL` zmienia model, a puste znaczy `z-ai/glm-5.1`.
+- Na stdout jest tylko JSON `ReviewResult`. Na stderr są linie wywołań narzędzi i linia użycia (`model=… cost_usd=… tool_calls=N`). Kody wyjścia: 0 przegląd, 1 błąd, 2 pusty diff, 3 za duży diff, 4 diff nieczytelny.
+- Bez `REVIEW_BASE_REF` i `REVIEW_HEAD_REF` recenzent ocenia sam diff, bez czytania repozytorium. Trzeba podać obie zmienne albo żadnej.
+- `npm run review:check` sprawdza typy i testy pakietu, bez sieci i kluczy. Bramka korzenia (`npm run typecheck && npm run lint && npm test`) ich nie obejmuje.
+- Evale: `npm ci --prefix tools/code-reviewer/evals`, potem `npm run evals:review`. Wymagają Node 22.22 lub nowszego i klucza. Są płatne i nie biegną w CI. Szczegóły: `tools/code-reviewer/evals/README.md`.

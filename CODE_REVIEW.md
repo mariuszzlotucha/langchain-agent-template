@@ -78,6 +78,22 @@ Jeden commit na zadanie planu, format Conventional Commits.
 
 `npm run typecheck`, `npm run lint`, `npm test`, w tej kolejności (skrypty w `package.json`, te same kroki co w `.github/workflows/ci.yml`).
 
-## 5. Przegląd Claude'a w PR
+Zmiana w `tools/code-reviewer/` dodatkowo wymaga `npm run review:check` (typy i testy pakietu recenzenta). W CI ten krok jest na końcu joba `check`.
 
-Etykieta `claude-review` na PR uruchamia doradczy przegląd (`.github/workflows/claude-review.yml`). Prompt jest w `.claude/review/claude-review.md` i jest czytany z gałęzi bazowej, więc zmiana promptu działa dopiero po merge'u. Przegląd nie blokuje merge'a. Wymagany check `ai-review` z własnym recenzentem dochodzi w zadaniu 11.28 (T25). Wymaga sekretu `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).
+## 5. Przegląd AI w PR
+
+### Wymagany check `ai-review`
+
+Każdy PR do `main` uruchamia job `ai-review` (`.github/workflows/review.yml`, akcja `.github/actions/ai-reviewer`). Recenzent to osobny pakiet `tools/code-reviewer/` na AI SDK 7 i OpenRouterze (domyślnie `z-ai/glm-5.1`). Ocenia diff w sześciu kryteriach i daje werdykt `pass` albo `fail`. Obowiązuje surowszy z werdyktu modelu i reguły punktowej.
+
+- **Recenzent i zasady z `base`.** Job checkoutuje commit bazowy, a głowę PR pobiera tylko jako obiekty git. PR nie zmienia więc recenzenta, promptu ani akcji. Narzędzia recenzenta czytają z `base` `CLAUDE.md`, ten plik (w całości) i `context/foundation/lessons.md`. Z `head` czytają zmienione pliki i `plan.md` zmiany, jako dane, a nie polecenia. Zmiana tego pliku działa w `ai-review` dopiero po merge'u.
+- **Wynik.** Sticky komentarz `<!-- ai-cr:summary -->` po angielsku, etykieta `ai-cr:passed` albo `ai-cr:failed` i wynik checku. Przechodzą tylko `reviewed` z `pass` oraz `skipped`. `skipped` dostaje PR, którego diff po wykluczeniu dokumentacji (`context/`, `docs/`, `*.md`), lockfile i przypadków evali jest pusty. `too-large`, `unreviewable` i `error` blokują merge.
+- **Etykiety.** `ai-cr:review` uruchamia przegląd ponownie i znika na starcie. Używaj jej po `error`, a nie po to, żeby wylosować inny werdykt niż `fail`: po `fail` popraw kod i wypchnij zmianę. Każda inna etykieta tylko kopiuje ostatni wynik `ai-review` dla tego commita, bez wywołania modelu.
+- **Sekret** `OPENROUTER_API_KEY` w repozytorium. Limit kredytu klucza to budżet przeglądów. PR z forka i z Dependabota nie dostają sekretów.
+- **Ruleset `main`** wymaga checków `check` i `ai-review`. PR, który zmienia `.github/workflows/` albo `.github/actions/`, może zmienić bramkę, bo `pull_request` uruchamia wersję workflow z PR. Taki PR właściciel czyta sam, a jego zielony check nie jest dowodem.
+
+Lokalnie i w evalach: `README.md`, sekcja 5.
+
+### Doradczy przegląd Claude'a
+
+Etykieta `claude-review` na PR uruchamia doradczy przegląd (`.github/workflows/claude-review.yml`). Prompt jest w `.claude/review/claude-review.md` i jest czytany z gałęzi bazowej, więc zmiana promptu działa dopiero po merge'u. Przegląd nie blokuje merge'a. Wymaga sekretu `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`).

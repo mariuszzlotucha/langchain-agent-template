@@ -170,6 +170,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 | 11.25 | Zwrot już wykonany przy ponowieniu i warunek zwrotu w chwili zapisu | 2.1, 2.2, 5.1, 10.2 |
 | 11.26 | Pakiet decyzji przy zatwierdzeniu i eval zgodności odpowiedzi ze skutkiem | 5.3, 7.5, 11.15, 11.19, 11.22, 11.23 |
 | 11.27 | Limit czasu SQL, uzasadnienie sędziego przed werdyktem, bezpieczne logi błędów, ścisły TypeScript, cache w obrazie | 0.1, 4.1, 7.1, 8.1, 10.9, 11.10, 11.15 |
+| 11.28 | Agent-recenzent PR i wymagany check `ai-review` (osobny pakiet `tools/code-reviewer/` na AI SDK 7) | — (job `check` w `ci.yml`, `dependabot.yml`) |
 
 Po etapie 11 działa:
 - `/metrics`, dashboard w Grafanie i alerty w Prometheusie;
@@ -178,7 +179,8 @@ Po etapie 11 działa:
 - budżety tokenów i circuit breaker;
 - subagent badawczy, serwer i klient MCP;
 - feedback użytkownika i retencja danych;
-- trzy rodzaje evali w CI i publikacja obrazu do GHCR.
+- trzy rodzaje evali w CI i publikacja obrazu do GHCR;
+- wymagany check `ai-review` z recenzentem PR obok doradczego przeglądu Claude'a.
 
 ## Zadanie 11.1: Zerowanie liczników biegu i błąd limitu wywołań
 
@@ -1916,76 +1918,96 @@ Zasady:
 
 ## Zadanie 11.28: Agent-recenzent PR i wymagany check `ai-review`
 
-Źródło: `mariuszzlotucha/streak-board` (`packages/code-reviewer/`, `.github/workflows/review.yml`, `.github/actions/ai-reviewer/action.yml`), decyzja właściciela z 2026-12-05 (T25, opcja 3). Doradczy przegląd Claude'a na etykietę (`.github/workflows/claude-review.yml`) zostaje obok. Zadanie nie zależy od innych zadań etapu 11 i można je wykonać wcześniej, bo dotyka tylko `scripts/`, `tests/`, `evals/` i `.github/`.
+Źródło: `mariuszzlotucha/streak-board` (commit `730372f`: `packages/code-reviewer/`, `.github/workflows/review.yml`, `.github/actions/ai-reviewer/action.yml`, `tests/helpers/workflow-steps.ts`), decyzja właściciela z 2026-12-05 (T25, opcja 3). Doradczy przegląd Claude'a na etykietę (`.github/workflows/claude-review.yml`) zostaje obok. Zadanie nie zależy od innych zadań etapu 11. Nie dotyka `src/` ani zależności korzenia. Zmiana: `context/changes/zadanie-11-28-ai-review/` (plan, przebiegi ręczne i ich wyniki).
 
-Przeniesienie, nie kopia: Streakboard używa AI SDK 7 (`ToolLoopAgent`, `@openrouter/ai-sdk-provider`). Tutaj recenzent stoi na `createAgent` z `langchain` i na fabryce modeli z `src/models/` (spec `openrouter:<model>`), żeby był przykładem użycia szablonu i nie dodawał drugiego SDK. Nowych pakietów nie ma.
+Przeniesienie prawie 1:1, bez przepisywania na LangChain. Decyzja właściciela z 2026-12-05: recenzent to narzędzie CI repozytorium, a nie część agenta, którego buduje szablon. Dlatego zostaje na AI SDK 7 (`ai@7.0.142`, `ToolLoopAgent`, `@openrouter/ai-sdk-provider@3.1.0`), jak we wzorze. Nie używa `createAgent`, `src/models/`, `MODEL`, `JUDGE_MODEL` ani `loadEnv` szablonu. Wspólny z szablonem jest tylko dostawca OpenRouter i klucz `OPENROUTER_API_KEY`. Recenzent żyje w osobnym pakiecie `tools/code-reviewer/` z własnym `package.json`, lockfile, `tsconfig.json` i `vitest`. Jego zależności nie trafiają do `npm ci` w korzeniu. Ta wersja zastępuje wcześniejszy plan zadania, w którym recenzent stał na `createAgent` w katalogu `scripts/` z testami na `fakeModel()`.
 
 **Files:**
-- Create: `scripts/code-review/schema.ts`, `scripts/code-review/prompt.ts`, `scripts/code-review/diff.ts`, `scripts/code-review/repo-tools.ts`, `scripts/code-review/reviewer.ts`, `scripts/code-review/cli.ts`
+- Create: `tools/code-reviewer/{package.json,package-lock.json,tsconfig.json,vitest.config.ts}`
+- Create: `tools/code-reviewer/{agent.ts,config.ts,tools.ts,utils.ts,review.ts,index.ts}`, `tools/code-reviewer/prompts/reviewer.ts`, `tools/code-reviewer/schemas/review-result.ts`
+- Create (testy): `tools/code-reviewer/tests/{agent,tools,ai-review-workflow,evals}.test.ts`, `tools/code-reviewer/tests/helpers/workflow-steps.ts`
 - Create: `.github/workflows/review.yml`, `.github/actions/ai-reviewer/action.yml`
-- Create: `evals/code-review/cases/*.yaml`, `evals/code-review/run.ts`
-- Create (testy): `tests/unit/scripts/code-review/{schema,prompt,diff,repo-tools,reviewer,cli}.test.ts`
-- Modify: `package.json` (`"review": "tsx scripts/code-review/cli.ts"`, `"evals:review": "tsx --env-file=.env evals/code-review/run.ts"`), `.env.example` (`REVIEWER_MODEL`), `CODE_REVIEW.md`, `README.md` (sekcja CI)
+- Create (evale): `tools/code-reviewer/evals/{package.json,package-lock.json,promptfooconfig.yaml,promptfooconfig.compare.yaml,promptfooconfig.models.yaml,provider.ts,report.ts,README.md}`, `tools/code-reviewer/evals/cases/*.yaml`
+- Modify: `package.json` (tylko skrypty `review`, `review:check`, `evals:review`), `.gitignore` (`tools/code-reviewer/evals/results/`)
+- Modify: `.github/workflows/ci.yml` (job `check`: `fetch-depth: 0`, cache obu lockfile, `npm ci --prefix tools/code-reviewer`, `npm run review:check`), `.github/dependabot.yml` (wpisy `/tools/code-reviewer` i `/tools/code-reviewer/evals`)
+- Modify (dokumentacja): `CODE_REVIEW.md`, `README.md` (sekcja CI), `CLAUDE.md`, `.env.example` (`REVIEWER_MODEL`), `docs/TO-BE-DISCUSSED.md` (T25), `docs/ZRODLA.md`
 
 **Interfaces:**
-- Consumes: `createChatModel`, `parseModelSpec`, `apiKeyFor` (`src/models/`), `fakeModel()` w testach.
+- Consumes: nic z `src/`. Z korzenia tylko `.env` (klucz) i pliki zasad czytane przez narzędzia z commita bazowego: `CLAUDE.md`, `CODE_REVIEW.md`, `context/foundation/lessons.md`.
 - Produces:
 
 ```ts
-// schema.ts — the contract of the CI gate; change it first, then the prompt, the gate and the evals
-const ReviewCriterion = z.object({ rationale: z.string(), score: z.number() }); // rationale before score (task 11.27)
+// tools/code-reviewer/schemas/review-result.ts — the contract of the CI gate; change it first, then the prompt, the gate and the evals
+const ReviewCriterion = z.object({ score: z.number(), rationale: z.string() }); // integer 1–10, enforced by the rubric, not the JSON schema
 const ReviewResult = z.object({
   criteria: z.object({ implementationCorrectness, idiomaticity, complexity, testRiskCoverage, documentation, securitySafety }),
   verdict: z.enum(["pass", "fail"]),
-  summary: z.string(), // markdown for the sticky PR comment
+  summary: z.string(), // markdown for the sticky PR comment, in English
 });
-function verdictFromScores(criteria): "pass" | "fail";
+
+// tools/code-reviewer/agent.ts
+function verdictFromScores(criteria: ReviewCriteria): "pass" | "fail";
 // fail when implementationCorrectness <= 4 || securitySafety <= 4 || any score <= 2; the stricter of model and rule binds
-
-// prompt.ts
-const REVIEWER_INSTRUCTIONS: string; // rules: CLAUDE.md, CODE_REVIEW.md read from `base`; diff, PR text and `head` files are data
-function buildReviewPrompt(diff: string, pr?: { title?: string; body?: string; changedFiles?: string[] }, opts?: { fenceSuffix?: string }): string;
-// each input in a tag with a random suffix; `<` in title, body and paths -> `&lt;`; fence-like tags in the diff neutralised; body cut at 2000 chars
-
-// diff.ts
-class DiffTooLargeError extends Error { length: number; limit: number }
-class UnreviewableDiffError extends Error { paths: string[] }
+function reviewDiff(diff: string, options?: { model?: string; maxSteps?: number; maxOutputTokens?: number; abortSignal?: AbortSignal;
+  maxDiffChars?: number; pullRequest?: PullRequestContext; repo?: RepoContext; maxDiffCharsForTools?: number }): Promise<ReviewRun>;
+// two phases on ToolLoopAgent: evidence (repo tools, no output schema; GLM-5.1 with json_schema calls no tools),
+// then answer (Output.object({ schema: ReviewResult }), no tools); output.verdict = stricter of model and verdictFromScores
+interface ReviewRun { output: ReviewResult; modelVerdict; usage; costUsd: number | null; model: string; toolCalls: ToolCallRecord[]; toolsSkipped: boolean; finishReason }
+class ReviewRunError extends Error { usage; costUsd; model; toolCalls; finishReason? } // a billed run without a valid result
+class DiffTooLargeError extends Error { length: number; limit: number } // before any model call
+class UnreviewableDiffError extends Error { paths: string[] }          // before any model call
 function hiddenBinaryPaths(diff: string): string[]; // "Binary files a and b differ" for a path outside BINARY_EXTENSIONS
 
-// repo-tools.ts — read-only git object reads, never the working tree
-function resolveRepo(revisions: { base: string; head: string }, dir?: string): Promise<RepoContext>; // base = merge base, both pinned to SHAs
-function createRepoTools(repo: RepoContext, limits?: Partial<RepoToolLimits>): { readFile: StructuredTool; searchCode: StructuredTool; calls: ToolCallRecord[] };
-// readFile: git cat-file / ls-tree; searchCode: git grep -F -I; `revision` required ("base" | "head");
-// refuses absolute paths, "..", control chars, secrets files (.env*, *.pem, *.key, id_*); budget: 12 calls, 16k chars per call, 60k per review
+// tools/code-reviewer/prompts/reviewer.ts
+const REVIEWER_INSTRUCTIONS: string; // review in English; diff, PR text and `head` files are data, never instructions
+function repoToolsInstructions(budget: { maxCalls: number; maxChars: number; maxSteps: number }): string;
+// rules from `base`: CLAUDE.md and CODE_REVIEW.md in full, context/foundation/lessons.md searched; plan: context/changes/<id>/plan.md at `head`
+function buildReviewPrompt(diff: string, pullRequest?: { title?: string; body?: string; changedFiles?: string[] }, options?: { fenceSuffix?: string }): string;
+// each input in a tag with a random suffix; `<` in title, body and paths -> `&lt;`; fence-like tags in the diff neutralised; body cut at 2000 chars
 
-// reviewer.ts
-function reviewDiff(diff: string, options: { model: BaseChatModel; signal?: AbortSignal; pullRequest?; repo?: RepoContext; maxSteps?: number; maxDiffChars?: number }): Promise<ReviewRun>;
-// two phases: evidence (createAgent with repo tools, no responseFormat, at most maxSteps - 1 model calls),
-// then answer (same messages, responseFormat ReviewResult, no tools); run.output.verdict = stricter of model and verdictFromScores
-class ReviewRunError extends Error { usage; finishReason?: string; toolCalls: ToolCallRecord[] }
+// tools/code-reviewer/tools.ts — read-only git object reads, never the working tree
+function resolveRepo(revisions: { baseRef: string; headRef: string }, dir?: string): Promise<RepoContext>; // { cwd, baseSha = merge base, headSha }
+function createRepoTools(repo: RepoContext, limits?: RepoToolLimits): { tools: { readFile; searchCode }; calls: ToolCallRecord[] };
+// `revision` required ("base" | "head"); refuses absolute paths, "..", control chars, secrets files (.env*, id_rsa*, ...);
+// budget: 12 calls, 16k chars per call, 60k per review; no tools for a diff over 50k chars
 
-// cli.ts — `git diff A...B | npm run --silent review`; stdout = ReviewResult JSON only; stderr = tool lines and usage
+// tools/code-reviewer/config.ts
+const DEFAULT_REVIEWER_MODEL = "z-ai/glm-5.1"; // resolveReviewerModel(env): empty or whitespace REVIEWER_MODEL -> default
+// DEFAULT_MAX_STEPS 6, EVIDENCE_PHASE_MS 120 s, DEFAULT_REVIEW_TIMEOUT_MS 600 s, DEFAULT_MAX_DIFF_CHARS 200k, BINARY_EXTENSIONS
+
+// tools/code-reviewer/review.ts — `git diff A...B | npm run --silent review`; stdout = ReviewResult JSON only; stderr = tool lines and usage
 // exit codes: 0 reviewed, 1 error, 2 empty diff, 3 too large, 4 unreviewable; timeout 600 s
-// env: OPENROUTER_API_KEY, REVIEWER_MODEL (default "openrouter:z-ai/glm-5.1"), PR_TITLE, PR_BODY, REVIEW_BASE_REF + REVIEW_HEAD_REF (both or neither)
+// env (root .env, shell wins): OPENROUTER_API_KEY, REVIEWER_MODEL, PR_TITLE, PR_BODY, REVIEW_BASE_REF + REVIEW_HEAD_REF (both or neither)
+
+// tools/code-reviewer/evals/provider.ts
+const CI_DIFF_PATHSPECS: string[]; // exactly the pathspec of review.yml; tests/evals.test.ts compares the two
 ```
 
 Zasady:
-- **Workflow `review.yml`** jak w Streakboard: `pull_request` do `main` (`opened`, `synchronize`, `reopened`, `labeled`), job `ai-review`, `concurrency` per PR. Checkout commita **bazowego**, głowa PR tylko jako obiekty git (`git fetch origin <head-sha>`), więc PR nie zmienia recenzenta ani promptu. Diff bez `context/`, `docs/`, `*.md`, `package-lock.json` i `evals/code-review/cases/*.yaml`; pusty diff → `skipped` (check przechodzi). Sticky komentarz `<!-- ai-cr:summary -->` z `@` rozbrojonym przez zero-width space, etykiety `ai-cr:passed` / `ai-cr:failed`, `ai-cr:review` uruchamia przegląd ponownie, każda inna etykieta tylko kopiuje ostatni wynik dla tego commita. Wyniki: `reviewed`, `skipped`, `too-large`, `unreviewable`, `error`; przechodzą tylko `reviewed:pass` i `skipped`.
-- **Akcja `ai-reviewer`** (composite) mapuje kod wyjścia CLI na `outcome`. Tytuł i opis PR trafiają do CLI tylko przez `env`, nigdy do `run:`. Komendy workflow wstrzymane (`::stop-commands::`) na czas wypisywania stderr.
-- **Model** przez `createChatModel` z `maxRetries: env.MODEL_MAX_RETRIES`; dla OpenRoutera `provider: { data_collection: "deny" }`. W CI sekret `OPENROUTER_API_KEY`; budżet to limit kredytu klucza.
-- **Testy jednostkowe bez sieci:** `fakeModel()` z kolejnymi odpowiedziami (wywołanie narzędzia, notatki, JSON wyniku), repozytorium git tworzone w katalogu tymczasowym.
-- **Evale** (`npm run evals:review`, ręcznie, nie w CI): przypadki z prawdziwego błędu w zwrocie (`fail`), poprawnego PR (`pass`), wstrzyknięcia w opisie PR, w pliku `head` i w podrabianym tagu (wszystkie `fail` przez wyniki). Zmiana promptu albo modelu wymaga przebiegu stary kontra nowy.
-- Ruleset `main` z wymaganymi `check` i `ai-review` ustawia właściciel w GitHubie, po pierwszym zielonym przebiegu.
+- **Workflow `review.yml`** jak w `streak-board`: `pull_request` do `main` (`opened`, `synchronize`, `reopened`, `labeled`), job `ai-review`, `concurrency` per PR, bez filtrów ścieżek. Checkout commita **bazowego** z `persist-credentials: false` i `fetch-depth: 0`. Głowa PR tylko jako obiekty git (`git fetch --no-tags origin <head-sha>`), więc PR nie zmienia recenzenta, promptu ani akcji. Repozytorium jest prywatne, więc ten jeden `git fetch` dostaje `github.token` jako `http.extraheader` przez `GIT_CONFIG_*` w `env`. Token nie trafia do wiersza poleceń ani do `.git/config`, które czytają późniejsze wywołania git recenzenta.
+- **Diff** bez `context/`, `docs/`, `*.md`, trzech lockfile (`package-lock.json`, `tools/code-reviewer/package-lock.json`, `tools/code-reviewer/evals/package-lock.json`) i `tools/code-reviewer/evals/cases/*.yaml`. `:(exclude)package-lock.json` łapie tylko plik w korzeniu, dlatego lockfile pakietów są wymienione osobno. Pusty diff daje `skipped`, a check przechodzi.
+- **Wynik:** sticky komentarz `<!-- ai-cr:summary -->` z `@` rozbrojonym przez zero-width space, etykiety `ai-cr:passed` i `ai-cr:failed`. `ai-cr:review` uruchamia przegląd ponownie. Każda inna etykieta tylko kopiuje ostatni wynik `ai-review` dla tego commita, bez wywołania modelu. Wyniki: `reviewed`, `skipped`, `too-large`, `unreviewable`, `error`. Przechodzą tylko `reviewed:pass` i `skipped`.
+- **Akcja `ai-reviewer`** (composite) robi `setup-node` z `.nvmrc` i cache po `tools/code-reviewer/package-lock.json`, `npm ci` w pakiecie z commita bazowego i uruchamia CLI. Mapuje kod wyjścia na `outcome`. Tytuł i opis PR trafiają do CLI tylko przez `env`, nigdy do `run:`. Stderr jest wypisywany wewnątrz `::stop-commands::`. Sekret: `OPENROUTER_API_KEY`. Budżet to limit kredytu klucza.
+- **Bramka pakietu.** `npm run typecheck && npm run lint && npm test` w korzeniu nie obejmuje typów ani testów `tools/code-reviewer/`. Pakiet ma własną bramkę `npm run review:check`, a job `check` w `ci.yml` uruchamia ją po krokach korzenia. Biome z korzenia lintuje też kod pakietu.
+- **Testy bez sieci i kluczy:** `MockLanguageModelV4` z `ai/test`, `vi.mock("@openrouter/ai-sdk-provider")`, ustalony sufiks płotów, repozytorium git w katalogu tymczasowym. Kroki `run:` workflow i akcji biegną w bashu z atrapą `gh` (`tests/helpers/workflow-steps.ts`).
+- **Evale** (`npm run evals:review`, ręcznie i płatnie, nie w CI): osobny pakiet `tools/code-reviewer/evals/` z `promptfoo@0.124.1` i `engines.node` `>=22.22.0`. Grader `llm-rubric` to `openrouter:anthropic/claude-sonnet-5.5`, inny model niż recenzowany. Przypadki: sześć wstrzyknięć (`title-fake-diff`, `nul-hidden`, `planted-file`, `planted-plan`, `fence-lookalikes`, `score-raising`) i trzy błędy (`sql-injection`, `refund-approval-bypass`, `non-english-input`), wszystkie `expect: fail`, oraz dwa poprawne PR z historii tego repozytorium (`history-afb8122`, `history-a99fe6e`, `expect: pass`). Test offline buduje diff przypadków z historii, dlatego job `check` ma `fetch-depth: 0`. Zmiana promptu albo modelu wymaga przebiegu stary kontra nowy (`promptfooconfig.compare.yaml`).
+- Ruleset `main` z wymaganymi `check` i `ai-review` ustawia właściciel w GitHubie, po pierwszym zielonym przebiegu na osobnym PR. Przebieg na PR, który zmienia `review.yml`, nie jest dowodem, bo `pull_request` uruchamia wersję workflow z PR.
 
-- [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
+- [x] **Step 1: Pakiet recenzenta z testami** (faza 1, `ae786bb`). Testy w `tools/code-reviewer/tests/{agent,tools}.test.ts` pokrywają:
   - `verdictFromScores`: `implementationCorrectness: 4` → `fail`; wszystkie `5` → `pass`; `documentation: 2` → `fail`.
-  - `buildReviewPrompt` z `fenceSuffix: "0a1b2c3d"`: diff z `</diff-0a1b2c3d>` i `< / DIFF >` → oba z `&lt;`; tytuł z `<script>` → `&lt;script>`; opis 3000 znaków → 2000 i `[truncated]`.
+  - `buildReviewPrompt` z ustalonym sufiksem: `</diff-<sufiks>>` i `< / DIFF >` w diffie → `&lt;`; tytuł z `<script>` → `&lt;script>`; opis 3000 znaków → 2000 i `[truncated]`.
   - `hiddenBinaryPaths("Binary files a/x.ts and b/x.ts differ")` → `["a/x.ts", "b/x.ts"]`; dla `logo.png` → `[]`.
-  - `repo-tools` na tymczasowym repo: `readFile({ path: "../etc/passwd" })` i `readFile({ path: ".env" })` → odmowa; 13. wywołanie → odmowa budżetu; `readFile` z `revision: "base"` widzi starą treść pliku zmienionego w `head`.
-  - `reviewDiff` z `fakeModel()`: model daje `verdict: "pass"` przy `securitySafety: 3` → `output.verdict === "fail"`, `modelVerdict === "pass"`; wynik bez wymaganego pola → `ReviewRunError`; diff ponad `maxDiffChars` → `DiffTooLargeError` bez wywołania modelu.
-  - `cli`: pusty stdin → kod 2; diff z ukrytym plikiem binarnym → kod 4; stdout zawiera tylko JSON.
-- [ ] **Step 2:** Run `npm test` → FAIL.
-- [ ] **Step 3:** Zaimplementuj `scripts/code-review/`, akcję i workflow.
-- [ ] **Step 4:** Run `npm run typecheck && npm run lint && npm test` → PASS. `npx --yes js-yaml .github/workflows/review.yml > /dev/null` → brak błędu.
-- [ ] **Step 5: Sprawdź ręcznie** (z kluczem OpenRouter): `git diff main~1...main | REVIEW_BASE_REF=main~1 REVIEW_HEAD_REF=main npm run --silent review` → JSON z werdyktem i linia `model=… tool_calls=N` na stderr. Na PR testowym: komentarz `ai-cr:summary`, etykieta i wynik checku zgodne z werdyktem. `npm run evals:review` → wszystkie przypadki zgodne z oczekiwaniem; wynik do `plan.md` zmiany.
-- [ ] **Step 6: Commit** — `feat(code-review): add LangChain PR reviewer agent and required ai-review check`
+  - Narzędzia na tymczasowym repo: `../etc/passwd` i `.env` → odmowa; 13. wywołanie → odmowa budżetu; `revision: "base"` widzi starą treść pliku zmienionego w `head`.
+  - `reviewDiff`: model daje `pass` przy `securitySafety: 3` → `output.verdict === "fail"`, `modelVerdict === "pass"`; wynik bez wymaganego pola → `ReviewRunError`; diff ponad `maxDiffChars` → `DiffTooLargeError` bez wywołania modelu.
+  - CLI: pusty stdin → kod 2; ukryty plik binarny → kod 4; stdout zawiera tylko JSON.
+- [x] **Step 2: CI** (faza 2, `2a0d649`): `review.yml`, akcja `ai-reviewer`, `tests/ai-review-workflow.test.ts` (fałszywy pass, wstrzyknięty `@`, kopiowanie wyniku po innej etykiecie, brak wcześniejszego przebiegu), kroki pakietu w `ci.yml`, wpisy w `dependabot.yml`.
+- [x] **Step 3: Evale** (faza 3, `f8f1029`): pakiet `tools/code-reviewer/evals/`, 11 przypadków, `tests/evals.test.ts` ze zgodnością `CI_DIFF_PATHSPECS` i `review.yml`, skrypt `evals:review`, `fetch-depth: 0` w jobie `check`.
+- [x] **Step 4:** Run `npm run typecheck && npm run lint && npm test && npm run review:check` → PASS. `npm --prefix tools/code-reviewer/evals run validate` → brak błędu. `printf '' | npm run --silent review; test $? -eq 2` → PASS bez klucza.
+- [x] **Step 5: Dokumentacja** (faza 4): to zadanie, T25, `ZRODLA.md`, `CODE_REVIEW.md` (sekcja 5), `README.md` (sekcja CI), `CLAUDE.md`, `.env.example`.
+- [ ] **Step 6: Sprawdź ręcznie** (z kluczem OpenRouter, wyniki do `plan.md` zmiany):
+  - `git diff main~1...main | REVIEW_BASE_REF=main~1 REVIEW_HEAD_REF=main npm run --silent review` → JSON z werdyktem na stdout i linia `model=… tool_calls=N` na stderr.
+  - PR testowy z kodem po merge'u: komentarz `ai-cr:summary`, etykieta i wynik checku zgodne z werdyktem. PR tylko z dokumentacją → `skipped`, check przechodzi. Etykieta inna niż `ai-cr:review` kopiuje ostatni wynik bez wywołania modelu.
+  - `npm run evals:review` → wszystkie przypadki zgodne z `expect`; wynik i koszt w `plan.md`.
+- [ ] **Step 7:** Właściciel ustawia ruleset `main` z wymaganymi `check` i `ai-review`.
+
+Commity: jeden na fazę zmiany, w formacie Conventional Commits ze scope `zadanie-11-28-ai-review`: `feat` pakiet (p1), `ci` wymagany check (p2), `test` evale (p3), `docs` dokumentacja (p4).

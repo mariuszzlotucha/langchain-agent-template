@@ -514,15 +514,15 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 - **Kontekst:**
   - źródło: `streak-board`, pliki `.github/workflows/review.yml`, `.github/actions/ai-reviewer/action.yml` i `packages/code-reviewer/`. Agent (około 1500 linii TypeScript, OpenRouter, evale promptfoo) czyta diff z commita bazowego, zwraca werdykt `pass` albo `fail`, a workflow ustawia etykiety `ai-cr:passed` i `ai-cr:failed`, sticky komentarz i wynik checku;
   - u nas od 2026-12-05 jest doradczy przegląd Claude'a (`.github/workflows/claude-review.yml`, prompt `.claude/review/claude-review.md`), uruchamiany etykietą `claude-review`. Nie blokuje merge'a;
-  - recenzent na `createAgent` z `langchain` byłby przykładem użycia szablonu, ale wymaga testów (`fakeModel()`), evali na przypadkach z prawdziwych PR i sekretu `OPENROUTER_API_KEY` w CI.
+  - recenzent na `createAgent` z `langchain` byłby przykładem użycia szablonu, ale wymaga testów (`fakeModel()`), evali na przypadkach z prawdziwych PR i sekretu `OPENROUTER_API_KEY` w CI. Tak brzmiało pierwsze założenie zadania 11.28. Właściciel zmienił je 2026-12-05, zanim powstał kod (zob. **Zmiana w planie**).
 - **Opcje:**
   1. Tylko doradczy przegląd Claude'a na etykietę.
   2. Doradczy przegląd Claude'a na każdym PR (`opened`, `synchronize`), nadal bez blokady.
   3. Własny agent-recenzent jako wymagany check `ai-review`, jak w `streak-board`.
 - **Rekomendacja:**
   - **Wybór:** opcja 3 razem z opcją 1 (decyzja właściciela z 2026-12-05). Rekomendacja Claude'a była opcja 1.
-  - **Dlaczego:** właściciel chce w tym repozytorium tego samego zestawu co w `streak-board`: wymaganej bramki z własnym recenzentem i doradczego przeglądu Claude'a. Recenzent na `createAgent` jest też przykładem użycia szablonu.
-  - **Zmiana w planie:** zadanie 11.28 (recenzent w `scripts/code-review/` na `createAgent` i fabryce modeli, testy na `fakeModel()`, evale, `review.yml` czytający recenzenta z commita bazowego).
+  - **Dlaczego:** właściciel chce w tym repozytorium tego samego zestawu co w `streak-board`: wymaganej bramki z własnym recenzentem i doradczego przeglądu Claude'a. Recenzent to narzędzie CI repozytorium, a nie część agenta, którego buduje szablon, więc nie musi być przykładem użycia szablonu. Kod, testy, evale i obejścia pod GLM-5.1 ze `streak-board` są już sprawdzone na AI SDK 7.
+  - **Zmiana w planie:** zadanie 11.28. Pierwsza wersja zadania stawiała recenzenta na `createAgent` i fabryce modeli z `src/models/`, z testami na `fakeModel()`. Decyzją właściciela z 2026-12-05 recenzent zostaje na AI SDK 7 (`ai@7.0.142`, `@openrouter/ai-sdk-provider@3.1.0`), jak we wzorze, w osobnym pakiecie `tools/code-reviewer/` z własnym lockfile i bramką `npm run review:check`. Nie używa `createAgent`, `src/models/` ani `MODEL`. Testy biegną na `MockLanguageModelV4` z `ai/test`. Evale promptfoo są w `tools/code-reviewer/evals/`, ręczne. `review.yml` i akcja `ai-reviewer` czytają recenzenta z commita bazowego. Zrealizowane w zmianie `context/changes/zadanie-11-28-ai-review/`.
   - **Wrócić, gdy:** koszt OpenRoutera przekroczy budżet albo recenzent będzie często blokował poprawne PR. Wtedy `ai-review` przestaje być wymagany, a zostaje doradczy przegląd.
 
 ---
@@ -547,6 +547,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 | T22 | 6.1, 11.5 | Eval szkiców triage, potem ewaluator bez pętli | Czeka na eval |
 | T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Czeka na decyzję |
 | T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Opcja 1 nie zmienia planu |
-| T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review` | W planie (2026-12-05): zadanie 11.28 |
+| T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review`: osobny pakiet `tools/code-reviewer/` na AI SDK 7, bez `createAgent` | Zrealizowane (2026-12-05) w zmianie `zadanie-11-28-ai-review`. Ruleset `main` ustawia właściciel |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

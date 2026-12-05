@@ -7,7 +7,7 @@
 - Nową zmianę otwieraj najnowszymi skillami łączonymi: `/10x-new-plan <id> <intencja>` albo `/10x-new-research <id> <pytanie>` (gdy trzeba najpierw zbadać kod). Nie rozbijaj tego na `/10x-new` i `/10x-plan`. Hooki z bramek jakości: `/10x-configure-hook` (po `/10x-test-plan`).
 - Implementacja faz planu: `/10x-goal-implement` pod `/goal`, nie `/10x-implement`. Sam tego nie uruchamiasz. Gdy przychodzi pora na implementację, podaj użytkownikowi gotowy do wklejenia prompt: `/goal <warunek>` (szablon w `~/.claude/skills/10x-goal-implement/SKILL.md`) dla wszystkich faz naraz, jedna po drugiej, z `<change-id>`, limitem tur i bramką `npm run typecheck && npm run lint && npm test` (od Postgresa także `npm run test:integration`), a pod nim `/10x-goal-implement <change-id>`. Ręczne wiersze Progress zostają na listę kontrolną po przebiegu.
 - Przegląd kodu: `/10x-impl-review` razem z `CODE_REVIEW.md`.
-- Bramka przed commitem: `npm run typecheck && npm run lint && npm test`. Od wycinka z Postgresem dochodzi `npm run test:integration` (wymaga Dockera).
+- Bramka przed commitem: `npm run typecheck && npm run lint && npm test`. Od wycinka z Postgresem dochodzi `npm run test:integration` (wymaga Dockera). Zmiana w `tools/code-reviewer/` dodatkowo uruchamia `npm run review:check`.
 - **Testy automatyczne** (decyzja z 2026-12-05, zastępuje „bez testów” z 2026-12-03). Każda zmiana kodu ma testy w Vitest w tej samej zmianie: plan zmiany ma kroki z testami, a kroki „napisz test” i „najpierw FAIL” z `docs/plan-implementacji/` obowiązują. Konwencje: `docs/plan-implementacji/README.md` i `zasady.md`. Testy jednostkowe działają bez sieci i kluczy (`fakeModel()`, `testEnv()` z `tests/support/`). Ręczne sprawdzenie startem aplikacji i `curl` zostaje jako dodatek, z wynikiem w `plan.md`. Wyścigi (podwójne zatwierdzenie, ponowienie, równoległe zwroty) sprawdza tylko test, nie `curl`.
 
 ## Stos i wersje
@@ -36,6 +36,7 @@ Dokumentacja: https://docs.langchain.com (JavaScript/TypeScript, v1). Przykłady
 - Infrastruktura za portami: interfejsy w `src/ports/`, implementacje w `src/adapters/`.
 - Kod produkcyjny nie importuje z `tests/`.
 - Granic pilnuje `tests/unit/architecture.test.ts`. Nie omijaj go dynamicznym importem ani wyłączeniem reguły.
+- `tools/code-reviewer/` to osobny pakiet (recenzent PR w CI) na AI SDK 7 z własnym lockfile, własnym `tsx` i bramką `npm run review:check`. Tabela LangChain i zasady Nest go nie dotyczą.
 
 ## Zod 4
 
