@@ -1,10 +1,10 @@
 ---
 change_id: agent-ticket-lookup
 title: Pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia get_ticket
-status: impl_reviewed
+status: archived
 created: 2026-12-05
 updated: 2026-12-05
-archived_at: null
+archived_at: 2026-12-05T15:04:32Z
 ---
 
 ## Notes
