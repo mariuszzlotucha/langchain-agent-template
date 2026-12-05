@@ -43,6 +43,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T23 | Czas życia czekającego zatwierdzenia | 7 dni, potem odrzucenie z audytem; audyt także przy usuwaniu rozmowy | Przed zadaniem 11.17 | Właściciel produktu |
 | T24 | Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji | Teraz bez unieważniania: reguły przy zapisie (11.25) i stan ticketu w pakiecie decyzji (11.26) | Po pierwszym przypadku zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwych płatności | Właściciel produktu |
 | T25 | Wymagana bramka `ai-review` z własnym agentem-recenzentem | Rozstrzygnięte 2026-12-05: opcja 3, zadanie 11.28; doradczy przegląd Claude'a zostaje obok | Rozstrzygnięte | Właściciel repozytorium |
+| T26 | Odpowiedź bez wyniku `get_ticket` | Ostrzeżenie i `needsHuman: true`, gdy w turze jest `get_ticket` bez wyniku (opcja 2) | Przed S-06 (zwroty) albo po pierwszym takim przypadku w logach | Właściciel produktu |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeba rozstrzygnąć przed zadaniem 11.17, bo usuwanie rozmów kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -527,6 +528,26 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 
 ---
 
+## T26. Odpowiedź końcowa bez wyniku `get_ticket`
+
+- **Pytanie:** co ma się stać, gdy model w jednej odpowiedzi wywoła `get_ticket` i `support_answer`, więc odpowiedź powstaje, zanim narzędzie zwróci dane?
+- **Kontekst:**
+  - źródło: komentarz `ai-review` w PR #7 (`agent-ticket-lookup`, S-02) i sonda na prawdziwym agencie;
+  - w langchain 1.6.10 `toolStrategy` kończy bieg odpowiedzią z `support_answer`, a `get_ticket` z tej samej odpowiedzi w ogóle się nie wykonuje. Bieg ma jedno wywołanie modelu i nie kończy się błędem. Zachowanie utrwala test `tests/graph/support-agent.test.ts` („ends with support_answer and skips get_ticket…”);
+  - przed tym chroni tylko prompt („pytania o ticket wymagają `get_ticket` przed odpowiedzią”). Odpowiedź może więc podać status ticketu, którego model nie przeczytał;
+  - dziś agent tylko czyta tickety. Od S-06 odpowiedź o zwrocie bez danych ticketu byłaby groźniejsza.
+- **Opcje:**
+  1. Bez zmian: tylko prompt.
+  2. `finalizeSupportAnswer` dodaje ostrzeżenie (np. `ANSWER_WITHOUT_TOOL_RESULT`) i ustawia `needsHuman: true`, gdy w bieżącej turze jest wywołanie `get_ticket` bez odpowiadającego mu `ToolMessage`.
+  3. Middleware odrzuca odpowiedź z `support_answer` obok innych narzędzi i każe modelowi spróbować jeszcze raz, jak przy nieprawidłowym `support_answer` (ustalenie 56).
+- **Rekomendacja:**
+  - **Wybór:** opcja 2.
+  - **Dlaczego:** pracownik nie dostaje zgadywanej odpowiedzi jako pewnej, a koszt to kilka linii w `finalizeSupportAnswer` i test. Opcja 3 dokłada wywołanie modelu i kolejną zależność od wnętrza langchain. Opcja 1 zostawia ochronę tylko w prompcie, a `CODE_REVIEW.md` każe trzymać uprawnienia i zabezpieczenia w kodzie.
+  - **Zmiana w planie:** w zadaniu 5.4 `AnswerWarning` dostaje `ANSWER_WITHOUT_TOOL_RESULT`, a `finalizeSupportAnswer` sprawdza wywołania narzędzi bez wyniku w bieżącej turze. Test z jedną odpowiedzią `get_ticket` + `support_answer` oczekuje `needsHuman: true` i ostrzeżenia.
+  - **Wrócić, gdy:** model w ewalach albo w logach często łączy oba wywołania (wtedy opcja 3) albo gdy S-06 doda `request_refund`.
+
+---
+
 ## Zmiany w planie po przyjęciu rekomendacji
 
 | Punkt | Zadania | Zmiana | Status |
@@ -548,5 +569,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 | T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Czeka na decyzję |
 | T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Opcja 1 nie zmienia planu |
 | T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review`: osobny pakiet `tools/code-reviewer/` na AI SDK 7, bez `createAgent` | Zrealizowane (2026-12-05) w zmianie `zadanie-11-28-ai-review`. Ruleset `main` ustawia właściciel |
+| T26 | 5.4 | Ostrzeżenie `ANSWER_WITHOUT_TOOL_RESULT` i `needsHuman: true` w `finalizeSupportAnswer` | Czeka na decyzję |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

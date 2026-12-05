@@ -1,7 +1,7 @@
 import { AIMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { MemorySaver } from "@langchain/langgraph";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryTicketRepository } from "../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../src/adapters/seed-tickets.js";
 import { finalizeSupportAnswer } from "../../src/agents/support/finalize.js";
@@ -50,6 +50,34 @@ describe("support agent", () => {
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "c1",
     );
     expect(toolMessage?.text).toContain('"status":"open"');
+  });
+
+  // Pins langchain 1.6.10 behaviour: a reply that calls get_ticket and support_answer together ends
+  // the run with that answer, and get_ticket never runs. Only the prompt guards against it (T26).
+  it("ends with support_answer and skips get_ticket when the model calls both in one reply", async () => {
+    const repo = tickets();
+    const findById = vi.fn(repo.findById.bind(repo));
+    const model = fakeModel().respondWithTools([
+      askTicket("c1"),
+      {
+        name: SUPPORT_ANSWER_TOOL,
+        args: { answer: "T-1001 jest otwarty", citations: [], needsHuman: false },
+        id: "c2",
+      },
+    ]);
+    const agent = createSupportAgent({ model, tickets: { findById } });
+
+    const result = await agent.invoke(userSays("Jaki jest status T-1001?"), {
+      context: TEST_CONTEXT,
+    });
+
+    expect(finalizeSupportAnswer(result)).toEqual({
+      answer: "T-1001 jest otwarty",
+      needsHuman: false,
+      warnings: [],
+    });
+    expect(model.callCount).toBe(1);
+    expect(findById).not.toHaveBeenCalled();
   });
 
   it("sends the system prompt naming get_ticket and support_answer to the first model call", async () => {

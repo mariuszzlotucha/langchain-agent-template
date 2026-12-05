@@ -166,7 +166,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Prerequisites:** S-01, klucz LangSmith
 - **Parallel with:** S-02
 - **Blockers:** —
-- **Zakres:** zadanie 1.2 i `requestId` w metadanych biegu z zadania 10.7. Do tego koszt biegów przerwanych limitem albo czasem: od S-02 `askSupportAgent` liczy użycie tylko po udanym biegu, więc bieg z `RUN_LIMIT_EXCEEDED` lub `RUN_TIMEOUT` (do 5 płatnych wywołań modelu) nie zostawia kosztu w logu. Callbacki biegu mają rejestrować użycie każdego wywołania (przegląd `agent-ticket-lookup`, F2).
+- **Zakres:** zadanie 1.2 i `requestId` w metadanych biegu z zadania 10.7. Do tego koszt biegów przerwanych limitem albo czasem: od S-02 `askSupportAgent` liczy użycie tylko po udanym biegu, więc bieg z `RUN_LIMIT_EXCEEDED` lub `RUN_TIMEOUT` (do 5 płatnych wywołań modelu) nie zostawia kosztu w logu. Callbacki biegu mają rejestrować użycie każdego wywołania (przegląd `agent-ticket-lookup`, F2). Także oryginalne błędy narzędzi: `ToolErrorSanitizer` zamienia je dla modelu na `TOOL_ERROR` i nigdzie ich nie zapisuje, bo rdzeń nie ma loggera (komentarz `ai-review` w PR #7).
 - **Unknowns:** —
 - **Risk:** Przeniesione z etapu 10 do etapu 3: zwroty (S-06) nie mogą działać bez śladu biegu.
 - **Status:** proposed
