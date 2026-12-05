@@ -1,6 +1,8 @@
 import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
+import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 
 const MAX_INPUT_CHARS = 200;
@@ -9,11 +11,23 @@ const SPEC = "openai:gpt-4.1-mini";
 
 type ErrorBody = { error: { code: string; message: string; requestId: string } };
 
-const withUsage = (content: string) =>
+const USAGE = { input_tokens: 10, output_tokens: 5, total_tokens: 15 };
+
+/** Model reply calling one tool, with `usage_metadata`. */
+const callTool = (name: string, args: Record<string, unknown>, id: string) =>
   new AIMessage<StandardMessageStructure>({
-    content,
-    usage_metadata: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+    content: "",
+    tool_calls: [{ name, args, id, type: "tool_call" }],
+    usage_metadata: USAGE,
   });
+
+const askTicket = (id: string) => callTool(TOOL_NAMES.getTicket, { ticketId: "T-1001" }, id);
+
+/** Queues one agent turn: `get_ticket`, then `support_answer` with `answer`. */
+const answerAfterTicket = (model: FakeBuiltModel, answer: string) =>
+  model
+    .respond(askTicket("c1"))
+    .respond(callTool(SUPPORT_ANSWER_TOOL, { answer, citations: [], needsHuman: false }, "c2"));
 
 /** Error shaped like the provider SDKs': only `name` and `status` matter to `toAppError`. */
 const providerError = (fields: { name?: string; status?: number }) =>
@@ -35,7 +49,7 @@ describe("POST /v1/chat", () => {
     app = await startTestApp({
       env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS) },
       core: {
-        models: { utility: model },
+        models: { agent: model },
         prices: {
           asOf: "2026-12-05",
           source: "test",
@@ -51,27 +65,31 @@ describe("POST /v1/chat", () => {
     await app?.close();
   });
 
-  it("answers 200 with the model reply and an x-request-id header", async () => {
-    model.respond(withUsage("Hej"));
-    const res = await post({ message: "Cześć" });
+  it("answers 200 with the agent answer and an x-request-id header", async () => {
+    const before = model.callCount;
+    answerAfterTicket(model, "T-1001 jest otwarty");
+    const res = await post({ message: "Jaki jest status T-1001?" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reply: "Hej" });
+    expect(await res.json()).toEqual({ reply: "T-1001 jest otwarty", needsHuman: false });
+    expect(model.callCount).toBe(before + 2);
     expect(res.headers.get("x-request-id")).toBeTruthy();
   });
 
-  it("logs chat reply with requestId, model, usage, cost and duration", async () => {
+  it("logs chat reply with requestId, model, summed usage and cost, duration and calls", async () => {
     const info = vi.spyOn(app.core.logger, "info");
     try {
-      model.respond(withUsage("Hej"));
+      answerAfterTicket(model, "Hej");
       const res = await post({ message: "Cześć" });
       expect(res.status).toBe(200);
       const call = info.mock.calls.find((args) => args[1] === "chat reply");
       expect(call?.[0]).toEqual({
         requestId: res.headers.get("x-request-id"),
         model: SPEC,
-        usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0 },
-        costUsd: (10 * 0.4 + 5 * 1.6) / 1_000_000,
+        usage: { inputTokens: 20, outputTokens: 10, cacheReadTokens: 0 },
+        costUsd: expect.closeTo((2 * (10 * 0.4 + 5 * 1.6)) / 1_000_000, 12),
         durationMs: expect.any(Number),
+        modelCalls: 2,
+        warnings: [],
       });
     } finally {
       info.mockRestore();
@@ -91,7 +109,7 @@ describe("POST /v1/chat", () => {
   });
 
   it("accepts a message of exactly MAX_INPUT_CHARS", async () => {
-    model.respond(withUsage("ok"));
+    answerAfterTicket(model, "ok");
     const res = await post({ message: "a".repeat(MAX_INPUT_CHARS) });
     expect(res.status).toBe(200);
   });
@@ -117,7 +135,31 @@ describe("POST /v1/chat", () => {
     model.respond(new AIMessage("Bez usage"));
     const res = await post({ message: "Cześć" });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ reply: "Bez usage" });
+    expect(await res.json()).toEqual({ reply: "Bez usage", needsHuman: false });
     expect(app.core.usage.missingUsageTotal).toBe(before + 1);
+  });
+});
+
+describe("POST /v1/chat with a model that calls tools without end", () => {
+  let app: TestApp;
+
+  beforeAll(async () => {
+    const agent = fakeModel();
+    for (let i = 0; i < 40; i++) agent.respond(askTicket(`loop${i}`));
+    app = await startTestApp({ core: { models: { agent } } });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it("answers 422 RUN_LIMIT_EXCEEDED", async () => {
+    const res = await fetch(`${app.url}/v1/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message: "pętla" }),
+    });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("RUN_LIMIT_EXCEEDED");
   });
 });

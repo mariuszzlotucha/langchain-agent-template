@@ -4,11 +4,14 @@ import { ChatAnthropic } from "@langchain/anthropic";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { ChatOpenAI } from "@langchain/openai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { replyOnce } from "../../../src/agents/chat-reply.js";
+import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
+import { askSupportAgent } from "../../../src/agents/support/ask.js";
+import { createSupportAgent } from "../../../src/agents/support/support.agent.js";
 import { toAppError } from "../../../src/errors/app-error.js";
 import { TimedChatOpenRouter } from "../../../src/models/timed-chat-openrouter.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { TEST_CONTEXT } from "../../support/test-identity.js";
 
 /**
  * Pins how the real provider SDKs report a timeout, so an SDK upgrade that changes it fails here.
@@ -65,10 +68,16 @@ const usage = createUsageRecorder({
   prices: { asOf: "2026-12-05", source: "test", models: {} },
 });
 
-/** Error code the client gets for one `replyOnce` call with the given run signal. */
+/** Error code the client gets for one agent turn on `model` with the given run signal. */
 async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<string> {
+  const agent = createSupportAgent({ model, tickets: new InMemoryTicketRepository([]) });
   try {
-    await replyOnce({ model, spec: "test:m", usage }, "Cześć", { requestId: "req-1", signal });
+    await askSupportAgent({ agent, spec: "test:m", usage }, "Cześć", {
+      requestId: "req-1",
+      signal,
+      recursionLimit: 25,
+      context: TEST_CONTEXT,
+    });
   } catch (error) {
     return toAppError(error).code;
   }

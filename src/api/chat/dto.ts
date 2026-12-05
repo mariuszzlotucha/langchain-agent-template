@@ -8,4 +8,5 @@ export type ChatBody = z.infer<ReturnType<typeof chatBodySchema>>;
 
 export interface ChatResponse {
   reply: string;
+  needsHuman: boolean;
 }

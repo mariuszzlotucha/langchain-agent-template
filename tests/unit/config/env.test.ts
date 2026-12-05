@@ -30,6 +30,11 @@ describe("loadEnv", () => {
   it("rejects MODEL without provider prefix", () =>
     expect(() => loadEnv({ ...base, MODEL: "gpt-4.1" })).toThrow(/MODEL/));
 
+  it("defaults DEMO_TENANT_ID to t1", () => expect(loadEnv(base).DEMO_TENANT_ID).toBe("t1"));
+
+  it("rejects DEMO_TENANT_ID that is not an id segment", () =>
+    expect(() => loadEnv({ ...base, DEMO_TENANT_ID: "a b" })).toThrow(/DEMO_TENANT_ID/));
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),

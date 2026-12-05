@@ -174,6 +174,17 @@ describe("toAppError", () => {
       message: "Run limit exceeded",
     }));
 
+  it("rule 4: ModelCallLimitMiddlewareError (not exported by langchain) matches by name", () => {
+    expect(toAppError({ name: "ModelCallLimitMiddlewareError" })).toMatchObject({
+      code: "RUN_LIMIT_EXCEEDED",
+      httpStatus: 422,
+    });
+    expect(toAppError(named("ModelCallLimitMiddlewareError"))).toMatchObject({
+      code: "RUN_LIMIT_EXCEEDED",
+      message: "Run limit exceeded",
+    });
+  });
+
   it("rule 5: TimeoutError gives RUN_TIMEOUT", () =>
     expect(toAppError(named("TimeoutError"))).toMatchObject({
       code: "RUN_TIMEOUT",
