@@ -10,6 +10,8 @@ export function createLogger(env: Pick<Env, "LOG_LEVEL">, destination?: Destinat
         paths: [
           "req.headers.authorization",
           "req.headers.cookie",
+          // Raw user id from the API key guard: logs carry only `userIdHash`.
+          'req.headers["x-user-id"]',
           "*.apiKey",
           "*.password",
           "*.secret",

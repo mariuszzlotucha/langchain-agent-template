@@ -1,12 +1,7 @@
 import { Controller, Get } from "@nestjs/common";
 import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
-
-export interface MeResponse {
-  tenantId: string;
-  userIdHash: string;
-  roles: readonly string[];
-}
+import type { MeResponse } from "./dto.js";
 
 /** Diagnostic endpoint: shows the identity the guard built. Never returns the raw user id. */
 @Controller("me")

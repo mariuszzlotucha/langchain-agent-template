@@ -13,6 +13,9 @@ import "./request-identity.js";
 
 const ROLE = /^[a-z]+:[a-z]+$/;
 
+/** RFC 7235: the auth scheme name is case-insensitive. */
+const BEARER = /^Bearer /i;
+
 /** One error for every failure, so the response does not tell which check failed. */
 const unauthenticated = () => new AppError("UNAUTHENTICATED", "Unauthenticated");
 
@@ -51,7 +54,7 @@ export class ApiKeyIdentityGuard implements CanActivate {
   }
 
   private checkApiKey(header: string | undefined): void {
-    if (header === undefined || !header.startsWith("Bearer ")) throw unauthenticated();
+    if (header === undefined || !BEARER.test(header)) throw unauthenticated();
     const key = header.slice("Bearer ".length);
     // Digests of both values: equal lengths, so neither a throw nor timing reveals the key length.
     if (!timingSafeEqual(sha256(key), this.apiKeyDigest)) throw unauthenticated();
@@ -63,6 +66,8 @@ export class ApiKeyIdentityGuard implements CanActivate {
     if (tenantId === undefined || !ID_SEGMENT.test(tenantId)) throw unauthenticated();
     if (userId === undefined || !ID_SEGMENT.test(userId)) throw unauthenticated();
 
+    // Strict on purpose: an empty item (e.g. a trailing comma) fails the pattern and gives 401,
+    // so a malformed list never silently loses a role. Duplicates are harmless for `hasRole`.
     const rawRoles = request.header("x-user-roles")?.trim() ?? "";
     const roles = rawRoles === "" ? [] : rawRoles.split(",").map((role) => role.trim());
     if (!roles.every((role) => ROLE.test(role))) throw unauthenticated();
