@@ -1,0 +1,132 @@
+import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
+import type { LLMResult } from "@langchain/core/outputs";
+import { describe, expect, it } from "vitest";
+import { createLogger } from "../../../src/observability/logger.js";
+import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
+import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { RunUsageCollector } from "../../../src/observability/run-usage.js";
+
+const prices: ModelPriceTable = {
+  asOf: "2026-12-05",
+  source: "test",
+  models: {
+    "openai:m": { inputUsdPerMTok: 0.4, cachedInputUsdPerMTok: 0.1, outputUsdPerMTok: 1.6 },
+  },
+};
+
+/** pino logger writing JSON lines to memory. */
+function memoryLogger() {
+  const lines: Array<Record<string, unknown>> = [];
+  const logger = createLogger(
+    { LOG_LEVEL: "info" },
+    { write: (line: string) => void lines.push(JSON.parse(line)) },
+  );
+  return { logger, lines };
+}
+
+function setup(spec = "openai:m") {
+  const { logger, lines } = memoryLogger();
+  const usage = createUsageRecorder({ logger, prices });
+  const collector = new RunUsageCollector({ usage, spec, requestId: "req-1", logger });
+  return { collector, usage, lines };
+}
+
+/** What `handleLLMEnd` gets from one chat model call. */
+const llmResult = (usage?: { input: number; output: number }): LLMResult => ({
+  generations: [
+    [
+      {
+        text: "",
+        message: new AIMessage<StandardMessageStructure>({
+          content: "x",
+          ...(usage
+            ? {
+                usage_metadata: {
+                  input_tokens: usage.input,
+                  output_tokens: usage.output,
+                  total_tokens: usage.input + usage.output,
+                },
+              }
+            : {}),
+        }),
+      } as LLMResult["generations"][number][number],
+    ],
+  ],
+});
+
+const cost = (input: number, output: number) => (input * 0.4 + output * 1.6) / 1_000_000;
+
+describe("RunUsageCollector", () => {
+  it("is named run_usage_collector and awaited by the callback manager", () => {
+    const { collector } = setup();
+    expect(collector.name).toBe("run_usage_collector");
+    expect(collector.awaitHandlers).toBe(true);
+  });
+
+  it("gives null usage and cost and zero calls when no model call ended", () => {
+    const { collector } = setup();
+    expect(collector.close()).toEqual({ usage: null, costUsd: null, modelCalls: 0 });
+  });
+
+  it("sums usage and cost over the model calls", () => {
+    const { collector } = setup();
+    collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+    collector.handleLLMEnd(llmResult({ input: 2_000, output: 300 }), "run-2");
+    const totals = collector.close();
+    expect(totals.usage).toEqual({ inputTokens: 3_000, outputTokens: 400, cacheReadTokens: 0 });
+    expect(totals.costUsd).toBeCloseTo(cost(1_000, 100) + cost(2_000, 300), 12);
+    expect(totals.modelCalls).toBe(2);
+  });
+
+  it("keeps the known usage but gives a null cost when one call has no usage", () => {
+    const { collector, usage } = setup();
+    collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+    collector.handleLLMEnd(llmResult(), "run-2");
+    expect(collector.close()).toEqual({
+      usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+      costUsd: null,
+      modelCalls: 2,
+    });
+    expect(usage.missingUsageTotal).toBe(1);
+  });
+
+  it("gives usage without cost for a spec without a price", () => {
+    const { collector } = setup("openai:unknown");
+    collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+    expect(collector.close()).toEqual({
+      usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+      costUsd: null,
+      modelCalls: 1,
+    });
+  });
+
+  it("counts a model error as a call without cost", () => {
+    const { collector } = setup();
+    collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+    collector.handleLLMError(new Error("provider failed"), "run-2");
+    expect(collector.close()).toEqual({
+      usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+      costUsd: null,
+      modelCalls: 2,
+    });
+  });
+
+  it("logs late model usage after close and keeps the closed totals", () => {
+    const { collector, lines } = setup();
+    collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+    const totals = collector.close();
+    collector.handleLLMEnd(llmResult({ input: 2_000, output: 300 }), "run-2");
+    collector.handleLLMError(new Error("late failure"), "run-3");
+    expect(collector.close()).toEqual(totals);
+    expect(totals.modelCalls).toBe(1);
+    const late = lines.filter((line) => line.msg === "late model usage");
+    expect(late).toHaveLength(1);
+    expect(late[0]).toMatchObject({
+      level: 40,
+      requestId: "req-1",
+      model: "openai:m",
+      usage: { inputTokens: 2_000, outputTokens: 300, cacheReadTokens: 0 },
+    });
+    expect(late[0]?.costUsd).toBeCloseTo(cost(2_000, 300), 12);
+  });
+});

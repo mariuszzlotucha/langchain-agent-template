@@ -63,8 +63,9 @@ const openrouter = (timeoutMs: number) =>
     timeoutMs,
   );
 
+const logger = createLogger({ LOG_LEVEL: "fatal" });
 const usage = createUsageRecorder({
-  logger: createLogger({ LOG_LEVEL: "fatal" }),
+  logger,
   prices: { asOf: "2026-12-05", source: "test", models: {} },
 });
 
@@ -72,7 +73,7 @@ const usage = createUsageRecorder({
 async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<string> {
   const agent = createSupportAgent({ model, tickets: new InMemoryTicketRepository([]) });
   try {
-    await askSupportAgent({ agent, spec: "test:m", usage, callbacks: [] }, "Cześć", {
+    await askSupportAgent({ agent, spec: "test:m", usage, callbacks: [], logger }, "Cześć", {
       signal,
       recursionLimit: 25,
       context: TEST_CONTEXT,

@@ -1,12 +1,15 @@
+import { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import {
   AIMessage,
+  type BaseMessage,
   HumanMessage,
   type StandardMessageStructure,
   SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
-import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
-import { describe, expect, it } from "vitest";
+import type { ChatResult } from "@langchain/core/outputs";
+import { fakeModel } from "@langchain/core/testing";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { askSupportAgent } from "../../../src/agents/support/ask.js";
@@ -33,8 +36,54 @@ const prices: ModelPriceTable = {
   },
 };
 
-const recorder = () =>
-  createUsageRecorder({ logger: createLogger({ LOG_LEVEL: "fatal" }), prices });
+const quietLogger = createLogger({ LOG_LEVEL: "fatal" });
+
+const recorder = () => createUsageRecorder({ logger: quietLogger, prices });
+
+/** pino logger writing JSON lines to memory. */
+function memoryLogger() {
+  const lines: Array<Record<string, unknown>> = [];
+  const logger = createLogger(
+    { LOG_LEVEL: "info" },
+    { write: (line: string) => void lines.push(JSON.parse(line)) },
+  );
+  return { logger, lines };
+}
+
+/** One model call of `ScriptedModel`: gets the call's abort signal, returns the reply. */
+type Step = (signal: AbortSignal | undefined) => Promise<BaseMessage>;
+
+/**
+ * Chat model whose calls can wait. `fakeModel()` answers at once, and its `bindTools` returns a
+ * new model, so a subclass of it would lose an overridden `_generate`.
+ */
+class ScriptedModel extends BaseChatModel {
+  readonly #steps: Step[];
+  callCount = 0;
+
+  constructor(steps: Step[]) {
+    super({});
+    this.#steps = steps;
+  }
+
+  _llmType(): string {
+    return "scripted";
+  }
+
+  override bindTools(): this {
+    return this;
+  }
+
+  async _generate(
+    _messages: BaseMessage[],
+    options: this["ParsedCallOptions"],
+  ): Promise<ChatResult> {
+    const step = this.#steps[this.callCount];
+    this.callCount += 1;
+    if (step === undefined) throw new Error(`ScriptedModel: no step for call ${this.callCount}`);
+    return { generations: [{ text: "", message: await step(options.signal) }] };
+  }
+}
 
 const usageMetadata = (input: number, output: number) => ({
   input_tokens: input,
@@ -63,12 +112,12 @@ const askTicket = (id: string, usage?: { input: number; output: number }) =>
 
 const cost = (input: number, output: number) => (input * 0.4 + output * 1.6) / 1_000_000;
 
-function setup(model: FakeBuiltModel, usage = recorder()) {
+function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
   const agent = createSupportAgent({
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
   });
-  return { deps: { agent, spec: "openai:m", usage, callbacks: [] }, usage };
+  return { deps: { agent, spec: "openai:m", usage, callbacks: [], logger }, usage };
 }
 
 const opts = (signal: AbortSignal = new AbortController().signal) => ({
@@ -145,68 +194,54 @@ describe("askSupportAgent", () => {
   });
 
   describe("with a support_answer retried in the same turn", () => {
-    // The states are built by hand to pin the counting rule alone. The real agent's retry of an
-    // invalid support_answer is covered in tests/graph/support-agent.test.ts (ustalenie 56).
-    const stateAgent = (state: { messages: unknown[]; structuredResponse?: unknown }) =>
-      ({ invoke: () => Promise.resolve(state) }) as unknown as SupportAgent;
-    const failedAnswer = (id: string) =>
-      new ToolMessage({
-        content: "invalid",
-        tool_call_id: id,
-        name: SUPPORT_ANSWER_TOOL,
-        status: "error",
-      });
-    const run = (agent: SupportAgent) =>
-      askSupportAgent(
-        { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
-        "Cześć",
-        opts(),
-      );
-
+    // StructuredAnswerRetry turns an invalid support_answer into a failed tool result and asks the
+    // model again (ustalenie 56); each of the two model calls is counted once.
     it("counts the model reply that follows a failed support_answer", async () => {
       const valid = { answer: "Hej", citations: [], needsHuman: false };
-      const result = await run(
-        stateAgent({
-          messages: [
-            new HumanMessage("Cześć"),
-            toolCall(SUPPORT_ANSWER_TOOL, { ...valid, answer: "" }, "a1", {
-              input: 1_000,
-              output: 100,
-            }),
-            failedAnswer("a1"),
-            toolCall(SUPPORT_ANSWER_TOOL, valid, "a2", { input: 2_000, output: 300 }),
-            new ToolMessage({
-              content: JSON.stringify(valid),
-              tool_call_id: "a2",
-              name: SUPPORT_ANSWER_TOOL,
-            }),
-            new AIMessage(`Returning structured response: ${JSON.stringify(valid)}`),
-          ],
-          structuredResponse: valid,
-        }),
-      );
+      const model = fakeModel()
+        .respond(
+          toolCall(SUPPORT_ANSWER_TOOL, { ...valid, answer: "" }, "a1", {
+            input: 1_000,
+            output: 100,
+          }),
+        )
+        .respond(toolCall(SUPPORT_ANSWER_TOOL, valid, "a2", { input: 2_000, output: 300 }));
+      const { deps } = setup(model);
+      const result = await askSupportAgent(deps, "Cześć", opts());
+      expect(result.answer.answer).toBe("Hej");
       expect(result.modelCalls).toBe(2);
       expect(result.usage).toEqual({ inputTokens: 3_000, outputTokens: 400, cacheReadTokens: 0 });
       expect(result.costUsd).toBeCloseTo(cost(1_000, 100) + cost(2_000, 300), 12);
     });
 
     it("counts the last reply when the run ends without a structured response", async () => {
-      const result = await run(
-        stateAgent({
-          messages: [
-            new HumanMessage("Cześć"),
-            toolCall(SUPPORT_ANSWER_TOOL, { answer: "" }, "a1", { input: 1_000, output: 100 }),
-            failedAnswer("a1"),
-            new AIMessage<StandardMessageStructure>({
-              content: "Hej",
-              usage_metadata: usageMetadata(2_000, 300),
-            }),
-          ],
-        }),
-      );
+      const model = fakeModel()
+        .respond(toolCall(SUPPORT_ANSWER_TOOL, { answer: "" }, "a1", { input: 1_000, output: 100 }))
+        .respond(
+          new AIMessage<StandardMessageStructure>({
+            content: "Hej",
+            usage_metadata: usageMetadata(2_000, 300),
+          }),
+        );
+      const { deps } = setup(model);
+      const result = await askSupportAgent(deps, "Cześć", opts());
+      expect(result.answer.warnings).toEqual(["NO_STRUCTURED_RESPONSE"]);
       expect(result.modelCalls).toBe(2);
       expect(result.usage).toEqual({ inputTokens: 3_000, outputTokens: 400, cacheReadTokens: 0 });
     });
+  });
+
+  it("does not count the toolStrategy closing message", async () => {
+    // A valid support_answer ends the run with an extra AIMessage ("Returning structured
+    // response: ..."); it is not a model call.
+    const model = fakeModel()
+      .respond(askTicket("c1", { input: 1_000, output: 100 }))
+      .respond(finalAnswer("T-1001 jest otwarty", { input: 2_000, output: 300 }));
+    const { deps } = setup(model);
+    const result = await askSupportAgent(deps, "Status T-1001?", opts());
+    expect(result.answer.warnings).toEqual([]);
+    expect(result.modelCalls).toBe(model.callCount);
+    expect(result.modelCalls).toBe(2);
   });
 
   it("gives a null cost but keeps the known usage when one model call has no usage", async () => {
@@ -257,7 +292,7 @@ describe("askSupportAgent", () => {
       tickets: new InMemoryTicketRepository(seedTickets("t1")),
     });
     await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [recording] },
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [recording], logger: quietLogger },
       "Status T-1001?",
       opts(),
     );
@@ -329,7 +364,7 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.reject(aborted),
     } as unknown as SupportAgent;
     const error = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [], logger: quietLogger },
       "Cześć",
       opts(controller.signal),
     ).catch((e: unknown) => e);
@@ -347,7 +382,7 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.reject(rateLimit),
     } as unknown as SupportAgent;
     const error = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [], logger: quietLogger },
       "Cześć",
       opts(controller.signal),
     ).catch((e: unknown) => e);
@@ -359,7 +394,7 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.resolve({ messages: [new HumanMessage("Cześć")] }),
     } as unknown as SupportAgent;
     const result = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [] },
+      { agent, spec: "openai:m", usage: recorder(), callbacks: [], logger: quietLogger },
       "Cześć",
       opts(),
     );
@@ -405,5 +440,126 @@ describe("askSupportAgent", () => {
       (e: unknown) => e,
     );
     expect(toAppError(error).code).toBe("RUN_ABORTED");
+  });
+
+  describe("with a run that throws", () => {
+    const logged = (lines: Array<Record<string, unknown>>, msg: string) =>
+      lines.filter((line) => line.msg === msg);
+
+    it("logs cost of the calls made before RUN_LIMIT_EXCEEDED", async () => {
+      const model = fakeModel();
+      for (let i = 0; i < 10; i++) model.respond(askTicket(`loop${i}`, { input: 100, output: 10 }));
+      const { logger, lines } = memoryLogger();
+      const { deps } = setup(model, recorder(), logger);
+      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+        (e: unknown) => e,
+      );
+      expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
+      const calls = model.callCount;
+      expect(calls).toBeGreaterThan(0);
+      const failed = logged(lines, "chat run failed");
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({
+        level: 40,
+        requestId: TEST_REQUEST_ID,
+        model: "openai:m",
+        code: "RUN_LIMIT_EXCEEDED",
+        usage: { inputTokens: 100 * calls, outputTokens: 10 * calls, cacheReadTokens: 0 },
+        modelCalls: calls,
+      });
+      expect(failed[0]?.costUsd).toBeCloseTo(calls * cost(100, 10), 12);
+    });
+
+    it("logs cost of the calls made before RUN_TIMEOUT", async () => {
+      const controller = new AbortController();
+      const model = new ScriptedModel([
+        async () => askTicket("c1", { input: 1_000, output: 100 }),
+        // A slow call that stops when the run's signal aborts.
+        (signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(abortError()), { once: true });
+            controller.abort(timeoutReason());
+          }),
+      ]);
+      const { logger, lines } = memoryLogger();
+      const { deps } = setup(model, recorder(), logger);
+      const error = await askSupportAgent(deps, "Status T-1001?", opts(controller.signal)).catch(
+        (e: unknown) => e,
+      );
+      expect(toAppError(error).code).toBe("RUN_TIMEOUT");
+      expect(model.callCount).toBe(2);
+      const failed = logged(lines, "chat run failed");
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({
+        level: 40,
+        requestId: TEST_REQUEST_ID,
+        model: "openai:m",
+        code: "RUN_TIMEOUT",
+        usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+        // The aborted call reports handleLLMError before the run rejects. It may still be billed,
+        // so it counts as a call and the total cost is unknown.
+        modelCalls: 2,
+        costUsd: null,
+      });
+    });
+
+    it("logs late model usage when a model call ends after the run timed out", async () => {
+      const controller = new AbortController();
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const model = new ScriptedModel([
+        async () => askTicket("c1", { input: 1_000, output: 100 }),
+        // A call that ignores the signal and ends only when the test releases it.
+        async () => {
+          controller.abort(timeoutReason());
+          await released;
+          return finalAnswer("Hej", { input: 2_000, output: 300 });
+        },
+      ]);
+      const { logger, lines } = memoryLogger();
+      const { deps } = setup(model, recorder(), logger);
+      const error = await askSupportAgent(deps, "Status T-1001?", opts(controller.signal)).catch(
+        (e: unknown) => e,
+      );
+      expect(toAppError(error).code).toBe("RUN_TIMEOUT");
+      const failed = logged(lines, "chat run failed");
+      expect(failed[0]).toMatchObject({
+        code: "RUN_TIMEOUT",
+        usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+        modelCalls: 1,
+      });
+      expect(failed[0]?.costUsd).toBeCloseTo(cost(1_000, 100), 12);
+      expect(logged(lines, "late model usage")).toEqual([]);
+
+      release();
+      await vi.waitFor(() => expect(logged(lines, "late model usage")).toHaveLength(1));
+      const late = logged(lines, "late model usage")[0];
+      expect(late).toMatchObject({
+        level: 40,
+        requestId: TEST_REQUEST_ID,
+        model: "openai:m",
+        usage: { inputTokens: 2_000, outputTokens: 300, cacheReadTokens: 0 },
+      });
+      expect(late?.costUsd).toBeCloseTo(cost(2_000, 300), 12);
+    });
+
+    it("counts a model error as a call without cost", async () => {
+      const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
+      const model = fakeModel()
+        .respond(askTicket("c1", { input: 1_000, output: 100 }))
+        .respond(rateLimit);
+      const { logger, lines } = memoryLogger();
+      const { deps } = setup(model, recorder(), logger);
+      const error = await askSupportAgent(deps, "Status T-1001?", opts()).catch((e: unknown) => e);
+      expect(error).toBe(rateLimit);
+      expect(logged(lines, "chat run failed")[0]).toMatchObject({
+        code: "UPSTREAM_UNAVAILABLE",
+        usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+        costUsd: null,
+        modelCalls: 2,
+      });
+    });
   });
 });

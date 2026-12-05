@@ -14,7 +14,7 @@ export class ChatService {
     const { env, logger, supportAgent, tracing, usage } = this.core;
     const started = performance.now();
     const result = await askSupportAgent(
-      { agent: supportAgent, spec: env.MODEL, usage, callbacks: tracing.callbacks },
+      { agent: supportAgent, spec: env.MODEL, usage, callbacks: tracing.callbacks, logger },
       message,
       {
         signal: AbortSignal.timeout(env.RUN_TIMEOUT_MS),
