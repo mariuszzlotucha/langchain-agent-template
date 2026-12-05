@@ -22,6 +22,36 @@ describe("loadEnv", () => {
   it("requires LANGSMITH_API_KEY when tracing", () =>
     expect(() => loadEnv({ ...base, LANGSMITH_TRACING: "true" })).toThrow(/LANGSMITH_API_KEY/));
 
+  describe.each(["LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING"])(
+    "tracing alias %s",
+    (alias) => {
+      it("rejects true while LANGSMITH_TRACING is not true", () =>
+        expect(() => loadEnv({ ...base, [alias]: "true" })).toThrow(
+          new RegExp(`${alias}: .*LANGSMITH_TRACING`),
+        ));
+
+      it("accepts true together with LANGSMITH_TRACING=true", () =>
+        expect(
+          loadEnv({ ...base, [alias]: "true", LANGSMITH_TRACING: "true", LANGSMITH_API_KEY: "k" })
+            .LANGSMITH_TRACING,
+        ).toBe(true));
+
+      it("accepts false and keeps the alias out of Env", () =>
+        expect(loadEnv({ ...base, [alias]: "false" })).not.toHaveProperty(alias));
+    },
+  );
+
+  it("sees the tracing aliases as false in tests", () => {
+    for (const name of [
+      "LANGSMITH_TRACING_V2",
+      "LANGCHAIN_TRACING_V2",
+      "LANGSMITH_TRACING",
+      "LANGCHAIN_TRACING",
+    ]) {
+      expect(process.env[name]).toBe("false");
+    }
+  });
+
   it("requires OPENAI_API_KEY outside test", () =>
     expect(() => loadEnv({ ...base, NODE_ENV: "development", OPENAI_API_KEY: "" })).toThrow(
       /OPENAI_API_KEY/,
@@ -161,6 +191,14 @@ describe("buildStartupSummary", () => {
     expect(
       buildStartupSummary(loadEnv({ ...base, DATABASE_URL: withKeyPassword })).DATABASE_URL,
     ).toBe("postgresql://localhost:5432/agent");
+  });
+
+  it("leaves the tracing aliases out, because Env does not carry their values", () => {
+    const s = buildStartupSummary(loadEnv(base));
+    for (const alias of ["LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGCHAIN_TRACING"]) {
+      expect(s).not.toHaveProperty(alias);
+    }
+    expect(s.LANGSMITH_TRACING).toBe(false);
   });
 });
 

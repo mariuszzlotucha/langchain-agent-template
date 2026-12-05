@@ -5,6 +5,14 @@ export default defineConfig({
     environment: "node",
     passWithNoTests: true,
     testTimeout: 10_000,
+    // Any of these set to "true" in the shell or CI makes @langchain/core add its default tracer,
+    // which sends raw test data to LangSmith without the anonymizer. Projects inherit this.
+    env: {
+      LANGSMITH_TRACING: "false",
+      LANGSMITH_TRACING_V2: "false",
+      LANGCHAIN_TRACING: "false",
+      LANGCHAIN_TRACING_V2: "false",
+    },
     projects: [
       {
         extends: true,

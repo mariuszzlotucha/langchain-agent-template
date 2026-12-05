@@ -25,6 +25,17 @@ const flag = () =>
     .default("false")
     .transform((value) => value === "true");
 
+/**
+ * Older names `@langchain/core` also reads: any of them set to "true" adds its default tracer,
+ * which has no anonymizer. They are accepted only together with `LANGSMITH_TRACING=true`, when
+ * every run gets the core tracer through `callbacks`.
+ */
+export const TRACING_ALIASES = [
+  "LANGSMITH_TRACING_V2",
+  "LANGCHAIN_TRACING_V2",
+  "LANGCHAIN_TRACING",
+] as const;
+
 const PROVIDER_NAMES = Object.keys(MODEL_PROVIDERS) as ModelProvider[];
 const EMBEDDING_PROVIDER_NAMES = PROVIDER_NAMES.filter(
   (provider) => MODEL_PROVIDERS[provider].embeddings,
@@ -71,6 +82,10 @@ export const envSchema = z
     API_KEY: variable(secret()),
     REDACTION_HMAC_SECRET: variable(secret()),
     LANGSMITH_TRACING: variable(flag()),
+    // Checked in superRefine and left out of Env; @langchain/core compares them with "true".
+    LANGSMITH_TRACING_V2: variable(z.string().optional()),
+    LANGCHAIN_TRACING_V2: variable(z.string().optional()),
+    LANGCHAIN_TRACING: variable(z.string().optional()),
     LANGSMITH_HIDE_INPUTS: variable(flag()),
     LANGSMITH_HIDE_OUTPUTS: variable(flag()),
     LANGSMITH_API_KEY: variable(z.string().optional()),
@@ -129,6 +144,18 @@ export const envSchema = z
         message: "is required when LANGSMITH_TRACING is true",
       });
     }
+    if (!env.LANGSMITH_TRACING) {
+      for (const alias of TRACING_ALIASES) {
+        if (env[alias] === "true") {
+          ctx.addIssue({
+            code: "custom",
+            path: [alias],
+            message:
+              "is true while LANGSMITH_TRACING is not: LangChain would trace without the anonymizer; set LANGSMITH_TRACING=true or remove it",
+          });
+        }
+      }
+    }
     if (env.REFUND_AUTO_APPROVE_LIMIT_MINOR > env.REFUND_MAX_AMOUNT_MINOR) {
       ctx.addIssue({
         code: "custom",
@@ -144,6 +171,7 @@ export const envSchema = z
  */
 export type Env = Omit<
   z.output<typeof envSchema>,
+  | (typeof TRACING_ALIASES)[number]
   | "SUMMARY_MODEL"
   | "JUDGE_MODEL"
   | "SUMMARY_TIMEOUT_MS"
@@ -201,7 +229,7 @@ function describeIssue(issue: z.core.$ZodIssue, isMissing: boolean): string {
 export function loadEnv(source: Record<string, string | undefined>): Env {
   const result = envSchema.safeParse(source);
   if (result.success) {
-    const { data } = result;
+    const { LANGSMITH_TRACING_V2, LANGCHAIN_TRACING_V2, LANGCHAIN_TRACING, ...data } = result.data;
     return {
       ...data,
       SUMMARY_MODEL: data.SUMMARY_MODEL ?? data.MODEL,

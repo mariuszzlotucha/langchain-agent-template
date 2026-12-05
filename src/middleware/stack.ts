@@ -6,7 +6,7 @@ import {
   toolCallLimitMiddleware,
 } from "langchain";
 import { runLimitResetMiddleware } from "./run-limit-reset.js";
-import { toolErrorSanitizerMiddleware } from "./tool-error-sanitizer.js";
+import { type OnToolError, toolErrorSanitizerMiddleware } from "./tool-error-sanitizer.js";
 
 export const SUPPORT_LIMITS = {
   modelRunLimit: 8,
@@ -25,6 +25,8 @@ export type SupportLimits = { [K in keyof typeof SUPPORT_LIMITS]: number };
  */
 export function createSupportMiddlewareStack(deps: {
   limits?: Partial<SupportLimits> | undefined;
+  /** Gets the original error of each failed tool call; the model sees only `TOOL_ERROR`. */
+  onToolError?: OnToolError | undefined;
 }): readonly AnyAgentMiddleware[] {
   const limits: SupportLimits = { ...SUPPORT_LIMITS, ...deps.limits };
   // "error", not "end": the client gets RUN_LIMIT_EXCEEDED, not the English limit text (ustalenie 31).
@@ -44,6 +46,6 @@ export function createSupportMiddlewareStack(deps: {
     runLimitResetMiddleware(),
     modelCallLimitMiddleware(modelLimits as ModelCallLimitMiddlewareConfig),
     toolCallLimitMiddleware(toolLimits as ToolCallLimitConfig),
-    toolErrorSanitizerMiddleware(),
+    toolErrorSanitizerMiddleware({ onToolError: deps.onToolError }),
   ] as unknown as readonly AnyAgentMiddleware[];
 }

@@ -82,7 +82,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 - **Flagi rolloutu** liczy `resolveRunFlags` raz na bieg. Wynik trafia do `context.flags` i `metadata.flags` (zadanie 11.6).
 - **Ścieżki plików** liczymy przez `fileURLToPath(import.meta.url)`, a „czy to główny moduł” przez `import.meta.url === pathToFileURL(process.argv[1]).href`. Nie składamy ścieżek z `new URL(...).pathname` ani z napisów. Powód: ścieżka repozytorium zawiera spację i polski znak, a `pathname` zostawia je zakodowane jako `%20` (źródło: `docs/archive/OCENA-LANGCHAIN-NAUKA.md`, sekcja 6, p. 32).
 - **SQL tylko z parametrami** (`$1`, `$2`). Nazwy kolumn i kierunek sortowania, których nie da się przekazać parametrem, wybieramy z listy stałych w kodzie adaptera. Wartość od klienta nigdy nie trafia do tekstu zapytania.
-- **Błędy dostawców w logach:** przy błędzie modelu, embeddingów, MCP albo bazy logujemy tylko wynik `describeErrorForLog` (zadanie 11.27): `name`, `code` i `status`. Treść `message` od dostawcy może zawierać fragment promptu albo danych klienta, więc nie trafia do logu ani do odpowiedzi.
+- **Błędy dostawców w logach:** przy błędzie modelu, embeddingów, MCP, bazy albo narzędzia logujemy tylko wynik `describeErrorForLog` (od S-08, zadania 1.2 i 11.27): `name`, `code`, `status` i `message`. Treść `message` może zawierać fragment promptu, danych klienta albo sekret, więc trafia do logu tylko po `redactText` i ucięta do 500 znaków. Do odpowiedzi nie trafia nigdy. Stos błędu, też po `redactText`, tylko na `debug`.
 - **Każde wywołanie wejścia-wyjścia ma limit czasu:** model (`timeout`, zadanie 1.1), cały bieg (`RUN_TIMEOUT_MS`, zadanie 7.4), zapytanie SQL (`DB_STATEMENT_TIMEOUT_MS`, zadanie 11.27) i narzędzie MCP (`MCP_TOOL_TIMEOUT_MS`, zadanie 11.15).
 - **Granice modułów** (nowe reguły w `ARCHITECTURE_RULES`): `prom-client` tylko w `src/adapters/**` (zadanie 11.3); `@modelcontextprotocol/*` i `@langchain/mcp-adapters` tylko w `src/mcp/**` (zadania 11.14 i 11.15). Reguła nie obejmuje `scripts/` ani `tests/`.
 - **Kolejność middleware w stosie agenta obsługi po etapie 11:**
@@ -1867,7 +1867,7 @@ Zasady:
 Źródło: ponowny przegląd z 2026-12-03 dokumentów przeniesionych do `docs/archive/`, czyli `OCENA-I-DOBRE-PRAKTYKI.md` (sekcje 1.4, 7.1 p. 24 i 8.2) oraz `OCENA-LANGCHAIN-NAUKA.md` (sekcja 6, p. 13, 28 i 30). Pięć drobnych zmian, które nie zależą od siebie. Wykonujemy je po zadaniu 11.26, bo zmieniają pliki z zadań 4.1, 8.1 i 10.9.
 
 **Files:**
-- Create: `src/errors/log-safe.ts`, `tests/unit/errors/log-safe.test.ts`
+- Istnieje od S-08: `describeErrorForLog` w `src/observability/redact.ts` z testami w `tests/unit/observability/redact.test.ts`. Nie twórz `src/errors/log-safe.ts`.
 - Modify: `src/config/env.ts`, `.env.example`, `src/memory/postgres.ts`, `src/memory/migrations.ts`, `src/composition.ts`
 - Modify: `src/api/common/filters/app-exception.filter.ts`, `src/middleware/circuit-breaker.ts`, `src/mcp/client-tools.ts`
 - Modify: `evals/evaluators/groundedness.ts`
@@ -1883,8 +1883,9 @@ Zasady:
 function createPgPool(databaseUrl: string, options: { statementTimeoutMs: number }): pg.Pool;
 // adds statement_timeout to the pool config; other settings from 4.1 unchanged
 // runMigrations: `SET LOCAL statement_timeout = 0` as the first statement of its transaction
-function describeErrorForLog(err: unknown): { name: string; code?: string; status?: number };
-// name: Error.name, or "NonError" for anything else; code only when a string; status only when a number
+function describeErrorForLog(error: unknown): { name: string; code?: string; status?: number; message: string; stack?: string };
+// exists since S-08 (src/observability/redact.ts): name = Error.name or "NonError"; code when a string or number (as string);
+// status only when a number; message = redactText(message) cut to 500 chars; stack = redactText(stack), log it only at debug
 const GroundednessSchema = z.object({
   reason: z.string().describe("Evidence from the retrieved texts. Write it before the verdict."),
   grounded: z.boolean(),
@@ -1894,7 +1895,7 @@ const GroundednessSchema = z.object({
 Zasady:
 - **Limit czasu SQL.** Pula ma `statement_timeout`, więc zawieszone zapytanie (blokada, brak indeksu) kończy się błędem `57014`, a nie trzyma bieg do `RUN_TIMEOUT_MS`. Migracje wyłączają limit w swojej transakcji, bo budowa indeksu HNSW na dużej tabeli trwa dłużej. `PostgresStore` ma własną pulę (ustalenie 17), więc limit dla niego dochodzi parametrem `options=-c statement_timeout=<ms>` w adresie połączenia. Sprawdź to w `node_modules/@langchain/langgraph-checkpoint-postgres/dist/store/*.d.ts` przed implementacją.
 - **Uzasadnienie przed werdyktem.** Model generuje pola w kolejności schematu. Gdy `grounded` stoi pierwsze, uzasadnienie tylko tłumaczy gotowy werdykt. Schemat z zadania 8.1 zmienia kolejność pól, a test sprawdza kolejność w schemacie JSON.
-- **Bezpieczne logi błędów** (ograniczenie globalne etapu 11). `describeErrorForLog` zastępuje surowy `err` w `logger.error` i `logger.warn` w `AppExceptionFilter`, w circuit breakerze i w `connectMcpServers`. Stos błędu zostaje tylko w logu na poziomie `debug`.
+- **Bezpieczne logi błędów** (ograniczenie globalne etapu 11). `describeErrorForLog` istnieje od S-08 i loguje zredagowany `message` (`redactText`, do 500 znaków). Pierwszym użytkownikiem jest log `tool error` w `createCore` (hak `onToolError` w `ToolErrorSanitizer`). To zadanie podłącza ją dalej: zastępuje surowy `err` w `logger.error` i `logger.warn` w `AppExceptionFilter`, w circuit breakerze i w `connectMcpServers`. Stos błędu zostaje tylko w logu na poziomie `debug`.
 - **Biome:** `linter.rules.suspicious.noConsole` = `"error"`. Wyjątek przez `overrides` dla `scripts/**` i `evals/**`, bo to narzędzia CLI. Kod w `src/` loguje przez `pino` z redakcją (zadanie 1.2).
 - **TypeScript:** `noImplicitReturns` i `noUncheckedSideEffectImports` w `tsconfig.json`. Jeśli TS 7.0.2 nie zna którejś opcji, dopisz to do „Ustaleń z weryfikacji” i pomiń tę opcję.
 - **Obraz Dockera** (zmienia zadanie 10.9):
@@ -1905,7 +1906,7 @@ Zasady:
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
   - `loadEnv` bez `DB_STATEMENT_TIMEOUT_MS` → `15000`; `"50"` → błąd na ścieżce `DB_STATEMENT_TIMEOUT_MS`.
-  - `describeErrorForLog(Object.assign(new Error("prompt: sk-test-123"), { code: "ECONNRESET", status: 503 }))` → `{ name: "Error", code: "ECONNRESET", status: 503 }`, a `JSON.stringify` wyniku nie zawiera `sk-test-123`. `describeErrorForLog("x")` → `{ name: "NonError" }`.
+  - Testy `describeErrorForLog` są od S-08 w `tests/unit/observability/redact.test.ts` (nazwa i kod zostają, `message` zredagowane i ucięte, wartość spoza `Error` daje `name: "NonError"`). Tu nie powtarzamy ich.
   - `Object.keys(z.toJSONSchema(GroundednessSchema).properties ?? {})` → `["reason", "grounded"]`.
   - Integracyjne: pula z `statementTimeoutMs: 500` → `SELECT pg_sleep(2)` kończy się błędem z `code: "57014"`. `runMigrations` na tej puli przechodzi.
 - [ ] **Step 2:** Run `npm test && npm run test:integration` → FAIL.

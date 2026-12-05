@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 
 const MAX_INPUT_CHARS = 200;
 /** MODEL from `testEnv()`; the price table makes the logged cost a number. */
@@ -161,5 +162,41 @@ describe("POST /v1/chat with a model that calls tools without end", () => {
     });
     expect(res.status).toBe(422);
     expect(((await res.json()) as ErrorBody).error.code).toBe("RUN_LIMIT_EXCEEDED");
+  });
+});
+
+describe("POST /v1/chat with tracing callbacks", () => {
+  let app: TestApp;
+  let model: FakeBuiltModel;
+  const recording = new RecordingCallbackHandler();
+
+  beforeAll(async () => {
+    model = fakeModel();
+    app = await startTestApp({
+      core: {
+        models: { agent: model },
+        tracing: { client: null, callbacks: [recording], flush: async () => {} },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it("passes the x-request-id of the request into the run metadata", async () => {
+    const requestId = "req_chat_0001";
+    answerAfterTicket(model, "T-1001 jest otwarty");
+    const res = await fetch(`${app.url}/v1/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-request-id": requestId },
+      body: JSON.stringify({ message: "Jaki jest status T-1001?" }),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-request-id")).toBe(requestId);
+    expect(recording.starts.map((s) => s.kind)).toEqual(["chat_model", "tool", "chat_model"]);
+    for (const start of recording.starts) {
+      expect(start.metadata).toMatchObject({ requestId, tenantId: app.core.env.DEMO_TENANT_ID });
+    }
   });
 });

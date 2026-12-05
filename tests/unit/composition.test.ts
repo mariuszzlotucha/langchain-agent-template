@@ -1,0 +1,85 @@
+import { fakeModel } from "@langchain/core/testing";
+import { describe, expect, it } from "vitest";
+import { createCore } from "../../src/composition.js";
+import type { Tracing } from "../../src/observability/langsmith.js";
+import { createLogger } from "../../src/observability/logger.js";
+import { testEnv } from "../support/test-env.js";
+
+describe("createCore", () => {
+  it("close flushes tracing once", async () => {
+    const events: string[] = [];
+    const tracing: Tracing = {
+      client: null,
+      callbacks: [],
+      flush: async () => void events.push("flush"),
+    };
+    const logger = createLogger(
+      { LOG_LEVEL: "info" },
+      { write: (line: string) => void events.push(JSON.parse(line).msg) },
+    );
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger,
+      tracing,
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.tracing).toBe(tracing);
+
+    await core.close();
+    await core.close();
+
+    expect(events).toEqual(["flush", "core closed"]);
+  });
+
+  /** Core with the given flush and a logger that collects `[level, msg, fields]`. */
+  async function coreWithFlush(flush: () => Promise<void>, tracingFlushTimeoutMs?: number) {
+    const lines: Array<Record<string, unknown>> = [];
+    const logger = createLogger(
+      { LOG_LEVEL: "info" },
+      { write: (line: string) => void lines.push(JSON.parse(line)) },
+    );
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger,
+      tracing: { client: null, callbacks: [], flush },
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      ...(tracingFlushTimeoutMs === undefined ? {} : { tracingFlushTimeoutMs }),
+    });
+    return { core, lines };
+  }
+
+  it("close logs a rejected flush at warn and still closes", async () => {
+    const { core, lines } = await coreWithFlush(async () => {
+      throw new Error("send to jan@example.com failed");
+    });
+
+    await expect(core.close()).resolves.toBeUndefined();
+
+    expect(lines.map((line) => line.msg)).toEqual(["tracing flush failed", "core closed"]);
+    const [warn] = lines;
+    expect(warn?.level).toBe(40);
+    expect(warn).toMatchObject({ name: "Error", message: "send to [EMAIL] failed" });
+    expect(JSON.stringify(warn)).not.toContain("jan@example.com");
+    expect(warn).not.toHaveProperty("stack");
+  });
+
+  it("close stops waiting for a hanging flush after the timeout", async () => {
+    const { core, lines } = await coreWithFlush(() => new Promise<void>(() => {}), 20);
+
+    await expect(core.close()).resolves.toBeUndefined();
+
+    expect(lines.map((line) => line.msg)).toEqual(["tracing flush failed", "core closed"]);
+    expect(lines[0]).toMatchObject({ name: "TracingFlushTimeoutError" });
+  });
+
+  it("builds tracing off by default, without callbacks", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv({ LANGSMITH_TRACING: false }), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.tracing.client).toBeNull();
+    expect(core.tracing.callbacks).toEqual([]);
+    await core.close();
+  });
+});

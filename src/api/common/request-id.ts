@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+import { REQUEST_ID_PATTERN } from "../../observability/request-id.js";
 
 /**
  * Returns the request id, assigning one on first use. pino-http calls this as `genReqId`.

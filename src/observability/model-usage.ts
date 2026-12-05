@@ -8,7 +8,7 @@ export type { ModelUsage } from "./model-prices.js";
  * The default `AIMessage` types `usage_metadata` as never; the standard structure types it as
  * `UsageMetadata`. A plain `AIMessage` or `AIMessageChunk` is assignable to this type.
  */
-type ModelReply = AIMessage<StandardMessageStructure>;
+export type ModelReply = AIMessage<StandardMessageStructure>;
 
 export interface UsageRecorder {
   /** Tokens and cost of one model reply. Missing `usage_metadata` gives nulls, not zeros. */
