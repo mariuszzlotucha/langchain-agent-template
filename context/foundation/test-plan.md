@@ -85,7 +85,7 @@ Odstępstwo od tego zdania: etap 2 idzie przez `/10x-configure-hook` bez folderu
 |---|---|---|---|
 | unit | Vitest (projekt `unit`) | 5.1.2 | bez sieci i kluczy: `fakeModel()` z `@langchain/core/testing`, `testEnv()` i `testEnvSource()` z `tests/support/` |
 | HTTP | Nest na `127.0.0.1:0` + `fetch` | Nest 12.6.3 | `startTestApp()` z `tests/support/http-app.ts`; bez `@nestjs/testing` i `supertest` |
-| integration | Vitest (projekt `integration`) | 5.1.2 | none yet — see Phase 4 (Postgres w Dockerze od S-04) |
+| integration | Vitest (projekt `integration`) + Testcontainers | 5.1.2 | `npm run test:integration` (wymaga Dockera): jeden kontener `pgvector/pgvector:pg17` na przebieg (`inject("databaseUrl")`), osobna baza na plik przez `createTestDatabase` z `tests/integration/support/postgres.ts` |
 | granice modułów | `tests/unit/architecture.test.ts` | n/a | reguły importów dla `src/` |
 | evale | LangSmith | n/a | none yet — see Phase 5 |
 | lint + typy | Biome, TypeScript | 2.6.10, 7.0.2 | `npm run lint`, `npm run typecheck` |
@@ -129,7 +129,12 @@ Odstępstwo od tego zdania: etap 2 idzie przez `/10x-configure-hook` bez folderu
 
 ### 6.4 Adding an integration test (Postgres, concurrency)
 
-- TBD — see §3 Phase 4 for the double-resume / parallel-request exactly-once pattern.
+- **Test type**: projekt `integration` (`tests/integration/**`, `npm run test:integration`, Docker). Prawdziwy Postgres, model z `fakeModel()`, bez sieci poza kontenerem.
+- **Reference test**: `tests/integration/core-persistence.test.ts` (rozmowa po restarcie), `tests/integration/pg-lease-idempotency.test.ts` (wyścigi lease i idempotencji).
+- **Setup**: w `beforeAll` własna baza `createTestDatabase(inject("databaseUrl"))`, potem `setupDatabase(...)`. Rdzeń przez `createCore(testEnv({ PERSISTENCE: "postgres", DATABASE_URL }), { models: { agent: fakeModel() … } })`.
+- **Restart**: pierwsza tura `streamSupportAgent` na `core.conversationAgent`, `close()`, nowy `createCore` na tej samej bazie, druga tura na tym samym `threadId`. Sprawdź, że model w drugiej turze dostał obie wiadomości użytkownika (`model.calls[0].messages`).
+- **Współbieżność**: dwa rdzenie (albo dwa adaptery) na jednej bazie i `Promise.all` z dwóch stron; dokładnie jedno wywołanie wygrywa (np. jeden uchwyt z `threadLease.acquire`).
+- **Rule**: każdy utworzony rdzeń zamknij (`close()` jest idempotentne, więc `afterEach` może zamknąć wszystkie); po `close()` `core.persistence.pool.ended === true`. Wyścigi sprawdza tylko test, nie `curl`.
 
 ### 6.5 Adding an eval
 

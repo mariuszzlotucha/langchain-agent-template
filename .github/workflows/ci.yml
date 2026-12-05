@@ -81,6 +81,25 @@ jobs:
       - name: Typecheck and test the reviewer package
         run: npm run review:check
 
+  # Integration tests on Testcontainers (task 4.1, step 6): one pgvector container per run.
+  # `ubuntu-latest` has Docker. Skipped for docs-only changes like `check`: it runs only after `check` succeeded,
+  # and `check` is skipped exactly then (`needs.changes` is not visible here without listing `changes` in `needs`).
+  integration:
+    needs: check
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:integration
+
   # Placeholder kept from the current workflow; task 8.3 of the plan replaces it with the gated eval run.
   evals:
     needs: check

@@ -27,6 +27,8 @@ export default defineConfig({
         test: {
           name: "integration",
           include: ["tests/integration/**/*.test.ts"],
+          // One pgvector container per run, passed to tests as inject("databaseUrl").
+          globalSetup: ["tests/integration/support/global-setup.ts"],
           testTimeout: 120_000,
           hookTimeout: 180_000,
         },

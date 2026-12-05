@@ -15,6 +15,8 @@ import type { SupportAnswer } from "./support.schema.js";
 export type SupportStreamChunk = readonly ["updates" | "messages" | "custom", unknown];
 
 export interface StreamSupportAgentOptions extends AskSupportAgentOptions {
+  /** Conversation thread (`threadIds.conversation`); the agent must have a checkpointer. */
+  threadId: string;
   /** Gets every stream element in order. A throw stops the run like any other run error. */
   onChunk(chunk: SupportStreamChunk): void;
 }
@@ -55,6 +57,7 @@ export async function streamSupportAgent(
           signal: opts.signal,
           recursionLimit: opts.recursionLimit,
           callbacks: [...deps.callbacks, collector],
+          threadId: opts.threadId,
         }),
         streamMode: ["updates", "messages", "custom"],
       },

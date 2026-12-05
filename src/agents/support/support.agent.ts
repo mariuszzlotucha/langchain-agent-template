@@ -1,6 +1,7 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { type AnyAgentMiddleware, createAgent, toolStrategy } from "langchain";
+import { danglingToolCallsMiddleware } from "../../middleware/dangling-tool-calls.js";
 import { createSupportMiddlewareStack, type SupportLimits } from "../../middleware/stack.js";
 import { structuredAnswerRetryMiddleware } from "../../middleware/structured-answer-retry.js";
 import type { OnToolError } from "../../middleware/tool-error-sanitizer.js";
@@ -22,8 +23,10 @@ export interface SupportAgentDeps {
 /** The core builds it once; tests pass their own model and checkpointer. */
 export function createSupportAgent(deps: SupportAgentDeps) {
   // The answer retry goes last (innermost) and replaces the built-in retry of toolStrategy,
-  // which breaks with afterModel middleware (ustalenie 56).
+  // which breaks with afterModel middleware (ustalenie 56). Closing tool calls left open by an
+  // aborted run goes first, before the limits, so no model call sees a broken history (ustalenie 71).
   const middleware: readonly AnyAgentMiddleware[] = [
+    danglingToolCallsMiddleware(),
     ...createSupportMiddlewareStack({ limits: deps.limits, onToolError: deps.onToolError }),
     structuredAnswerRetryMiddleware({ toolName: SUPPORT_ANSWER_TOOL, schema: SupportAnswerSchema }),
   ];

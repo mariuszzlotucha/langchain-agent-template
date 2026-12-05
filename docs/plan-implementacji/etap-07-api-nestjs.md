@@ -142,6 +142,12 @@ Działanie:
 
 Guard uruchamia się przed interceptorem, więc `tenantId` jest znany.
 
+Czyszczenie wygasłych kluczy (przegląd S-04, F4):
+- `PgIdempotencyStore` usuwa wpis starszy niż `IDEMPOTENCY_TTL_MS` tylko wtedy, gdy wraca ten sam klucz, więc tabela `idempotency_keys` rośnie bez końca.
+- Dodaj okresowe `DELETE FROM idempotency_keys WHERE created_at < now() - interval '24 hours'` z indeksem na `created_at` (nowa migracja `002_idempotency_created_at`).
+- Uruchamiaj je przy starcie i co godzinę, z testem integracyjnym.
+- `complete` zapisuje wynik tylko przy stanie `in_progress` (kontrakt `tests/support/contracts/idempotency-store.contract.ts`).
+
 - [ ] **Step 1: Napisz testy** na kontrolerze testowym zdefiniowanym w pliku testu (`POST /v1/test/echo` z licznikiem wywołań).
   - Powtórzenie z tym samym kluczem → to samo body, licznik = 1.
   - Inne body z tym samym kluczem → 422.

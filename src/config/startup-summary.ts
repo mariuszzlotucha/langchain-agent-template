@@ -30,7 +30,7 @@ export function buildStartupSummary(env: Env): Record<string, string | number | 
     if (SECRET_KEYS.has(key)) {
       summary[key] = value === undefined ? "missing" : "set";
     } else if (key === "DATABASE_URL") {
-      summary[key] = redactDatabaseUrl(env.DATABASE_URL);
+      summary[key] = env.DATABASE_URL === undefined ? "none" : redactDatabaseUrl(env.DATABASE_URL);
     } else {
       summary[key] = value ?? "none";
     }

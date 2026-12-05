@@ -46,4 +46,21 @@ describe("buildSupportRunConfig", () => {
     expect(build([handler]).callbacks).toEqual([handler]);
     expect(build([]).callbacks).toEqual([]);
   });
+
+  it("puts threadId into configurable.thread_id only, not into tags or metadata", () => {
+    const config = buildSupportRunConfig({
+      context: TEST_CONTEXT,
+      signal: new AbortController().signal,
+      recursionLimit: 25,
+      callbacks: [],
+      threadId: "conv:t1:h:c1",
+    });
+    expect(config.configurable).toEqual({ thread_id: "conv:t1:h:c1" });
+    expect(config.tags.join(" ")).not.toContain("conv:t1:h:c1");
+    expect(JSON.stringify(config.metadata)).not.toContain("conv:t1:h:c1");
+  });
+
+  it("has no configurable key without threadId", () => {
+    expect(build()).not.toHaveProperty("configurable");
+  });
 });

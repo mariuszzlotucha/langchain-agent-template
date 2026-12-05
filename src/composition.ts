@@ -1,11 +1,30 @@
 import type { EmbeddingsInterface } from "@langchain/core/embeddings";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import {
+  type BaseCheckpointSaver,
+  type BaseStore,
+  InMemoryStore,
+  MemorySaver,
+} from "@langchain/langgraph";
+import type pg from "pg";
 import type { Logger } from "pino";
+import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
+import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
+import { PgThreadLease } from "./adapters/pg-thread-lease.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
-import { createSupportAgent, type SupportAgent } from "./agents/support/support.agent.js";
+import {
+  createSupportAgent,
+  type SupportAgent,
+  type SupportAgentDeps,
+} from "./agents/support/support.agent.js";
 import type { Env } from "./config/env.js";
+import {
+  createPgPool,
+  createPostgresCheckpointer,
+  createPostgresStore,
+} from "./memory/postgres.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
@@ -15,6 +34,7 @@ import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
+import type { IdempotencyStore } from "./ports/idempotency-store.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
 
@@ -31,8 +51,22 @@ export interface CoreModels {
 
 /** Infrastructure ports the API uses directly. `tickets` stays on `Core` for now. */
 export interface CorePorts {
-  /** One run per conversation thread; in memory until S-04 adds Postgres. */
+  /** One run per conversation thread: `PgThreadLease` with `PERSISTENCE=postgres`. */
   readonly threadLease: ThreadLease;
+  /** `Idempotency-Key` entries: `PgIdempotencyStore` with `PERSISTENCE=postgres`. */
+  readonly idempotency: IdempotencyStore;
+}
+
+/**
+ * Conversation state. With `PERSISTENCE=postgres`, `pool` is the core's own Postgres pool,
+ * `checkpointer` a `PostgresSaver` on it and `store` a `PostgresStore` with its own pool. With
+ * `PERSISTENCE=memory`, `pool` is `null`, `checkpointer` a `MemorySaver` and `store` an
+ * `InMemoryStore`, both lost on restart.
+ */
+export interface CorePersistence {
+  readonly pool: pg.Pool | null;
+  readonly checkpointer: BaseCheckpointSaver;
+  readonly store: BaseStore;
 }
 
 /**
@@ -50,8 +84,14 @@ export interface Core {
   readonly usage: UsageRecorder;
   readonly tickets: TicketRepository;
   readonly ports: CorePorts;
-  /** One agent per process on `models.agent`, without a checkpointer until S-04. */
+  /**
+   * Agent of `POST /v1/chat` on `models.agent`, without a checkpointer: a checkpointer run needs
+   * `configurable.thread_id` and throws without it (ustalenie 70).
+   */
   readonly supportAgent: SupportAgent;
+  /** Agent of the conversation stream: the same model, tools and middleware, with the checkpointer. */
+  readonly conversationAgent: SupportAgent;
+  readonly persistence: CorePersistence;
   close(): Promise<void>;
 }
 
@@ -62,6 +102,9 @@ export interface CoreOverrides {
   prices?: ModelPriceTable;
   tickets?: TicketRepository;
   threadLease?: ThreadLease;
+  idempotency?: IdempotencyStore;
+  checkpointer?: BaseCheckpointSaver;
+  store?: BaseStore;
   tracing?: Tracing;
   /** How long `close()` waits for the trace flush; `TRACING_FLUSH_TIMEOUT_MS` when unset. */
   tracingFlushTimeoutMs?: number;
@@ -127,18 +170,87 @@ function buildEmbeddings(env: Env): EmbeddingsInterface {
   });
 }
 
+/** Resources the core opened itself; `close()` releases only these, never an override. */
+interface OwnedResources {
+  pool: pg.Pool | null;
+  store: BaseStore | null;
+}
+
+/** Ports and persistence for `env.PERSISTENCE`; each override replaces its default. */
+async function createPersistence(
+  env: Env,
+  overrides: CoreOverrides,
+  logger: Logger,
+): Promise<{ ports: CorePorts; persistence: CorePersistence; owned: OwnedResources }> {
+  if (env.PERSISTENCE === "memory") {
+    return {
+      ports: {
+        threadLease: overrides.threadLease ?? new InMemoryThreadLease(),
+        idempotency: overrides.idempotency ?? new InMemoryIdempotencyStore(),
+      },
+      persistence: {
+        pool: null,
+        checkpointer: overrides.checkpointer ?? new MemorySaver(),
+        store: overrides.store ?? new InMemoryStore(),
+      },
+      owned: { pool: null, store: null },
+    };
+  }
+  // loadEnv requires DATABASE_URL with PERSISTENCE=postgres; Env still types it as optional.
+  const databaseUrl = env.DATABASE_URL;
+  if (databaseUrl === undefined) throw new Error("DATABASE_URL is required with postgres");
+  const options = {
+    statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS,
+    // An idle client failed (database restart, network cut); the pool replaces it on next use.
+    onError: (error: Error) => {
+      const { stack: _stack, ...fields } = describeErrorForLog(error);
+      logger.warn(fields, "postgres pool error");
+    },
+  };
+  const pool = createPgPool(databaseUrl, options);
+  let store: BaseStore;
+  let ownedStore: BaseStore | null = null;
+  if (overrides.store === undefined) {
+    const postgresStore = createPostgresStore(databaseUrl, options);
+    try {
+      await postgresStore.start();
+    } catch (error: unknown) {
+      // Close the store's own pool and ours before rethrowing, so a failed start leaks nothing.
+      await postgresStore.stop().catch(() => {});
+      await pool.end().catch(() => {});
+      throw error;
+    }
+    store = postgresStore;
+    ownedStore = postgresStore;
+  } else {
+    store = overrides.store;
+  }
+  return {
+    ports: {
+      threadLease: overrides.threadLease ?? new PgThreadLease(pool),
+      idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
+    },
+    persistence: {
+      pool,
+      checkpointer: overrides.checkpointer ?? createPostgresCheckpointer(pool),
+      store,
+    },
+    owned: { pool, store: ownedStore },
+  };
+}
+
 export async function createCore(env: Env, overrides: CoreOverrides = {}): Promise<Core> {
   const logger = overrides.logger ?? createLogger(env);
-  // Models and embeddings may throw (provider SDKs check keys). Create resources that need
-  // close() (tracing, pool, store) after them, so a throw here leaves nothing to release.
+  // Models and embeddings may throw (provider SDKs check keys), so they come first. Tracing only
+  // buffers runs and needs no release. The pool and store open late, in createPersistence; the
+  // one step after it closes them again when it throws.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const tracing = overrides.tracing ?? createTracing(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
-  const ports: CorePorts = { threadLease: overrides.threadLease ?? new InMemoryThreadLease() };
-  const supportAgent = createSupportAgent({
+  const agentDeps: SupportAgentDeps = {
     model: models.agent,
     tickets,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
@@ -154,7 +266,23 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       if (stack !== undefined)
         logger.debug({ requestId: info.requestId, stack }, "tool error stack");
     },
-  });
+  };
+  const supportAgent = createSupportAgent(agentDeps);
+  const { ports, persistence, owned } = await createPersistence(env, overrides, logger);
+  let conversationAgent: SupportAgent;
+  try {
+    conversationAgent = createSupportAgent({
+      ...agentDeps,
+      checkpointer: persistence.checkpointer,
+    });
+  } catch (error: unknown) {
+    // Best effort: the original error is the one to report.
+    await Promise.resolve()
+      .then(() => owned.store?.stop())
+      .catch(() => {});
+    await owned.pool?.end().catch(() => {});
+    throw error;
+  }
   let closed = false;
 
   return {
@@ -167,11 +295,14 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     tickets,
     ports,
     supportAgent,
+    conversationAgent,
+    persistence,
     async close() {
       if (closed) return;
       closed = true;
-      // Close order: tracing first, then store.stop() and pool.end() (stage 4). A failed or
-      // slow flush loses traces only; the rest of close() always runs.
+      // Close order: tracing, then store.stop(), then pool.end(). Each step has its own try, so
+      // a failed or slow step never skips the next one. Never the checkpointer's end(): it ends
+      // the pool (ustalenie 17). Overrides belong to the caller and stay open.
       try {
         await flushWithTimeout(
           () => tracing.flush(),
@@ -180,6 +311,22 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       } catch (error: unknown) {
         const { stack: _stack, ...fields } = describeErrorForLog(error);
         logger.warn(fields, "tracing flush failed");
+      }
+      if (owned.store !== null) {
+        try {
+          await owned.store.stop();
+        } catch (error: unknown) {
+          const { stack: _stack, ...fields } = describeErrorForLog(error);
+          logger.warn(fields, "store stop failed");
+        }
+      }
+      if (owned.pool !== null) {
+        try {
+          await owned.pool.end();
+        } catch (error: unknown) {
+          const { stack: _stack, ...fields } = describeErrorForLog(error);
+          logger.warn(fields, "pool end failed");
+        }
       }
       logger.info({ missingUsageTotal: usage.missingUsageTotal }, "core closed");
     },

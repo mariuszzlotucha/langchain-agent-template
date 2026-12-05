@@ -70,6 +70,39 @@ describe("loadEnv", () => {
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),
     ).toThrow(/REFUND_AUTO_APPROVE_LIMIT_MINOR/));
 
+  describe("persistence", () => {
+    it("defaults to postgres with a 15000 ms statement timeout", () => {
+      const env = loadEnv({ ...base, PERSISTENCE: undefined });
+      expect([env.PERSISTENCE, env.DB_STATEMENT_TIMEOUT_MS]).toEqual(["postgres", 15000]);
+    });
+
+    it("rejects DB_STATEMENT_TIMEOUT_MS below 100", () =>
+      expect(() => loadEnv({ ...base, DB_STATEMENT_TIMEOUT_MS: "50" })).toThrow(
+        /DB_STATEMENT_TIMEOUT_MS: must be >= 100/,
+      ));
+
+    it("requires DATABASE_URL with postgres", () =>
+      expect(() => loadEnv({ ...base, PERSISTENCE: "postgres", DATABASE_URL: undefined })).toThrow(
+        /DATABASE_URL: is required when PERSISTENCE is postgres/,
+      ));
+
+    it("rejects memory in production", () =>
+      expect(() => loadEnv({ ...base, NODE_ENV: "production", PERSISTENCE: "memory" })).toThrow(
+        /PERSISTENCE: must be postgres in production/,
+      ));
+
+    it("accepts memory without DATABASE_URL in development", () => {
+      const env = loadEnv({
+        ...base,
+        NODE_ENV: "development",
+        PERSISTENCE: "memory",
+        DATABASE_URL: undefined,
+      });
+      expect(env.PERSISTENCE).toBe("memory");
+      expect(env.DATABASE_URL).toBeUndefined();
+    });
+  });
+
   describe("provider keys", () => {
     const dev = { ...base, NODE_ENV: "development" };
 
@@ -192,6 +225,11 @@ describe("buildStartupSummary", () => {
       buildStartupSummary(loadEnv({ ...base, DATABASE_URL: withKeyPassword })).DATABASE_URL,
     ).toBe("postgresql://localhost:5432/agent");
   });
+
+  it("shows an unset DATABASE_URL as none", () =>
+    expect(buildStartupSummary(loadEnv({ ...base, DATABASE_URL: undefined })).DATABASE_URL).toBe(
+      "none",
+    ));
 
   it("leaves the tracing aliases out, because Env does not carry their values", () => {
     const s = buildStartupSummary(loadEnv(base));

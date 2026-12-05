@@ -1,4 +1,10 @@
-import { AIMessage, SystemMessage, ToolMessage } from "@langchain/core/messages";
+import {
+  AIMessage,
+  type BaseMessage,
+  HumanMessage,
+  SystemMessage,
+  ToolMessage,
+} from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { MemorySaver } from "@langchain/langgraph";
 import { describe, expect, it, vi } from "vitest";
@@ -226,5 +232,52 @@ describe("support agent", () => {
       httpStatus: 422,
       modelCalls: SUPPORT_LIMITS.modelRunLimit,
     });
+  });
+
+  it("[RF3] closes every tool call in the history after a run aborted inside a tool", async () => {
+    const controller = new AbortController();
+    const repo = tickets();
+    let firstCall = true;
+    const findById: typeof repo.findById = async (tenantId, ticketId) => {
+      if (!firstCall) return repo.findById(tenantId, ticketId);
+      firstCall = false;
+      // Abort while the tool runs, then hang like a slow backend: no ToolMessage is written.
+      controller.abort(new DOMException("Client closed", "AbortError"));
+      return new Promise<never>(() => {});
+    };
+    const model = fakeModel()
+      .respondWithTools([askTicket("cut")])
+      .respondWithTools([
+        {
+          name: SUPPORT_ANSWER_TOOL,
+          args: { answer: "dalej", citations: [], needsHuman: false },
+          id: "a2",
+        },
+      ]);
+    const agent = createSupportAgent({
+      model,
+      tickets: { findById },
+      checkpointer: new MemorySaver(),
+    });
+    const thread = { configurable: { thread_id: "cut" }, context: TEST_CONTEXT };
+
+    const aborted = await agent
+      .invoke(userSays("Status T-1001?"), { ...thread, signal: controller.signal })
+      .catch((e: unknown) => e);
+    expect(aborted).toBeInstanceOf(Error);
+
+    const second = await agent.invoke(userSays("Jesteś tam?"), thread);
+
+    expect(finalizeSupportAnswer(second).answer).toBe("dalej");
+    const history: BaseMessage[] = model.calls.at(-1)?.messages ?? [];
+    expect(history.some((m) => HumanMessage.isInstance(m) && m.text === "Jesteś tam?")).toBe(true);
+    const toolCallIds = history.flatMap((m) =>
+      AIMessage.isInstance(m) ? (m.tool_calls ?? []).map((call) => call.id) : [],
+    );
+    const toolResultIds = history.flatMap((m) =>
+      ToolMessage.isInstance(m) ? [m.tool_call_id] : [],
+    );
+    expect(toolCallIds).toContain("cut");
+    for (const id of toolCallIds) expect(toolResultIds).toContain(id);
   });
 });

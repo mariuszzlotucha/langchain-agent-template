@@ -5,6 +5,7 @@ import type { Core } from "../../composition.js";
 import { type Identity, ROLES } from "../../domain/identity.js";
 import { AppError, toAppError } from "../../errors/app-error.js";
 import { threadIds } from "../../memory/thread-id.js";
+import { describeErrorForLog } from "../../observability/redact.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
@@ -37,7 +38,7 @@ export class ConversationsService {
     target: SseTarget,
     requestId: string,
   ): Promise<void> {
-    const { env, logger, supportAgent, tracing, usage, ports } = this.core;
+    const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
     assertRole(identity, ROLES.supportAgent);
     const threadId = threadIds.conversation(identity, conversationId);
     const lease = await ports.threadLease.acquire(threadId, env.RUN_TIMEOUT_MS + LEASE_MARGIN_MS);
@@ -67,10 +68,18 @@ export class ConversationsService {
       );
       const signal = AbortSignal.any([controller.signal, timeout.signal]);
       try {
+        // The same `threadId` as the lease: the lease guards the thread the checkpointer writes.
         turn = await streamSupportAgent(
-          { agent: supportAgent, spec: env.MODEL, usage, callbacks: tracing.callbacks, logger },
+          {
+            agent: conversationAgent,
+            spec: env.MODEL,
+            usage,
+            callbacks: tracing.callbacks,
+            logger,
+          },
           message,
           {
+            threadId,
             signal,
             recursionLimit: env.RECURSION_LIMIT,
             context: toolContextFor(identity, requestId),
@@ -104,6 +113,11 @@ export class ConversationsService {
         // Today the only tool (`get_ticket`) only reads. Tools with side effects (task 5.4, refunds)
         // must check `runtime.signal` before they act.
         await lease.release();
+      } catch (error: unknown) {
+        // The stream is already sent: a failed release (database gone) is logged, not thrown.
+        // The lease expires after RUN_TIMEOUT_MS plus the margin.
+        const { stack: _stack, ...fields } = describeErrorForLog(error);
+        logger.warn({ requestId, conversationId, ...fields }, "lease release failed");
       } finally {
         // No `thread_id`, message or answer text: only ids, model, outcome, cost and counts.
         // A failed run's cost is in its `chat run failed` log, so here it is `null`.

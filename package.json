@@ -5,7 +5,7 @@
   "description": "Szkielet repozytorium dla agentów w TypeScript na LangChain v1, LangGraph i LangSmith",
   "type": "module",
   "engines": {
-    "node": ">=22.12"
+    "node": ">=22.22"
   },
   "scripts": {
     "dev": "npm run build && concurrently -k -n tsc,api \"npm:build:watch\" \"npm:start:watch\"",
@@ -51,6 +51,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@langchain/langgraph-cli": "1.9.0",
+    "@testcontainers/postgresql": "12.2.2",
     "@types/express": "5.0.6",
     "@types/node": "22.20.5",
     "@types/pg": "8.23.1",

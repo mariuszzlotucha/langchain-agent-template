@@ -1,11 +1,69 @@
 import { fakeModel } from "@langchain/core/testing";
-import { describe, expect, it } from "vitest";
+import { InMemoryStore, MemorySaver } from "@langchain/langgraph";
+import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { InMemoryIdempotencyStore } from "../../src/adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "../../src/adapters/in-memory-thread-lease.js";
+import { PgIdempotencyStore } from "../../src/adapters/pg-idempotency-store.js";
+import { PgThreadLease } from "../../src/adapters/pg-thread-lease.js";
 import { createCore } from "../../src/composition.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
 import type { ThreadLease } from "../../src/ports/thread-lease.js";
 import { testEnv } from "../support/test-env.js";
+
+/**
+ * Stand-ins for the Postgres pool and store, so the postgres mode runs without a database.
+ * Every call lands in `events`; `startError` makes `store.start()` reject, `stopError` `stop()`.
+ */
+const fakes = vi.hoisted(() => ({
+  events: [] as string[],
+  startError: null as Error | null,
+  stopError: null as Error | null,
+  /** `onError` given to the pool and to the store, in creation order. */
+  onErrors: [] as Array<((error: Error) => void) | undefined>,
+  /** Makes `createSupportAgent` throw, to check cleanup after the pool and store are open. */
+  agentError: null as Error | null,
+}));
+
+vi.mock("../../src/agents/support/support.agent.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../src/agents/support/support.agent.js")>();
+  return {
+    ...original,
+    createSupportAgent: (...args: Parameters<typeof original.createSupportAgent>) => {
+      if (fakes.agentError !== null && args[0].checkpointer !== undefined) throw fakes.agentError;
+      return original.createSupportAgent(...args);
+    },
+  };
+});
+
+vi.mock("../../src/memory/postgres.js", async (importOriginal) => {
+  const { InMemoryStore: Store } = await import("@langchain/langgraph");
+  return {
+    ...(await importOriginal<typeof import("../../src/memory/postgres.js")>()),
+    createPgPool: (_url: string, options: { onError?: (error: Error) => void }) => {
+      fakes.onErrors.push(options.onError);
+      return {
+        end: async () => void fakes.events.push("pool.end"),
+        query: async () => ({ rows: [], rowCount: 0 }),
+      };
+    },
+    createPostgresStore: (_url: string, options: { onError?: (error: Error) => void }) => {
+      fakes.onErrors.push(options.onError);
+      return Object.assign(new Store(), {
+        start: async () => {
+          fakes.events.push("store.start");
+          if (fakes.startError !== null) throw fakes.startError;
+        },
+        stop: async () => {
+          fakes.events.push("store.stop");
+          if (fakes.stopError !== null) throw fakes.stopError;
+        },
+      });
+    },
+  };
+});
 
 describe("createCore", () => {
   it("close flushes tracing once", async () => {
@@ -105,5 +163,167 @@ describe("createCore", () => {
     expect(core.tracing.client).toBeNull();
     expect(core.tracing.callbacks).toEqual([]);
     await core.close();
+  });
+
+  it("builds in-memory persistence without a pool and gives only conversationAgent the checkpointer", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.persistence.pool).toBeNull();
+    expect(core.persistence.checkpointer).toBeInstanceOf(MemorySaver);
+    expect(core.persistence.store).toBeInstanceOf(InMemoryStore);
+    expect(core.conversationAgent.graph.checkpointer).toBe(core.persistence.checkpointer);
+    expect(core.supportAgent.graph.checkpointer).toBeUndefined();
+    await core.close();
+  });
+
+  it("puts the checkpointer and store overrides into core.persistence", async () => {
+    const model = fakeModel();
+    const checkpointer = new MemorySaver();
+    const store = new InMemoryStore();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      checkpointer,
+      store,
+    });
+    expect(core.persistence.checkpointer).toBe(checkpointer);
+    expect(core.persistence.store).toBe(store);
+    expect(core.conversationAgent.graph.checkpointer).toBe(checkpointer);
+    await core.close();
+  });
+
+  it("builds in-memory ports with PERSISTENCE=memory", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv({ PERSISTENCE: "memory" }), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.persistence.pool).toBeNull();
+    expect(core.ports.threadLease).toBeInstanceOf(InMemoryThreadLease);
+    expect(core.ports.idempotency).toBeInstanceOf(InMemoryIdempotencyStore);
+    await core.close();
+  });
+
+  it("puts the idempotency override into core.ports", async () => {
+    const model = fakeModel();
+    const idempotency = new InMemoryIdempotencyStore();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      idempotency,
+    });
+    expect(core.ports.idempotency).toBe(idempotency);
+    await core.close();
+  });
+
+  describe("PERSISTENCE=postgres", () => {
+    beforeEach(() => {
+      fakes.events.length = 0;
+      fakes.startError = null;
+      fakes.stopError = null;
+      fakes.onErrors.length = 0;
+      fakes.agentError = null;
+    });
+
+    /** Postgres-mode core whose flush and logger also write to `fakes.events`. */
+    function postgresCore(overrides: Parameters<typeof createCore>[1] = {}) {
+      const model = fakeModel();
+      const logger = createLogger(
+        { LOG_LEVEL: "info" },
+        { write: (line: string) => void fakes.events.push(JSON.parse(line).msg) },
+      );
+      return createCore(testEnv({ PERSISTENCE: "postgres" }), {
+        logger,
+        tracing: {
+          client: null,
+          callbacks: [],
+          flush: async () => void fakes.events.push("flush"),
+        },
+        models: { agent: model, utility: model, summary: model, fallback: null },
+        ...overrides,
+      });
+    }
+
+    it("builds the pool, the Postgres checkpointer, the started store and pg adapters", async () => {
+      const core = await postgresCore();
+      expect(core.persistence.pool).not.toBeNull();
+      expect(core.persistence.checkpointer).toBeInstanceOf(PostgresSaver);
+      expect(core.conversationAgent.graph.checkpointer).toBe(core.persistence.checkpointer);
+      expect(core.ports.threadLease).toBeInstanceOf(PgThreadLease);
+      expect(core.ports.idempotency).toBeInstanceOf(PgIdempotencyStore);
+      expect(fakes.events).toEqual(["store.start"]);
+      await core.close();
+    });
+
+    it("logs an idle-client error of the pool and of the store at warn instead of crashing", async () => {
+      const core = await postgresCore();
+      fakes.events.length = 0;
+      expect(fakes.onErrors).toHaveLength(2);
+
+      for (const onError of fakes.onErrors) onError?.(new Error("connection reset"));
+
+      expect(fakes.events).toEqual(["postgres pool error", "postgres pool error"]);
+      await core.close();
+    });
+
+    it("close flushes tracing, stops the store, then ends the pool; a second close does nothing", async () => {
+      const core = await postgresCore();
+      fakes.events.length = 0;
+
+      await core.close();
+      await core.close();
+
+      expect(fakes.events).toEqual(["flush", "store.stop", "pool.end", "core closed"]);
+    });
+
+    it("close leaves overrides open and closes only what the core created", async () => {
+      const store = new InMemoryStore();
+      const stop = vi.spyOn(store, "stop");
+      const checkpointer = new MemorySaver();
+      const core = await postgresCore({ store, checkpointer });
+      expect(core.persistence.store).toBe(store);
+      expect(core.persistence.checkpointer).toBe(checkpointer);
+      fakes.events.length = 0;
+
+      await core.close();
+
+      expect(stop).not.toHaveBeenCalled();
+      expect(fakes.events).toEqual(["flush", "pool.end", "core closed"]);
+    });
+
+    it("close still ends the pool when store.stop rejects", async () => {
+      const core = await postgresCore();
+      fakes.stopError = new Error("stop failed");
+      fakes.events.length = 0;
+
+      await expect(core.close()).resolves.toBeUndefined();
+
+      expect(fakes.events).toEqual([
+        "flush",
+        "store.stop",
+        "store stop failed",
+        "pool.end",
+        "core closed",
+      ]);
+    });
+
+    it("stops the store, ends the pool and rethrows when a step after them fails", async () => {
+      fakes.agentError = new Error("bad agent config");
+
+      await expect(postgresCore()).rejects.toThrow("bad agent config");
+
+      expect(fakes.events).toEqual(["store.start", "store.stop", "pool.end"]);
+    });
+
+    it("ends the pool and rethrows when store.start fails", async () => {
+      fakes.startError = new Error("no database");
+
+      await expect(postgresCore()).rejects.toThrow("no database");
+
+      expect(fakes.events).toEqual(["store.start", "store.stop", "pool.end"]);
+    });
   });
 });
