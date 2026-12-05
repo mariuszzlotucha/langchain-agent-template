@@ -425,9 +425,9 @@ Jedno pytanie o ticket to zwykle 2 wywołania modelu (narzędzie, potem `support
 
 #### Automated
 
-- [x] 3.1 Testy `askSupportAgent`, endpointu i timeoutów dostawców najpierw FAIL, potem PASS: `npm test`
-- [x] 3.2 Istniejące testy health, błędów i architektury nadal przechodzą: `npm test`
-- [x] 3.3 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Testy `askSupportAgent`, endpointu i timeoutów dostawców najpierw FAIL, potem PASS: `npm test` — d807029
+- [x] 3.2 Istniejące testy health, błędów i architektury nadal przechodzą: `npm test` — d807029
+- [x] 3.3 Bramka zielona: `npm run typecheck && npm run lint && npm test` — d807029
 
 #### Manual
 
