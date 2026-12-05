@@ -36,6 +36,8 @@ it("treats timeoutMs as milliseconds per attempt", async () => {
 
 ## Zadanie 1.2: Obserwowalność
 
+Opis odpowiada stanowi po S-08 (`context/changes/langsmith-tracing/`). S-08 poprawił plan: `traceClientOptions` zamiast `hideInputs: env.LANGSMITH_HIDE_INPUTS`, `maxDepth: 24`, reguły sekretów w `redactText` i `describeErrorForLog`. Powody: ustalenia 57–64.
+
 **Files:**
 - Create: `src/observability/redact.ts`, `src/observability/langsmith.ts`, `src/observability/logger.ts`, `tests/unit/observability/*.test.ts`
 
@@ -43,15 +45,18 @@ it("treats timeoutMs as milliseconds per attempt", async () => {
 - Produces:
   - `hmacId(value: string, secret: string): string`, zwraca `"h_" + HMAC-SHA256(value).hex.slice(0, 32)`.
   - `redactText(text: string): string`. Zamiany wykonywane w tej kolejności:
-    1. e-mail `/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g` → `[EMAIL]`;
-    2. IBAN PL `/\bPL\d{2}(?:\s?\d{4}){6}\b/g` → `[IBAN]`;
-    3. karta `/\b(?:\d[ -]?){13,19}\b/g` → `[CARD]`;
-    4. telefon `/(?:\+48[\s-]?)?\b\d{3}[\s-]?\d{3}[\s-]?\d{3}\b/g` → `[PHONE]`.
-  - `anonymizeTraceValues = createAnonymizer((value) => redactText(value))` (import z `langsmith/anonymizer`).
+    1. reguły sekretów `DEFAULT_SECRET_RULES` z `langsmith/anonymizer` → `[SECRET_DETECTED]` (klucze API, tokeny). Tekst błędu narzędzia trafia do trace'u, więc samo PII nie wystarczy (ustalenia 58 i 59);
+    2. e-mail `/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g` → `[EMAIL]`;
+    3. IBAN PL `/\bPL\d{2}(?:\s?\d{4}){6}\b/g` → `[IBAN]`;
+    4. karta `/\b(?:\d[ -]?){13,19}\b/g` → `[CARD]`;
+    5. telefon `/(?:\+48[\s-]?)?\b\d{3}[\s-]?\d{3}[\s-]?\d{3}\b/g` → `[PHONE]`.
+  - `describeErrorForLog(error: unknown): { name: string; code?: string; status?: number; message: string; stack?: string }`. `message` to `redactText` z treści błędu, ucięte do 500 znaków. `stack` też po `redactText`, logowany tylko na `debug`. Zadanie 11.27 używa tej funkcji.
+  - `anonymizeTraceValues = createAnonymizer((value) => redactText(value), { maxDepth: 24 })` (import z `langsmith/anonymizer`). Domyślne `maxDepth: 10` nie maskuje treści wiadomości w trace'u (ustalenie 62).
+  - `traceClientOptions(env: Pick<Env, "LANGSMITH_API_KEY" | "LANGSMITH_HIDE_INPUTS" | "LANGSMITH_HIDE_OUTPUTS">): ClientConfig` zwraca `{ apiKey, anonymizer: anonymizeTraceValues }`, a do tego `hideInputs: true` tylko przy `LANGSMITH_HIDE_INPUTS` i `hideOutputs: true` tylko przy `LANGSMITH_HIDE_OUTPUTS`. Przy fladze `false` pola nie ma: jawne `false` wyłącza anonymizer dla tego pola (ustalenie 57). Anonymizer działa zawsze, także na metadanych i błędach (ustalenie 58).
   - `interface Tracing { client: Client | null; callbacks: BaseCallbackHandler[]; flush(): Promise<void> }`.
   - `createTracing(env: Pick<Env, "LANGSMITH_TRACING" | "LANGSMITH_API_KEY" | "LANGSMITH_PROJECT" | "LANGSMITH_HIDE_INPUTS" | "LANGSMITH_HIDE_OUTPUTS">): Tracing`:
     - gdy tracing jest wyłączony: `{ client: null, callbacks: [], flush: async () => {} }`;
-    - gdy włączony: `new Client({ apiKey, anonymizer: anonymizeTraceValues, hideInputs, hideOutputs })` z `langsmith`, `callbacks: [new LangChainTracer({ client, projectName })]` i `flush` wywołujące `client.awaitPendingTraceBatches()`.
+    - gdy włączony: `new Client(traceClientOptions(env))` z `"langsmith"` (nie z `langsmith/client.js`, ustalenie 63), `callbacks: [new LangChainTracer({ client, projectName })]` i `flush` wywołujące `client.awaitPendingTraceBatches()`. `awaitAllCallbacks()` nie wystarczy, bo nie czeka na własny klient (ustalenie 64).
   - `createLogger(env: Pick<Env, "LOG_LEVEL">, destination?: DestinationStream): Logger` z ustawieniami:
     - `redact.paths`: `["req.headers.authorization", "req.headers.cookie", "*.apiKey", "*.password", "*.secret"]`;
     - `censor`: `"[REDACTED]"`;
@@ -71,6 +76,12 @@ it("hmacId is stable and secret-dependent", () => {
 });
 it("anonymizes nested trace values", () => expect(anonymizeTraceValues({ input: { text: "a@b.pl" } })).toEqual({ input: { text: "[EMAIL]" } }));
 it("has no callbacks when tracing is off", () => expect(createTracing({ ...testEnv(), LANGSMITH_TRACING: false }).callbacks).toEqual([]));
+it("does not set hideInputs or hideOutputs when the flags are false", () => {
+  const options = traceClientOptions(testEnv({ LANGSMITH_HIDE_INPUTS: false, LANGSMITH_HIDE_OUTPUTS: false }));
+  expect(options).not.toHaveProperty("hideInputs");
+  expect(options).not.toHaveProperty("hideOutputs");
+  expect(options.anonymizer).toBe(anonymizeTraceValues);
+});
 it("logger censors authorization header", () => {
   const lines: string[] = [];
   const logger = createLogger({ LOG_LEVEL: "info" }, { write: (l: string) => lines.push(l) });

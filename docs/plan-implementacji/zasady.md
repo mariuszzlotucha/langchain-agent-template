@@ -19,6 +19,8 @@
   - `configurable.thread_id` z `threadIds.*`, jeśli ma checkpointer.
 
   W `thread_id`, `metadata`, `tags` i `context` jest tylko `userIdHash`, nigdy surowe `userId`. Powód: `thread_id` trafia do metadanych LangSmith.
+
+  `callbacks: core.tracing.callbacks` są obowiązkowe także przy bezpośrednim `model.invoke`. Przy `LANGSMITH_TRACING=true` wywołanie modelu albo agenta bez nich wysyła trace przez domyślny tracer LangChain. Ten tracer używa klienta-singletonu bez anonymizera, więc PII i sekrety idą do LangSmith bez maskowania. Core dokłada go do każdego wywołania, w którego callbackach nie ma handlera o nazwie `langchain_tracer` (`@langchain/core/dist/callbacks/manager.js:535-538`, ustalenie 16). Pilnuje tego test „always includes the given callbacks” (`tests/unit/agents/run-config.test.ts`). Ograniczenie: skrypty (`scripts/model-check.ts`) i ewaluacje, które wołają model bez `core.tracing.callbacks`, przy `LANGSMITH_TRACING=true` wysyłają trace bez maskowania. Uruchamiaj je z `LANGSMITH_TRACING=false` albo przekaż im `core.tracing.callbacks`.
 - **Kwoty** to liczby całkowite w groszach. Pola mają sufiks `Minor`.
 - **Ponawianie modelu agenta** jest tylko w middleware. Model agenta ma `maxRetries: 0`, a stos ma `modelRetryMiddleware({ onFailure: "error" })`. Pozostałe modele mają `maxRetries: env.MODEL_MAX_RETRIES`.
 - **`tsx`** uruchamia tylko `scripts/` i `evals/`. Nie uruchamia kodu, który importuje `@nestjs/*`, bo esbuild nie emituje metadanych dekoratorów (sprawdzone).

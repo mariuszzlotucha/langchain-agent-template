@@ -421,14 +421,14 @@ Anonymizer klonuje każdy ładunek przez JSON i przechodzi regexami po stringach
 
 #### Automated
 
-- [x] 4.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/middleware tests/unit/agents tests/unit/api/chat.test.ts`
-- [x] 4.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/middleware tests/unit/agents tests/unit/api/chat.test.ts` — 01e3010
+- [x] 4.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — 01e3010
 
 ### Phase 5: Dokumentacja i sprawdzenie na żywo
 
 #### Automated
 
-- [ ] 5.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 5.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 
