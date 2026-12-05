@@ -1,8 +1,10 @@
 import { fakeModel } from "@langchain/core/testing";
 import { describe, expect, it } from "vitest";
+import { InMemoryThreadLease } from "../../src/adapters/in-memory-thread-lease.js";
 import { createCore } from "../../src/composition.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
+import type { ThreadLease } from "../../src/ports/thread-lease.js";
 import { testEnv } from "../support/test-env.js";
 
 describe("createCore", () => {
@@ -70,6 +72,28 @@ describe("createCore", () => {
 
     expect(lines.map((line) => line.msg)).toEqual(["tracing flush failed", "core closed"]);
     expect(lines[0]).toMatchObject({ name: "TracingFlushTimeoutError" });
+  });
+
+  it("puts the threadLease override into core.ports", async () => {
+    const model = fakeModel();
+    const threadLease: ThreadLease = { acquire: async () => null };
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      threadLease,
+    });
+    expect(core.ports.threadLease).toBe(threadLease);
+    await core.close();
+  });
+
+  it("uses InMemoryThreadLease without an override", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.ports.threadLease).toBeInstanceOf(InMemoryThreadLease);
+    await core.close();
   });
 
   it("builds tracing off by default, without callbacks", async () => {
