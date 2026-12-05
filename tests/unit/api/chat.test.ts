@@ -1,9 +1,11 @@
 import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 
 const MAX_INPUT_CHARS = 200;
+/** MODEL from `testEnv()`; the price table makes the logged cost a number. */
+const SPEC = "openai:gpt-4.1-mini";
 
 type ErrorBody = { error: { code: string; message: string; requestId: string } };
 
@@ -32,7 +34,16 @@ describe("POST /v1/chat", () => {
     model = fakeModel();
     app = await startTestApp({
       env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS) },
-      core: { models: { utility: model } },
+      core: {
+        models: { utility: model },
+        prices: {
+          asOf: "2026-12-05",
+          source: "test",
+          models: {
+            [SPEC]: { inputUsdPerMTok: 0.4, cachedInputUsdPerMTok: 0.1, outputUsdPerMTok: 1.6 },
+          },
+        },
+      },
     });
   });
 
@@ -46,6 +57,25 @@ describe("POST /v1/chat", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ reply: "Hej" });
     expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("logs chat reply with requestId, model, usage, cost and duration", async () => {
+    const info = vi.spyOn(app.core.logger, "info");
+    try {
+      model.respond(withUsage("Hej"));
+      const res = await post({ message: "Cześć" });
+      expect(res.status).toBe(200);
+      const call = info.mock.calls.find((args) => args[1] === "chat reply");
+      expect(call?.[0]).toEqual({
+        requestId: res.headers.get("x-request-id"),
+        model: SPEC,
+        usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0 },
+        costUsd: (10 * 0.4 + 5 * 1.6) / 1_000_000,
+        durationMs: expect.any(Number),
+      });
+    } finally {
+      info.mockRestore();
+    }
   });
 
   it.each([

@@ -2,6 +2,7 @@ import { AIMessage, HumanMessage, type StandardMessageStructure } from "@langcha
 import { fakeModel } from "@langchain/core/testing";
 import { describe, expect, it } from "vitest";
 import { replyOnce } from "../../../src/agents/chat-reply.js";
+import { AppError } from "../../../src/errors/app-error.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
@@ -55,5 +56,31 @@ describe("replyOnce", () => {
     const result = await replyOnce({ model, spec: "openai:m", usage: recorder }, "Cześć", opts());
     expect(result).toEqual({ reply: "Hej", usage: null, costUsd: null });
     expect(recorder.missingUsageTotal).toBe(1);
+  });
+  it("turns an abort caused by the run time limit into RUN_TIMEOUT", async () => {
+    // @langchain/openai reports an abort by its signal as AbortError, even when the signal timed out.
+    const controller = new AbortController();
+    controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+    const abortError = Object.assign(new Error("Request was aborted."), { name: "AbortError" });
+    const model = fakeModel().respond(abortError);
+    const error = await replyOnce({ model, spec: "openai:m", usage: usage() }, "Cześć", {
+      requestId: "req-1",
+      signal: controller.signal,
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AppError);
+    expect((error as AppError).code).toBe("RUN_TIMEOUT");
+    expect((error as AppError).cause).toBe(abortError);
+  });
+
+  it("keeps an abort by the caller as it is", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const abortError = Object.assign(new Error("Request was aborted."), { name: "AbortError" });
+    const model = fakeModel().respond(abortError);
+    const error = await replyOnce({ model, spec: "openai:m", usage: usage() }, "Cześć", {
+      requestId: "req-1",
+      signal: controller.signal,
+    }).catch((e: unknown) => e);
+    expect(error).toBe(abortError);
   });
 });

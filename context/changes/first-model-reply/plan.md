@@ -40,6 +40,8 @@ To wycinek S-01 z `context/foundation/roadmap.md` (MS-03, etap 3 z `docs/PLAN-AL
 - Agent, narzędzia i `createAgent`: to S-02. Endpoint woła sam model.
 - Strumień SSE, historia rozmowy, `conversationId`: S-03 i S-04.
 - Klucz API na endpoincie: S-09. Do tego czasu `MAX_INPUT_CHARS` i `maxTokens` ograniczają koszt jednego żądania (ryzyko w brief).
+- Limit żądań na endpoincie: S-10 (roadmapa). Do tego czasu każdy, kto zna adres, może wołać płatny model.
+- Przerwanie wywołania modelu, gdy klient się rozłączy: zadanie 7.4 (ustalenie 13). Do tego czasu `/v1/chat` kończy wywołanie i płaci za nie, nawet gdy nikt nie czeka na odpowiedź. (Dopisane po `/10x-impl-review`, F7.)
 - Prometheus, `llm_cost_usd_total`, callback `handleLLMEnd` i endpoint metryk: etap 17. Licznik z tego planu żyje w pamięci procesu.
 - `modelRetryMiddleware` i model zapasowy w działaniu: S-10. `FALLBACK_MODEL` dostaje tylko `maxTokens` i timeout.
 - Guardrail `GUARDRAIL_TEXTS.tooLong`: limit długości egzekwuje DTO.

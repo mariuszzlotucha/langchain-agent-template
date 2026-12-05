@@ -54,7 +54,8 @@ export function estimateCostUsd(
 ): number | null {
   const price = Object.hasOwn(prices.models, spec) ? prices.models[spec] : undefined;
   if (price === undefined) return null;
-  const uncachedInput = usage.inputTokens - usage.cacheReadTokens;
+  // Providers count cache reads inside input tokens; the clamp guards one that does not.
+  const uncachedInput = Math.max(0, usage.inputTokens - usage.cacheReadTokens);
   return (
     (uncachedInput * price.inputUsdPerMTok +
       usage.cacheReadTokens * price.cachedInputUsdPerMTok +

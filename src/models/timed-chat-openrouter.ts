@@ -1,4 +1,5 @@
 import type { CallbackManagerForLLMRun } from "@langchain/core/callbacks/manager";
+import type { ChatModelStreamEvent } from "@langchain/core/language_models/event";
 import type { BaseMessage } from "@langchain/core/messages";
 import type { ChatGenerationChunk, ChatResult } from "@langchain/core/outputs";
 import { ChatOpenRouter, type ChatOpenRouterInput } from "@langchain/openrouter";
@@ -42,5 +43,14 @@ export class TimedChatOpenRouter extends ChatOpenRouter {
     runManager?: CallbackManagerForLLMRun,
   ): AsyncGenerator<ChatGenerationChunk> {
     return super._streamResponseChunks(messages, this.withTimeout(options), runManager);
+  }
+
+  /** `streamEvents()` and LangGraph's messages-v2 stream go here, with ChatOpenRouter's own fetch. */
+  override _streamChatModelEvents(
+    messages: BaseMessage[],
+    options: this["ParsedCallOptions"],
+    runManager?: CallbackManagerForLLMRun,
+  ): AsyncGenerator<ChatModelStreamEvent> {
+    return super._streamChatModelEvents(messages, this.withTimeout(options), runManager);
   }
 }

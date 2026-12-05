@@ -39,6 +39,15 @@ describe("estimateCostUsd", () => {
       ),
     ).toBeCloseTo(1.85, 6));
 
+  it("never prices input below zero when cache reads exceed input", () =>
+    expect(
+      estimateCostUsd(
+        table({ m: { inputUsdPerMTok: 0.4, cachedInputUsdPerMTok: 0.1, outputUsdPerMTok: 1.6 } }),
+        "m",
+        { inputTokens: 100, cacheReadTokens: 1_000_000, outputTokens: 0 },
+      ),
+    ).toBeCloseTo(0.1, 9));
+
   it("returns null for an unknown model", () =>
     expect(
       estimateCostUsd(table({}), "x", { inputTokens: 1, cacheReadTokens: 0, outputTokens: 1 }),

@@ -64,6 +64,18 @@ describe("TimedChatOpenRouter", () => {
     expect(ms).toBeLessThan(2000);
   });
 
+  it("aborts streamEvents with TimeoutError when the server does not answer", async () => {
+    // streamEvents() without a version and LangGraph's messages-v2 stream use
+    // _streamChatModelEvents, which in ChatOpenRouter does its own fetch.
+    const { error, ms } = await failure(async () => {
+      for await (const _event of model(300).streamEvents("Cześć")) {
+        // drain
+      }
+    });
+    expect(error).toMatchObject({ name: "TimeoutError" });
+    expect(ms).toBeLessThan(2000);
+  });
+
   it("an external signal still aborts earlier", async () => {
     const controller = new AbortController();
     setTimeout(() => controller.abort(new Error("caller aborted")), 50);
