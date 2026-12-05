@@ -1,10 +1,10 @@
 ---
 change_id: api-auth
 title: Klucz API na endpointach rozmowy i tożsamość z guarda zamiast DEMO_USER_ID_HASH
-status: impl_reviewed
+status: archived
 created: 2026-12-05
 updated: 2026-12-05
-archived_at: null
+archived_at: 2026-12-05T16:39:16Z
 ---
 
 ## Notes
