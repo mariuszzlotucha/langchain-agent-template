@@ -1,0 +1,272 @@
+import {
+  AIMessage,
+  HumanMessage,
+  type StandardMessageStructure,
+  SystemMessage,
+  ToolMessage,
+} from "@langchain/core/messages";
+import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
+import { describe, expect, it } from "vitest";
+import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
+import { seedTickets } from "../../../src/adapters/seed-tickets.js";
+import { askSupportAgent } from "../../../src/agents/support/ask.js";
+import { FALLBACK_ANSWER_TEXT } from "../../../src/agents/support/finalize.js";
+import {
+  createSupportAgent,
+  type SupportAgent,
+} from "../../../src/agents/support/support.agent.js";
+import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
+import { AppError, toAppError } from "../../../src/errors/app-error.js";
+import { createLogger } from "../../../src/observability/logger.js";
+import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
+import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { demoToolContext } from "../../../src/tools/tool-context.js";
+import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { TEST_CONTEXT } from "../../support/test-identity.js";
+
+const prices: ModelPriceTable = {
+  asOf: "2026-12-05",
+  source: "test",
+  models: {
+    "openai:m": { inputUsdPerMTok: 0.4, cachedInputUsdPerMTok: 0.1, outputUsdPerMTok: 1.6 },
+  },
+};
+
+const recorder = () =>
+  createUsageRecorder({ logger: createLogger({ LOG_LEVEL: "fatal" }), prices });
+
+const usageMetadata = (input: number, output: number) => ({
+  input_tokens: input,
+  output_tokens: output,
+  total_tokens: input + output,
+});
+
+/** Model reply calling `name` with `args`, optionally with `usage_metadata`. */
+const toolCall = (
+  name: string,
+  args: Record<string, unknown>,
+  id: string,
+  usage?: { input: number; output: number },
+) =>
+  new AIMessage<StandardMessageStructure>({
+    content: "",
+    tool_calls: [{ name, args, id, type: "tool_call" }],
+    ...(usage ? { usage_metadata: usageMetadata(usage.input, usage.output) } : {}),
+  });
+
+const finalAnswer = (answer: string, usage?: { input: number; output: number }) =>
+  toolCall(SUPPORT_ANSWER_TOOL, { answer, citations: [], needsHuman: false }, "final", usage);
+
+const askTicket = (id: string, usage?: { input: number; output: number }) =>
+  toolCall(TOOL_NAMES.getTicket, { ticketId: "T-1001" }, id, usage);
+
+const cost = (input: number, output: number) => (input * 0.4 + output * 1.6) / 1_000_000;
+
+function setup(model: FakeBuiltModel, usage = recorder()) {
+  const agent = createSupportAgent({
+    model,
+    tickets: new InMemoryTicketRepository(seedTickets("t1")),
+  });
+  return { deps: { agent, spec: "openai:m", usage }, usage };
+}
+
+const opts = (signal: AbortSignal = new AbortController().signal) => ({
+  requestId: "req-1",
+  signal,
+  recursionLimit: 25,
+  context: TEST_CONTEXT,
+});
+
+const timeoutReason = () =>
+  new DOMException("The operation was aborted due to timeout", "TimeoutError");
+const abortError = () => Object.assign(new Error("Request was aborted."), { name: "AbortError" });
+
+describe("askSupportAgent", () => {
+  it("returns the final answer, usage and cost from the price table", async () => {
+    const model = fakeModel().respond(finalAnswer("Hej", { input: 1_000, output: 500 }));
+    const { deps } = setup(model);
+    const result = await askSupportAgent(deps, "Cześć", opts());
+    expect(result.answer).toEqual({ answer: "Hej", needsHuman: false, warnings: [] });
+    expect(result.usage).toEqual({ inputTokens: 1_000, outputTokens: 500, cacheReadTokens: 0 });
+    expect(result.costUsd).toBeCloseTo(cost(1_000, 500), 12);
+    expect(result.modelCalls).toBe(1);
+  });
+
+  it("sends the system prompt and only the user message, without history", async () => {
+    const model = fakeModel().respond(finalAnswer("Hej"));
+    const { deps } = setup(model);
+    await askSupportAgent(deps, "Cześć", opts());
+    expect(model.callCount).toBe(1);
+    const messages = model.calls[0]?.messages ?? [];
+    expect(messages).toHaveLength(2);
+    expect(SystemMessage.isInstance(messages[0])).toBe(true);
+    expect(HumanMessage.isInstance(messages[1])).toBe(true);
+    expect(messages[1]?.text).toBe("Cześć");
+  });
+
+  it("passes the abort signal to the model", async () => {
+    const controller = new AbortController();
+    let abortReachedModel = false;
+    const model = fakeModel();
+    model.respond(() => {
+      controller.abort();
+      abortReachedModel = model.calls.at(-1)?.options?.signal?.aborted === true;
+      return finalAnswer("Hej");
+    });
+    const { deps } = setup(model);
+    await askSupportAgent(deps, "Cześć", opts(controller.signal)).catch(() => undefined);
+    expect(abortReachedModel).toBe(true);
+  });
+
+  it("gives null usage and cost when usage_metadata is missing", async () => {
+    const usage = recorder();
+    const model = fakeModel().respond(new AIMessage("Hej"));
+    const { deps } = setup(model, usage);
+    const result = await askSupportAgent(deps, "Cześć", opts());
+    expect(result).toEqual({
+      answer: { answer: "Hej", needsHuman: false, warnings: ["NO_STRUCTURED_RESPONSE"] },
+      usage: null,
+      costUsd: null,
+      modelCalls: 1,
+    });
+    expect(usage.missingUsageTotal).toBe(1);
+  });
+
+  it("sums usage and cost over every model call of the run", async () => {
+    const model = fakeModel()
+      .respond(askTicket("c1", { input: 1_000, output: 100 }))
+      .respond(finalAnswer("T-1001 jest otwarty", { input: 2_000, output: 300 }));
+    const { deps } = setup(model);
+    const result = await askSupportAgent(deps, "Status T-1001?", opts());
+    expect(result.answer.answer).toBe("T-1001 jest otwarty");
+    expect(result.usage).toEqual({ inputTokens: 3_000, outputTokens: 400, cacheReadTokens: 0 });
+    expect(result.costUsd).toBeCloseTo(cost(1_000, 100) + cost(2_000, 300), 12);
+    expect(result.modelCalls).toBe(2);
+  });
+
+  it("gives a null cost but keeps the known usage when one model call has no usage", async () => {
+    const usage = recorder();
+    const model = fakeModel()
+      .respond(askTicket("c1", { input: 1_000, output: 100 }))
+      .respond(finalAnswer("T-1001 jest otwarty"));
+    const { deps } = setup(model, usage);
+    const result = await askSupportAgent(deps, "Status T-1001?", opts());
+    expect(result.usage).toEqual({ inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 });
+    expect(result.costUsd).toBeNull();
+    expect(result.modelCalls).toBe(2);
+    expect(usage.missingUsageTotal).toBe(1);
+  });
+
+  it("falls back to the fixed answer that needs a human when the model says nothing", async () => {
+    const model = fakeModel().respond(new AIMessage(""));
+    const { deps } = setup(model);
+    const result = await askSupportAgent(deps, "Cześć", opts());
+    expect(result.answer).toEqual({
+      answer: FALLBACK_ANSWER_TEXT,
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE"],
+    });
+  });
+
+  it("runs the tools with the given context", async () => {
+    const model = fakeModel()
+      .respond(askTicket("c1"))
+      .respond((messages) => {
+        const result = messages.find((m) => ToolMessage.isInstance(m) && m.tool_call_id === "c1");
+        return finalAnswer(result?.text ?? "brak");
+      });
+    const { deps } = setup(model);
+    const other = await askSupportAgent(deps, "Status T-1001?", {
+      ...opts(),
+      context: demoToolContext("t2"),
+    });
+    // The repository holds tickets of t1 only, so tenant t2 does not see T-1001.
+    expect(other.answer.answer).toBe("TICKET_NOT_FOUND");
+  });
+
+  it("stops the run at the given recursion limit with RUN_LIMIT_EXCEEDED", async () => {
+    const model = fakeModel();
+    for (let i = 0; i < 10; i++) model.respond(askTicket(`loop${i}`));
+    const { deps } = setup(model);
+    const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+      (e: unknown) => e,
+    );
+    expect((error as Error).name).toBe("GraphRecursionError");
+    expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
+    // At 25 the same loop makes 5 model calls (ustalenie 55); 6 allows fewer.
+    expect(model.callCount).toBeLessThan(5);
+  });
+
+  it("turns an abort caused by the run time limit into RUN_TIMEOUT", async () => {
+    // @langchain/openai reports an abort by its signal as AbortError, even when the signal timed out.
+    const controller = new AbortController();
+    const aborted = abortError();
+    const model = fakeModel().respond(() => {
+      controller.abort(timeoutReason());
+      return aborted;
+    });
+    const { deps } = setup(model);
+    const error = await askSupportAgent(deps, "Cześć", opts(controller.signal)).catch(
+      (e: unknown) => e,
+    );
+    expect(toAppError(error).code).toBe("RUN_TIMEOUT");
+  });
+
+  it("turns an AbortError the agent throws after the run time limit into RUN_TIMEOUT", async () => {
+    const controller = new AbortController();
+    controller.abort(timeoutReason());
+    const aborted = abortError();
+    const agent = {
+      invoke: () => Promise.reject(aborted),
+    } as unknown as SupportAgent;
+    const error = await askSupportAgent(
+      { agent, spec: "openai:m", usage: recorder() },
+      "Cześć",
+      opts(controller.signal),
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AppError);
+    expect((error as AppError).code).toBe("RUN_TIMEOUT");
+    expect((error as AppError).cause).toBe(aborted);
+  });
+
+  it("keeps a provider error thrown before the run time limit", async () => {
+    const controller = new AbortController();
+    const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
+    const model = fakeModel().respond(rateLimit);
+    const { deps } = setup(model);
+    const error = await askSupportAgent(deps, "Cześć", opts(controller.signal)).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBe(rateLimit);
+    expect(toAppError(error).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  it("ends as RUN_TIMEOUT when the run time limit passes as the provider fails", async () => {
+    // LangGraph aborts the run with the signal's reason (TimeoutError) once the signal fires,
+    // so a provider error thrown at that moment does not reach the caller.
+    const controller = new AbortController();
+    const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
+    const model = fakeModel().respond(() => {
+      controller.abort(timeoutReason());
+      return rateLimit;
+    });
+    const { deps } = setup(model);
+    const error = await askSupportAgent(deps, "Cześć", opts(controller.signal)).catch(
+      (e: unknown) => e,
+    );
+    expect(toAppError(error).code).toBe("RUN_TIMEOUT");
+  });
+
+  it("keeps an abort by the caller as RUN_ABORTED", async () => {
+    const controller = new AbortController();
+    const model = fakeModel().respond(() => {
+      controller.abort();
+      return abortError();
+    });
+    const { deps } = setup(model);
+    const error = await askSupportAgent(deps, "Cześć", opts(controller.signal)).catch(
+      (e: unknown) => e,
+    );
+    expect(toAppError(error).code).toBe("RUN_ABORTED");
+  });
+});

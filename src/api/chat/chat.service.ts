@@ -1,6 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { replyOnce } from "../../agents/chat-reply.js";
+import { askSupportAgent } from "../../agents/support/ask.js";
 import type { Core } from "../../composition.js";
+import { demoToolContext } from "../../tools/tool-context.js";
 import { CORE } from "../tokens.js";
 import type { ChatResponse } from "./dto.js";
 
@@ -10,17 +11,29 @@ export class ChatService {
 
   /** Errors reach `AppExceptionFilter` unwrapped; `RUN_TIMEOUT_MS` aborts the whole run. */
   async reply(message: string, requestId: string): Promise<ChatResponse> {
-    const { env, logger, models, usage } = this.core;
+    const { env, logger, supportAgent, usage } = this.core;
     const started = performance.now();
-    const result = await replyOnce({ model: models.utility, spec: env.MODEL, usage }, message, {
+    const result = await askSupportAgent({ agent: supportAgent, spec: env.MODEL, usage }, message, {
       requestId,
       signal: AbortSignal.timeout(env.RUN_TIMEOUT_MS),
+      recursionLimit: env.RECURSION_LIMIT,
+      // Until S-09: a fixed tenant instead of the identity from the guard.
+      context: demoToolContext(env.DEMO_TENANT_ID),
     });
     const durationMs = Math.round(performance.now() - started);
+    // No message or answer text: only ids, model, cost and counts.
     logger.info(
-      { requestId, model: env.MODEL, usage: result.usage, costUsd: result.costUsd, durationMs },
+      {
+        requestId,
+        model: env.MODEL,
+        usage: result.usage,
+        costUsd: result.costUsd,
+        durationMs,
+        modelCalls: result.modelCalls,
+        warnings: result.answer.warnings,
+      },
       "chat reply",
     );
-    return { reply: result.reply };
+    return { reply: result.answer.answer, needsHuman: result.answer.needsHuman };
   }
 }

@@ -1,6 +1,9 @@
 import type { EmbeddingsInterface } from "@langchain/core/embeddings";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { Logger } from "pino";
+import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
+import { seedTickets } from "./adapters/seed-tickets.js";
+import { createSupportAgent, type SupportAgent } from "./agents/support/support.agent.js";
 import type { Env } from "./config/env.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
@@ -9,6 +12,7 @@ import { type ModelRoleSettings, modelRoleSettings } from "./models/roles.js";
 import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
+import type { TicketRepository } from "./ports/ticket-repository.js";
 
 /**
  * Chat models built from env. `agent` and `fallback` have no retries of their own: the
@@ -32,6 +36,9 @@ export interface Core {
   readonly embeddings: EmbeddingsInterface;
   /** Token and cost of model replies; counts replies without `usage_metadata`. */
   readonly usage: UsageRecorder;
+  readonly tickets: TicketRepository;
+  /** One agent per process on `models.agent`, without a checkpointer until S-04. */
+  readonly supportAgent: SupportAgent;
   close(): Promise<void>;
 }
 
@@ -40,6 +47,7 @@ export interface CoreOverrides {
   models?: Partial<CoreModels>;
   embeddings?: EmbeddingsInterface;
   prices?: ModelPriceTable;
+  tickets?: TicketRepository;
 }
 
 /** Builds only the models not overridden. No network calls: startup does not depend on providers. */
@@ -85,6 +93,9 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
+  const tickets =
+    overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.DEMO_TENANT_ID));
+  const supportAgent = createSupportAgent({ model: models.agent, tickets });
   let closed = false;
 
   return {
@@ -93,6 +104,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     models,
     embeddings,
     usage,
+    tickets,
+    supportAgent,
     async close() {
       if (closed) return;
       closed = true;
