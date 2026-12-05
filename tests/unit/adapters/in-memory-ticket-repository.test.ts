@@ -18,6 +18,19 @@ describe("InMemoryTicketRepository", () => {
   it("gives null for an unknown id", async () => {
     expect(await repo().findById("t1", "T-9999")).toBeNull();
   });
+
+  it("returns a copy, so changing it does not change the stored ticket", async () => {
+    const tickets = repo();
+    const first = await tickets.findById("t1", "T-1003");
+    if (!first) throw new Error("T-1003 missing");
+    first.status = "closed";
+    (first.refunds as unknown[]).length = 0;
+    first.createdAt.setFullYear(2000);
+    const second = await tickets.findById("t1", "T-1003");
+    expect(second?.status).toBe("pending");
+    expect(second?.refunds).toHaveLength(1);
+    expect(second?.createdAt.getFullYear()).not.toBe(2000);
+  });
 });
 
 describe("seedTickets", () => {

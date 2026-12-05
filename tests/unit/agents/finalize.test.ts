@@ -4,6 +4,7 @@ import {
   FALLBACK_ANSWER_TEXT,
   finalizeSupportAnswer,
 } from "../../../src/agents/support/finalize.js";
+import { SUPPORT_ANSWER_MAX_CHARS } from "../../../src/agents/support/support.schema.js";
 
 describe("finalizeSupportAnswer", () => {
   it("uses the structured response without warnings", () =>
@@ -40,6 +41,31 @@ describe("finalizeSupportAnswer", () => {
             tool_calls: [{ name: "get_ticket", args: { ticketId: "T-1001" }, id: "c1" }],
           }),
           new ToolMessage({ content: "Tool call limit exceeded.", tool_call_id: "c1" }),
+        ],
+      }),
+    ).toEqual({
+      answer: FALLBACK_ANSWER_TEXT,
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE"],
+    }));
+
+  it("cuts the fallback text to the schema limit of support_answer", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("hej"),
+          new AIMessage("a".repeat(SUPPORT_ANSWER_MAX_CHARS + 1)),
+        ],
+      }).answer,
+    ).toHaveLength(SUPPORT_ANSWER_MAX_CHARS));
+
+  it("does not use a model reply from before the last user message", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("pierwsza tura"),
+          new AIMessage("odpowiedź z poprzedniej tury"),
+          new HumanMessage("druga tura"),
         ],
       }),
     ).toEqual({

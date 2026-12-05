@@ -144,6 +144,67 @@ describe("askSupportAgent", () => {
     expect(result.modelCalls).toBe(2);
   });
 
+  describe("with a support_answer retried in the same turn", () => {
+    // The real agent cannot retry an invalid support_answer while call-limit middleware is in the
+    // stack (langchain runs the model twice and the step fails), so the states are built by hand.
+    const stateAgent = (state: { messages: unknown[]; structuredResponse?: unknown }) =>
+      ({ invoke: () => Promise.resolve(state) }) as unknown as SupportAgent;
+    const failedAnswer = (id: string) =>
+      new ToolMessage({
+        content: "invalid",
+        tool_call_id: id,
+        name: SUPPORT_ANSWER_TOOL,
+        status: "error",
+      });
+    const run = (agent: SupportAgent) =>
+      askSupportAgent({ agent, spec: "openai:m", usage: recorder() }, "Cześć", opts());
+
+    it("counts the model reply that follows a failed support_answer", async () => {
+      const valid = { answer: "Hej", citations: [], needsHuman: false };
+      const result = await run(
+        stateAgent({
+          messages: [
+            new HumanMessage("Cześć"),
+            toolCall(SUPPORT_ANSWER_TOOL, { ...valid, answer: "" }, "a1", {
+              input: 1_000,
+              output: 100,
+            }),
+            failedAnswer("a1"),
+            toolCall(SUPPORT_ANSWER_TOOL, valid, "a2", { input: 2_000, output: 300 }),
+            new ToolMessage({
+              content: JSON.stringify(valid),
+              tool_call_id: "a2",
+              name: SUPPORT_ANSWER_TOOL,
+            }),
+            new AIMessage(`Returning structured response: ${JSON.stringify(valid)}`),
+          ],
+          structuredResponse: valid,
+        }),
+      );
+      expect(result.modelCalls).toBe(2);
+      expect(result.usage).toEqual({ inputTokens: 3_000, outputTokens: 400, cacheReadTokens: 0 });
+      expect(result.costUsd).toBeCloseTo(cost(1_000, 100) + cost(2_000, 300), 12);
+    });
+
+    it("counts the last reply when the run ends without a structured response", async () => {
+      const result = await run(
+        stateAgent({
+          messages: [
+            new HumanMessage("Cześć"),
+            toolCall(SUPPORT_ANSWER_TOOL, { answer: "" }, "a1", { input: 1_000, output: 100 }),
+            failedAnswer("a1"),
+            new AIMessage<StandardMessageStructure>({
+              content: "Hej",
+              usage_metadata: usageMetadata(2_000, 300),
+            }),
+          ],
+        }),
+      );
+      expect(result.modelCalls).toBe(2);
+      expect(result.usage).toEqual({ inputTokens: 3_000, outputTokens: 400, cacheReadTokens: 0 });
+    });
+  });
+
   it("gives a null cost but keeps the known usage when one model call has no usage", async () => {
     const usage = recorder();
     const model = fakeModel()
@@ -227,6 +288,34 @@ describe("askSupportAgent", () => {
     expect(error).toBeInstanceOf(AppError);
     expect((error as AppError).code).toBe("RUN_TIMEOUT");
     expect((error as AppError).cause).toBe(aborted);
+  });
+
+  it("returns a provider error unchanged when the agent rejects after the run time limit", async () => {
+    // Only AbortError is renamed: any other error is left for toAppError.
+    const controller = new AbortController();
+    controller.abort(timeoutReason());
+    const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
+    const agent = {
+      invoke: () => Promise.reject(rateLimit),
+    } as unknown as SupportAgent;
+    const error = await askSupportAgent(
+      { agent, spec: "openai:m", usage: recorder() },
+      "Cześć",
+      opts(controller.signal),
+    ).catch((e: unknown) => e);
+    expect(error).toBe(rateLimit);
+  });
+
+  it("gives null usage and cost and zero model calls when no model reply is in the state", async () => {
+    const agent = {
+      invoke: () => Promise.resolve({ messages: [new HumanMessage("Cześć")] }),
+    } as unknown as SupportAgent;
+    const result = await askSupportAgent(
+      { agent, spec: "openai:m", usage: recorder() },
+      "Cześć",
+      opts(),
+    );
+    expect([result.costUsd, result.usage, result.modelCalls]).toEqual([null, null, 0]);
   });
 
   it("keeps a provider error thrown before the run time limit", async () => {

@@ -1,10 +1,9 @@
-import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage, HumanMessage } from "@langchain/core/messages";
 import { runTimeoutError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
 import type { SupportAgent } from "./support.agent.js";
-import { SUPPORT_ANSWER_TOOL } from "./support.schema.js";
 
 export interface AskSupportAgentDeps {
   agent: SupportAgent;
@@ -48,7 +47,7 @@ export async function askSupportAgent(
       throw runTimeoutError(opts.signal, error);
     });
 
-  const replies = modelReplies(state.messages);
+  const replies = modelReplies(state.messages, state.structuredResponse !== undefined);
 
   let usage: ModelUsage | null = null;
   let costUsd: number | null = 0;
@@ -71,19 +70,19 @@ export async function askSupportAgent(
 /**
  * Model replies of the last turn: every AIMessage after the last user message, except the one
  * `toolStrategy` appends after a valid `support_answer` ("Returning structured response: ...").
- * That message is not a model call and has no `usage_metadata`.
+ * That message is not a model call and has no `usage_metadata`. It is the last message of the
+ * run, and only a run with a structured response has it.
  */
-function modelReplies(messages: readonly BaseMessage[]): AIMessage[] {
+function modelReplies(
+  messages: readonly BaseMessage[],
+  hasStructuredResponse: boolean,
+): AIMessage[] {
   const lastHuman = messages.findLastIndex((m) => HumanMessage.isInstance(m));
-  const replies: AIMessage[] = [];
-  for (let i = lastHuman + 1; i < messages.length; i++) {
-    const message = messages[i];
-    if (!AIMessage.isInstance(message)) continue;
-    const previous = messages[i - 1];
-    if (ToolMessage.isInstance(previous) && previous.name === SUPPORT_ANSWER_TOOL) continue;
-    replies.push(message);
-  }
-  return replies;
+  const end =
+    hasStructuredResponse && AIMessage.isInstance(messages.at(-1))
+      ? messages.length - 1
+      : messages.length;
+  return messages.slice(lastHuman + 1, end).filter((m) => AIMessage.isInstance(m));
 }
 
 function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {

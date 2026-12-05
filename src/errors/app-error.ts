@@ -137,9 +137,10 @@ function classify(error: unknown): AppError {
  * Error of a run whose `signal` reached its time limit. Provider SDKs report an abort by the
  * signal differently: `@langchain/openai` throws `AbortError` even when the signal timed out.
  * When an `AbortError` comes from a signal whose reason is a `TimeoutError`, the run timed out,
- * so this gives `RUN_TIMEOUT` with the original error as `cause`. Only `AbortError` is renamed:
- * a provider error (e.g. 429) thrown just as the limit passed keeps its own meaning. Any other
- * error is returned unchanged for `toAppError`.
+ * so this gives `RUN_TIMEOUT` with the original error as `cause`. Only `AbortError` is renamed;
+ * any other error is returned unchanged for `toAppError`. On the agent path LangGraph aborts the
+ * run itself once the signal fires and throws the signal's reason (`TimeoutError`), so a provider
+ * error (e.g. 429) thrown at the moment of the deadline still ends as `RUN_TIMEOUT`.
  */
 export function runTimeoutError(signal: AbortSignal, error: unknown): unknown {
   if (!(error instanceof Error) || error.name !== "AbortError") return error;

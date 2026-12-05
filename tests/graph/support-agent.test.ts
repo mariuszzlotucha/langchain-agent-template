@@ -8,6 +8,7 @@ import { finalizeSupportAnswer } from "../../src/agents/support/finalize.js";
 import { createSupportAgent } from "../../src/agents/support/support.agent.js";
 import { SUPPORT_ANSWER_TOOL } from "../../src/agents/support/support.schema.js";
 import { toAppError } from "../../src/errors/app-error.js";
+import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { TEST_CONTEXT } from "../support/test-identity.js";
 
@@ -94,6 +95,29 @@ describe("support agent", () => {
     expect({ name: (error as Error).name, modelCalls: model.callCount }).toEqual({
       name: "GraphRecursionError",
       modelCalls: 5,
+    });
+  });
+
+  it("ends an endless get_ticket loop at the model call limit when recursionLimit is raised", async () => {
+    const model = fakeModel();
+    for (let i = 0; i < 40; i++) model.respondWithTools([askTicket(`loop${i}`)]);
+    const agent = createSupportAgent({ model, tickets: tickets() });
+
+    const error = await agent
+      .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: 100 })
+      .catch((e: unknown) => e);
+
+    // modelRunLimit 8 fires before toolRunLimit 12: eight calls of get_ticket stay under it.
+    expect({
+      name: (error as Error).name,
+      code: toAppError(error).code,
+      httpStatus: toAppError(error).httpStatus,
+      modelCalls: model.callCount,
+    }).toEqual({
+      name: "ModelCallLimitMiddlewareError",
+      code: "RUN_LIMIT_EXCEEDED",
+      httpStatus: 422,
+      modelCalls: SUPPORT_LIMITS.modelRunLimit,
     });
   });
 });

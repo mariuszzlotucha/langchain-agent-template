@@ -6,6 +6,7 @@ import {
   toolCallLimitMiddleware,
 } from "langchain";
 import { runLimitResetMiddleware } from "./run-limit-reset.js";
+import { toolErrorSanitizerMiddleware } from "./tool-error-sanitizer.js";
 
 export const SUPPORT_LIMITS = {
   modelRunLimit: 8,
@@ -18,7 +19,9 @@ export type SupportLimits = { [K in keyof typeof SUPPORT_LIMITS]: number };
 /**
  * Middleware of the support agent, in order. Target order: the table in task 5.3
  * (`docs/plan-implementacji/etap-05-agent.md`) with `RunLimitReset` first (task 11.1). Later
- * slices add their middleware here in that order.
+ * slices add their middleware here in that order. `ToolErrorSanitizer` is not in the table: it
+ * goes after `humanInTheLoopMiddleware` (#12) and before `toolRetryMiddleware` (#13), so retries
+ * see the raw error and only the final failure reaches the model as a fixed text.
  */
 export function createSupportMiddlewareStack(deps: {
   limits?: Partial<SupportLimits> | undefined;
@@ -41,5 +44,6 @@ export function createSupportMiddlewareStack(deps: {
     runLimitResetMiddleware(),
     modelCallLimitMiddleware(modelLimits as ModelCallLimitMiddlewareConfig),
     toolCallLimitMiddleware(toolLimits as ToolCallLimitConfig),
+    toolErrorSanitizerMiddleware(),
   ] as unknown as readonly AnyAgentMiddleware[];
 }

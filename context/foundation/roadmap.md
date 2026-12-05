@@ -58,7 +58,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | done     |
 | S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | S-00          | MS-03        | done     |
 | S-08 | langsmith-tracing              | zespół ogląda biegi w LangSmith bez surowych danych, połączone z logiem żądania | S-01      | MS-03        | proposed |
-| S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | proposed |
+| S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | in-progress |
 | S-09 | api-auth                       | tylko klient z kluczem API korzysta z endpointów rozmowy                    | S-02          | MS-05        | proposed |
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | proposed |
 | S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | proposed |
@@ -166,7 +166,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Prerequisites:** S-01, klucz LangSmith
 - **Parallel with:** S-02
 - **Blockers:** —
-- **Zakres:** zadanie 1.2 i `requestId` w metadanych biegu z zadania 10.7.
+- **Zakres:** zadanie 1.2 i `requestId` w metadanych biegu z zadania 10.7. Do tego koszt biegów przerwanych limitem albo czasem: od S-02 `askSupportAgent` liczy użycie tylko po udanym biegu, więc bieg z `RUN_LIMIT_EXCEEDED` lub `RUN_TIMEOUT` (do 5 płatnych wywołań modelu) nie zostawia kosztu w logu. Callbacki biegu mają rejestrować użycie każdego wywołania (przegląd `agent-ticket-lookup`, F2).
 - **Unknowns:** —
 - **Risk:** Przeniesione z etapu 10 do etapu 3: zwroty (S-06) nie mogą działać bez śladu biegu.
 - **Status:** proposed
@@ -183,7 +183,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Który model u każdego używanego dostawcy obsługuje wywołania narzędzi (zwłaszcza przy lokalnej Ollamie)? — Owner: user. Block: no.
 - **Risk:** Pierwszy dowód działania całości (north star). Bez 11.1 pierwsze przekroczenie limitu blokuje rozmowę na stałe (ustalenia 30–31).
-- **Status:** proposed
+- **Status:** in-progress
 
 ### S-09: Klucz API i tożsamość
 
