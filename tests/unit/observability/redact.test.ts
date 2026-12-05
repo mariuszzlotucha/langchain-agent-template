@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { describeErrorForLog, hmacId, redactText } from "../../../src/observability/redact.js";
+import {
+  describeErrorForLog,
+  describeInvalidArgumentsForLog,
+  hmacId,
+  MAX_REDACT_CHARS,
+  redactText,
+} from "../../../src/observability/redact.js";
 
 describe("redactText", () => {
   it("redacts PII", () =>
@@ -14,6 +20,19 @@ describe("redactText", () => {
     expect(redactText(`key: lsv2_pt_${"a1".repeat(16)}_abc`)).toBe("key: [SECRET_DETECTED]");
     expect(redactText(`use sk-${"Ab3".repeat(12)} now`)).toBe("use [SECRET_DETECTED] now");
   });
+
+  it("cuts text longer than MAX_REDACT_CHARS before the regexes run", () => {
+    const started = performance.now();
+    const result = redactText("a".repeat(50_000));
+    expect(performance.now() - started).toBeLessThan(200);
+    expect(result).toBe(`${"a".repeat(MAX_REDACT_CHARS)}[TRUNCATED]`);
+  });
+
+  it("redacts PII inside the kept part of long text", () =>
+    expect(redactText(`a@b.pl ${"x".repeat(MAX_REDACT_CHARS)}`).startsWith("[EMAIL] ")).toBe(true));
+
+  it("does not cut text of exactly MAX_REDACT_CHARS", () =>
+    expect(redactText("a".repeat(MAX_REDACT_CHARS))).toBe("a".repeat(MAX_REDACT_CHARS)));
 
   it("leaves text without PII or secrets unchanged", () =>
     expect(redactText("Zamówienie T-1 jest w drodze.")).toBe("Zamówienie T-1 jest w drodze."));
@@ -47,4 +66,36 @@ describe("describeErrorForLog", () => {
     const described = describeErrorForLog("failed for a@b.pl");
     expect(described).toEqual({ name: "NonError", message: "failed for [EMAIL]" });
   });
+});
+
+describe("describeInvalidArgumentsForLog", () => {
+  const zodLike = (message: string) =>
+    Object.assign(new Error(message), {
+      name: "ZodError",
+      issues: [
+        { path: ["ticketId"], message: "Jan Kowalski is invalid" },
+        { path: ["items", 0, "sku"], message: "x" },
+      ],
+    });
+
+  it("gives the name and the Zod issue paths, without messages", () =>
+    expect(describeInvalidArgumentsForLog(zodLike("Jan Kowalski"))).toEqual({
+      name: "ZodError",
+      issuePaths: ["ticketId", "items.0.sku"],
+    }));
+
+  it("finds the issues on toolError and cause", () => {
+    const wrapper = Object.assign(new Error("Error invoking tool with kwargs Jan"), {
+      toolError: new Error("parse", { cause: zodLike("Jan") }),
+    });
+    expect(describeInvalidArgumentsForLog(wrapper)).toEqual({
+      name: "Error",
+      issuePaths: ["ticketId", "items.0.sku"],
+    });
+  });
+
+  it("gives only the name when no issues are attached", () =>
+    expect(describeInvalidArgumentsForLog(new TypeError("kwargs Jan"))).toEqual({
+      name: "TypeError",
+    }));
 });

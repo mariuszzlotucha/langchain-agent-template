@@ -13,7 +13,7 @@ import { createTracing, type Tracing } from "./observability/langsmith.js";
 import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
-import { describeErrorForLog } from "./observability/redact.js";
+import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
 
 /**
@@ -53,6 +53,32 @@ export interface CoreOverrides {
   prices?: ModelPriceTable;
   tickets?: TicketRepository;
   tracing?: Tracing;
+  /** How long `close()` waits for the trace flush; `TRACING_FLUSH_TIMEOUT_MS` when unset. */
+  tracingFlushTimeoutMs?: number;
+}
+
+/** `close()` stops waiting for the trace flush after this; the client retries for minutes. */
+export const TRACING_FLUSH_TIMEOUT_MS = 5_000;
+
+/**
+ * Waits for `flush` at most `timeoutMs`. The timer is unref'd and cleared, so it never keeps the
+ * process alive. Rejects with `TracingFlushTimeoutError` on timeout.
+ */
+async function flushWithTimeout(flush: () => Promise<void>, timeoutMs: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`tracing flush did not finish in ${timeoutMs} ms`);
+      error.name = "TracingFlushTimeoutError";
+      reject(error);
+    }, timeoutMs);
+    timer.unref();
+  });
+  try {
+    await Promise.race([flush(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Builds only the models not overridden. No network calls: startup does not depend on providers. */
@@ -105,7 +131,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     model: models.agent,
     tickets,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
+    // Invalid arguments log no message or stack: both quote the arguments, which may carry PII
+    // that redactText does not know (names, addresses).
     onToolError: (error, info) => {
+      if (info.invalidArguments) {
+        logger.warn({ ...info, ...describeInvalidArgumentsForLog(error) }, "tool error");
+        return;
+      }
       const { stack, ...fields } = describeErrorForLog(error);
       logger.warn({ ...info, ...fields }, "tool error");
       if (stack !== undefined)
@@ -126,8 +158,17 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     async close() {
       if (closed) return;
       closed = true;
-      // Close order: tracing first, then store.stop() and pool.end() (stage 4).
-      await tracing.flush();
+      // Close order: tracing first, then store.stop() and pool.end() (stage 4). A failed or
+      // slow flush loses traces only; the rest of close() always runs.
+      try {
+        await flushWithTimeout(
+          () => tracing.flush(),
+          overrides.tracingFlushTimeoutMs ?? TRACING_FLUSH_TIMEOUT_MS,
+        );
+      } catch (error: unknown) {
+        const { stack: _stack, ...fields } = describeErrorForLog(error);
+        logger.warn(fields, "tracing flush failed");
+      }
       logger.info({ missingUsageTotal: usage.missingUsageTotal }, "core closed");
     },
   };

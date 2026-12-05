@@ -16,6 +16,8 @@ export interface SupportRunConfigInput {
  * Config of one support agent run. Metadata reaches every model and tool run in LangSmith, so
  * the run is found by the `requestId` of the request log. Only ids go there: `userIdHash`, never
  * the raw user id; no `ls_*`, `langgraph_*` or `usage_metadata` keys (LangChain sets those).
+ * Tags do not pass through the trace anonymizer (ustalenie 65): put only ids there. Metadata does,
+ * except the top-level `requestId`, `tenantId` and `userIdHash` (`anonymizeTraceMetadata`).
  * S-03 and S-04 add `conversationId` and `configurable.thread_id`.
  */
 export function buildSupportRunConfig(input: SupportRunConfigInput) {

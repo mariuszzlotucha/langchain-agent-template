@@ -69,17 +69,21 @@ export async function askSupportAgent(
     const thrown = runTimeoutError(opts.signal, error);
     // A run that throws has no `chat reply` log: this keeps the cost of the calls it made.
     const { usage, costUsd, modelCalls } = collector.close();
-    deps.logger.warn(
-      {
-        requestId,
-        model: deps.spec,
-        code: toAppError(thrown).code,
-        usage,
-        costUsd,
-        modelCalls,
-      },
-      "chat run failed",
-    );
+    try {
+      deps.logger.warn(
+        {
+          requestId,
+          model: deps.spec,
+          code: toAppError(thrown).code,
+          usage,
+          costUsd,
+          modelCalls,
+        },
+        "chat run failed",
+      );
+    } catch {
+      // A failing logger (e.g. a broken log stream) must not replace the run error.
+    }
     throw thrown;
   }
 

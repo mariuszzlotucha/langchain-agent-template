@@ -1,6 +1,7 @@
 import { LangChainTracer } from "@langchain/core/tracers/tracer_langchain";
 import { describe, expect, it } from "vitest";
 import {
+  anonymizeTraceMetadata,
   anonymizeTraceValues,
   createTracing,
   traceClientOptions,
@@ -27,7 +28,34 @@ describe("anonymizeTraceValues", () => {
   });
 });
 
+describe("anonymizeTraceMetadata", () => {
+  const ids = {
+    requestId: "1234567890123",
+    tenantId: "123456789",
+    userIdHash: "h_0123456789abcdef0123456789abcdef",
+  };
+
+  it("keeps requestId, tenantId and userIdHash and masks other metadata", () =>
+    expect(anonymizeTraceMetadata({ ...ids, note: "jan@example.com" })).toEqual({
+      ...ids,
+      note: "[EMAIL]",
+    }));
+
+  it("masks the id keys when they are nested, not top-level", () =>
+    expect(anonymizeTraceMetadata({ nested: { requestId: "1234567890123" } })).toEqual({
+      nested: { requestId: "[CARD]" },
+    }));
+
+  it("leaves the inputs anonymizer masking the same ids", () =>
+    expect(anonymizeTraceValues({ ...ids })).not.toEqual(ids));
+});
+
 describe("traceClientOptions", () => {
+  it("masks metadata with anonymizeTraceMetadata, not the values anonymizer", () => {
+    const options = traceClientOptions(testEnv({ LANGSMITH_API_KEY: "lsv2_test" }));
+    expect(options.hideMetadata).toBe(anonymizeTraceMetadata);
+  });
+
   it("does not set hideInputs or hideOutputs when the flags are false", () => {
     const options = traceClientOptions(
       testEnv({

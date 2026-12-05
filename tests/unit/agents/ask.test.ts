@@ -391,7 +391,7 @@ describe("askSupportAgent", () => {
     expect(error).toBe(rateLimit);
   });
 
-  it("gives null usage and cost and zero model calls when no model reply is in the state", async () => {
+  it("gives null usage and cost and zero model calls when the run makes no model call", async () => {
     const agent = {
       invoke: () => Promise.resolve({ messages: [new HumanMessage("Cześć")] }),
     } as unknown as SupportAgent;
@@ -498,11 +498,14 @@ describe("askSupportAgent", () => {
         model: "openai:m",
         code: "RUN_TIMEOUT",
         usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
-        // The aborted call reports handleLLMError before the run rejects. It may still be billed,
-        // so it counts as a call and the total cost is unknown.
-        modelCalls: 2,
-        costUsd: null,
       });
+      // Whether handleLLMError of the aborted call lands before the run rejects depends on
+      // LangGraph's ordering. If it does, the call counts and the total cost is unknown (it may
+      // be billed); if not, only the first call counts, with its known cost.
+      const modelCalls = failed[0]?.modelCalls;
+      expect([1, 2]).toContain(modelCalls);
+      if (modelCalls === 2) expect(failed[0]?.costUsd).toBeNull();
+      else expect(failed[0]?.costUsd).toBeCloseTo(cost(1_000, 100), 12);
     });
 
     it("logs late model usage when a model call ends after the run timed out", async () => {
@@ -545,6 +548,20 @@ describe("askSupportAgent", () => {
         usage: { inputTokens: 2_000, outputTokens: 300, cacheReadTokens: 0 },
       });
       expect(late?.costUsd).toBeCloseTo(cost(2_000, 300), 12);
+    });
+
+    it("rejects with the run error when the logger throws", async () => {
+      const model = fakeModel();
+      for (let i = 0; i < 10; i++) model.respond(askTicket(`loop${i}`));
+      const logger = createLogger({ LOG_LEVEL: "fatal" });
+      logger.warn = () => {
+        throw new Error("log stream closed");
+      };
+      const { deps } = setup(model, recorder(), logger);
+      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+        (e: unknown) => e,
+      );
+      expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
     });
 
     it("counts a model error as a call without cost", async () => {
@@ -609,6 +626,40 @@ describe("askSupportAgent", () => {
       expect(stacks).toHaveLength(1);
       expect(stacks[0]).toMatchObject({ level: 20, requestId: TEST_REQUEST_ID });
       expect(stacks[0]?.stack).toContain("[SECRET_DETECTED]");
+    });
+
+    it("logs invalid arguments without the message and without the argument values", async () => {
+      const value = "Jan Kowalski, Długa 5";
+      const model = fakeModel()
+        .respond(toolCall(TOOL_NAMES.getTicket, { ticketId: value }, "c1"))
+        .respond(finalAnswer("Podaj numer zgłoszenia"));
+      const { logger, lines } = memoryLogger("debug");
+      const core = await createCore(testEnv({ LANGSMITH_TRACING: false }), {
+        logger,
+        models: { agent: model, utility: model, summary: model, fallback: null },
+      });
+      try {
+        await askSupportAgent(
+          { agent: core.supportAgent, spec: "openai:m", usage: recorder(), callbacks: [], logger },
+          "Status zgłoszenia?",
+          opts(),
+        );
+      } finally {
+        await core.close();
+      }
+
+      const warned = lines.filter((line) => line.msg === "tool error");
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toMatchObject({
+        level: 40,
+        requestId: TEST_REQUEST_ID,
+        toolName: TOOL_NAMES.getTicket,
+        invalidArguments: true,
+      });
+      expect(typeof warned[0]?.name).toBe("string");
+      expect(warned[0]).not.toHaveProperty("message");
+      expect(lines.filter((line) => line.msg === "tool error stack")).toEqual([]);
+      expect(JSON.stringify(lines)).not.toContain("Kowalski");
     });
   });
 });

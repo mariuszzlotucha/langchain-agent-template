@@ -14,20 +14,33 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = DEFAULT_SECRET_RU
   },
 );
 
-/** PII rules in this order: IBAN runs before the card rule, which would match its digits. */
+/**
+ * PII rules in this order: IBAN runs before the card rule, which would match its digits.
+ * The e-mail local part is bounded to 64 characters (RFC 5321): with `+` the rule scans to the
+ * end of every word-character run from every start, which is quadratic. A longer local part
+ * keeps its first characters; the last 64 and the domain are masked.
+ */
 const PII_RULES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[EMAIL]"],
+  [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[EMAIL]"],
   [/\bPL\d{2}(?:\s?\d{4}){6}\b/g, "[IBAN]"],
   [/\b(?:\d[ -]?){13,19}\b/g, "[CARD]"],
   [/(?:\+48[\s-]?)?\b\d{3}[\s-]?\d{3}[\s-]?\d{3}\b/g, "[PHONE]"],
 ];
 
 /**
+ * Longer text is cut before masking: the e-mail rule and some `langsmith` secret rules are
+ * quadratic, so a long run of word characters would block the event loop for seconds.
+ */
+export const MAX_REDACT_CHARS = 20_000;
+
+/**
  * The one place that masks text for traces and logs: secrets first (`[SECRET_DETECTED]`),
- * then e-mail, PL IBAN, card and phone numbers.
+ * then e-mail, PL IBAN, card and phone numbers. Text longer than `MAX_REDACT_CHARS` is cut to
+ * that length and ends with `[TRUNCATED]`.
  */
 export function redactText(text: string): string {
-  let result = text;
+  let result =
+    text.length > MAX_REDACT_CHARS ? `${text.slice(0, MAX_REDACT_CHARS)}[TRUNCATED]` : text;
   for (const [regex, replacement] of SECRET_RULES) result = result.replace(regex, replacement);
   for (const [regex, replacement] of PII_RULES) result = result.replace(regex, replacement);
   return result;
@@ -65,4 +78,38 @@ export function describeErrorForLog(error: unknown): ErrorLogFields {
     message: redactText(error.message).slice(0, MAX_LOG_MESSAGE_CHARS),
     ...(error.stack === undefined ? {} : { stack: redactText(error.stack) }),
   };
+}
+
+/**
+ * Name of an invalid-arguments error and the paths of its Zod issues, without messages or values.
+ * Looks for `issues` on the error, its `toolError` (`ToolInvocationError`) and their `cause`. In
+ * `@langchain/core` 1.x the parsing error carries no issues (only a message), so usually only the
+ * name is logged.
+ */
+export function describeInvalidArgumentsForLog(error: unknown): {
+  name: string;
+  issuePaths?: string[];
+} {
+  const name = error instanceof Error ? error.name : "NonError";
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [error];
+  while (queue.length > 0) {
+    const current = queue.shift();
+    if (typeof current !== "object" || current === null || seen.has(current)) continue;
+    seen.add(current);
+    const { issues, toolError, cause } = current as {
+      issues?: unknown;
+      toolError?: unknown;
+      cause?: unknown;
+    };
+    if (Array.isArray(issues)) {
+      const issuePaths = issues.flatMap((issue: unknown) => {
+        const path = (issue as { path?: unknown } | null)?.path;
+        return Array.isArray(path) ? [path.map(String).join(".")] : [];
+      });
+      return { name, issuePaths };
+    }
+    queue.push(toolError, cause);
+  }
+  return { name };
 }

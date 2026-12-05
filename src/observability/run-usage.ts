@@ -29,7 +29,13 @@ export interface RunUsageCollectorDeps {
  * `_awaitHandler` makes the callback manager await these hooks inside the model call: without it
  * they run in a background queue and the sum read after `invoke` may miss the last call.
  * After `close()` the totals are fixed: a call that ends later (a provider that ignores the abort
- * signal) is logged as `late model usage` and not added.
+ * signal) still goes through `usage.record` (its `model usage` log and the recorder's counters),
+ * is logged as `late model usage` too, and is not added to the closed totals.
+ *
+ * Every chat model run in the callback tree is priced with `spec`, because callbacks are
+ * inherited. That is right only while the agent's model is the only model in the run. A second
+ * model (one called inside a tool, a fallback middleware) needs its own spec, e.g. from
+ * `ls_model_name` in `handleChatModelStart`, keyed by run id.
  */
 export class RunUsageCollector extends BaseCallbackHandler {
   name = "run_usage_collector";
