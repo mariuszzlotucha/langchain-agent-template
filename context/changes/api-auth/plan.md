@@ -262,9 +262,9 @@ Czat bierze tożsamość z guarda. Kontekst narzędzi i metadane biegu niosą te
 
 #### Automated
 
-- [x] 2.1 Nowy test metadanych najpierw nie przechodzi
-- [x] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 2.3 W `src/` nie ma kontekstu demo
+- [x] 2.1 Nowy test metadanych najpierw nie przechodzi — ea428a1
+- [x] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — ea428a1
+- [x] 2.3 W `src/` nie ma kontekstu demo — ea428a1
 
 #### Manual
 
