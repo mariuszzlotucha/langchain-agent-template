@@ -5,7 +5,7 @@ const TTL_MS = 60_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Cases every `ThreadLease` adapter must pass: in memory now, Postgres in S-04. */
+/** Cases every `ThreadLease` adapter must pass: in memory and Postgres. */
 export function describeThreadLeaseContract(
   name: string,
   factory: () => Promise<ThreadLease>,
@@ -47,6 +47,17 @@ export function describeThreadLeaseContract(
       await stale?.release();
 
       expect(await lease.acquire("conv:t1:h_a:c1", TTL_MS)).toBeNull();
+    });
+
+    it("gives exactly one handle when two acquires of the same thread race", async () => {
+      const lease = await factory();
+
+      const results = await Promise.all([
+        lease.acquire("conv:t1:h_a:c1", TTL_MS),
+        lease.acquire("conv:t1:h_a:c1", TTL_MS),
+      ]);
+
+      expect(results.filter((handle) => handle !== null)).toHaveLength(1);
     });
   });
 }
