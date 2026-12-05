@@ -521,15 +521,15 @@ Bramka gotowości z manifestem wersji (11.4), README i wpisy decyzji w dokumenta
 
 #### Automated
 
-- [x] 1.1 Testy z punktów 4 i 8 najpierw padają, potem przechodzą: `npm test`
-- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy z punktów 4 i 8 najpierw padają, potem przechodzą: `npm test` — e311a4f
+- [x] 1.2 Bramka zielona: `npm run typecheck && npm run lint && npm test` — e311a4f
 
 ### Phase 2: Indeks w Postgresie z wersjami
 
 #### Automated
 
-- [ ] 2.1 Testy z punktów 2 i 6 oraz test env najpierw padają, potem przechodzą: `npm test && npm run test:integration`
-- [ ] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Testy z punktów 2 i 6 oraz test env najpierw padają, potem przechodzą: `npm test && npm run test:integration`
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 #### Manual
 

@@ -7,10 +7,10 @@ export interface Migration {
 }
 
 /** Key of the advisory lock that serializes `runMigrations` across processes. */
-const MIGRATION_LOCK_KEY = 724501;
+export const MIGRATION_LOCK_KEY = 724501;
 
 /** The vector dimension goes into the SQL text, so only a checked positive integer gets there. */
-function vectorDimensions(value: number): number {
+export function vectorDimensions(value: number): number {
   if (!Number.isInteger(value) || value < 1) {
     throw new Error(`embeddingDimensions must be a positive integer, got ${value}`);
   }
@@ -39,16 +39,40 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   },
 };
 
-export const MIGRATIONS: readonly Migration[] = [appTables];
+/**
+ * Index versions in one table (task 11.4): `embedding` loses its dimension, so versions with
+ * different models share `kb_chunks`, and each version gets its own partial HNSW index from
+ * `IndexVersions.record`. Rows written before get `index_version = 'v1'`.
+ */
+const indexVersions: Migration = {
+  id: "002_index_versions",
+  up() {
+    // The global HNSW index depends on the column type, so it goes before ALTER COLUMN.
+    return `
+DROP INDEX IF EXISTS kb_chunks_embedding_hnsw;
+ALTER TABLE kb_chunks ALTER COLUMN embedding TYPE vector;
+ALTER TABLE kb_chunks ADD COLUMN IF NOT EXISTS index_version text NOT NULL DEFAULT 'v1';
+ALTER TABLE kb_chunks DROP CONSTRAINT IF EXISTS kb_chunks_pkey;
+ALTER TABLE kb_chunks ADD PRIMARY KEY (tenant_id, index_version, source_id, content_hash);
+ALTER TABLE kb_chunks ALTER COLUMN index_version DROP DEFAULT;
+CREATE TABLE IF NOT EXISTS kb_index_versions (
+  index_version text PRIMARY KEY, embedding_model text NOT NULL, embedding_dimensions integer NOT NULL,
+  chunker_id text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+`;
+  },
+};
+
+export const MIGRATIONS: readonly Migration[] = [appTables, indexVersions];
 
 /**
  * Applies the migrations missing from `schema_migrations`, in one transaction, and returns
- * their ids. The transaction first lifts the pool's `statement_timeout` (an HNSW build takes
+ * their ids. `migrations` defaults to all of them; tests pass a prefix. The transaction first lifts the pool's `statement_timeout` (an HNSW build takes
  * longer), then takes an advisory lock, so parallel runs apply each migration once.
  */
 export async function runMigrations(
   pool: pg.Pool,
   options: { embeddingDimensions: number },
+  migrations: readonly Migration[] = MIGRATIONS,
 ): Promise<string[]> {
   const client = await pool.connect();
   // A connection whose ROLLBACK failed is destroyed instead of going back to the pool.
@@ -63,7 +87,7 @@ export async function runMigrations(
     const { rows } = await client.query<{ id: string }>("SELECT id FROM schema_migrations");
     const done = new Set(rows.map((row) => row.id));
     const applied: string[] = [];
-    for (const migration of MIGRATIONS) {
+    for (const migration of migrations) {
       if (done.has(migration.id)) continue;
       await client.query(migration.up(options));
       await client.query("INSERT INTO schema_migrations (id) VALUES ($1)", [migration.id]);

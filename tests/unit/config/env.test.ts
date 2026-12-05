@@ -65,6 +65,21 @@ describe("loadEnv", () => {
   it("rejects SEED_TENANT_ID that is not an id segment", () =>
     expect(() => loadEnv({ ...base, SEED_TENANT_ID: "a b" })).toThrow(/SEED_TENANT_ID/));
 
+  describe("index version", () => {
+    it("defaults INDEX_VERSION to v1", () => expect(loadEnv(base).INDEX_VERSION).toBe("v1"));
+    it("accepts a version of lowercase letters, digits and _", () =>
+      expect(loadEnv({ ...base, INDEX_VERSION: "v2_small" }).INDEX_VERSION).toBe("v2_small"));
+    it.each(["V1", "v-1", "v 1", "a".repeat(41)])("rejects INDEX_VERSION %j", (value) =>
+      expect(() => loadEnv({ ...base, INDEX_VERSION: value })).toThrow(/INDEX_VERSION/),
+    );
+    it("rejects EMBEDDING_DIMENSIONS above the HNSW limit of 2000", () =>
+      expect(() => loadEnv({ ...base, EMBEDDING_DIMENSIONS: "3072" })).toThrow(
+        /EMBEDDING_DIMENSIONS: must be <= 2000 .*HNSW/,
+      ));
+    it("accepts EMBEDDING_DIMENSIONS of 2000", () =>
+      expect(loadEnv({ ...base, EMBEDDING_DIMENSIONS: "2000" }).EMBEDDING_DIMENSIONS).toBe(2000));
+  });
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),

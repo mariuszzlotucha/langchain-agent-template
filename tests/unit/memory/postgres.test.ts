@@ -62,8 +62,11 @@ describe("pgPoolConfig", () => {
 describe("MIGRATIONS", () => {
   const [appTables] = MIGRATIONS;
 
-  it("starts with 001_app_tables", () => {
-    expect(MIGRATIONS.map((migration) => migration.id)).toEqual(["001_app_tables"]);
+  it("lists 001_app_tables, then 002_index_versions", () => {
+    expect(MIGRATIONS.map((migration) => migration.id)).toEqual([
+      "001_app_tables",
+      "002_index_versions",
+    ]);
   });
 
   it("puts the vector dimension into the SQL", () => {

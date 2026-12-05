@@ -22,6 +22,8 @@
     "evals": "tsx --env-file=.env evals/run-evals.ts",
     "db:up": "docker compose up -d postgres",
     "db:setup": "tsx --env-file=.env scripts/db-setup.ts",
+    "ingest": "tsx --env-file=.env scripts/ingest.ts",
+    "index-versions": "tsx --env-file=.env scripts/index-versions.ts",
     "model:check": "tsx --env-file=.env scripts/model-check.ts",
     "langgraph:dev": "langgraphjs dev",
     "review": "npm --prefix tools/code-reviewer run --silent review",
