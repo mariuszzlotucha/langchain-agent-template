@@ -16,7 +16,8 @@
  * - `gh`: `gh api` answers from the fixtures by method and endpoint and logs
  *   the method, the endpoint and the `--input` payload. `--jq` is applied with
  *   the system `jq -r` on every call, `--paginate` included (one page), the
- *   way gh's built-in gojq prints strings unquoted. A `DELETE` without a
+ *   way gh's built-in gojq prints strings unquoted. `--slurp` wraps the one
+ *   page in an array and, like gh, refuses `--jq` next to it. A `DELETE` without a
  *   fixture answers `HTTP 404` on stderr with exit code 1, like a label that is
  *   not on the PR; any other call without a fixture does the same.
  * - `npm`: logs its arguments and exits with the given code, stdout and stderr.
@@ -43,6 +44,7 @@ import { parse } from "yaml";
 /** One step of a workflow job or a composite action. */
 export interface WorkflowStep {
   name?: string;
+  if?: string;
   run?: string;
   shell?: string;
 }
@@ -106,6 +108,7 @@ let endpoint;
 let jq;
 let input;
 let silent = false;
+let slurp = false;
 for (let i = 1; i < args.length; i++) {
   const arg = args[i];
   if (arg === "--method" || arg === "-X") method = args[++i];
@@ -113,10 +116,15 @@ for (let i = 1; i < args.length; i++) {
   else if (arg === "--input") input = args[++i];
   else if (arg === "--silent") silent = true;
   else if (arg === "--paginate") continue;
+  else if (arg === "--slurp") slurp = true;
   else if (arg.startsWith("-")) {
     process.stderr.write("gh stub: unknown flag " + arg + "\\n");
     process.exit(2);
   } else endpoint = arg;
+}
+if (slurp && jq !== undefined) {
+  process.stderr.write("the \`--slurp\` option is not supported with \`--jq\` or \`--template\`\\n");
+  process.exit(1);
 }
 const call = { method, endpoint };
 if (input !== undefined) call.input = readFileSync(input === "-" ? 0 : input, "utf8");
@@ -129,7 +137,7 @@ if (status >= 400) {
   process.exit(1);
 }
 if (silent) process.exit(0);
-const body = JSON.stringify(fixture.body ?? null);
+const body = JSON.stringify(slurp ? [fixture.body ?? null] : (fixture.body ?? null));
 if (jq === undefined) {
   process.stdout.write(body + "\\n");
   process.exit(0);

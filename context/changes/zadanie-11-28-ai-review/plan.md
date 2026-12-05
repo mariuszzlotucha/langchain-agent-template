@@ -27,7 +27,7 @@ Recenzent to narzędzie CI repozytorium, a nie część agenta, którego buduje 
 
 - `tools/code-reviewer/` to samodzielny pakiet z przypiętymi wersjami. `git diff A...B | npm run --silent review` z korzenia zwraca na stdout JSON `ReviewResult`, a na stderr linie narzędzi i linię użycia. Kody wyjścia: 0, 1, 2, 3 i 4, jak we wzorze.
 - Każdy PR do `main` uruchamia job `ai-review`. Recenzent i prompt są brane z commita bazowego. Wynik to sticky komentarz `<!-- ai-cr:summary -->` po angielsku, etykieta `ai-cr:passed` albo `ai-cr:failed` oraz wynik checku. Przechodzą tylko `reviewed:pass` i `skipped`.
-- `npm run typecheck && npm run lint && npm test` w korzeniu działa jak dotąd. Testy pakietu recenzenta biegną w jobie `check` w CI i lokalnie przez `npm run review:test`.
+- `npm run typecheck && npm run lint && npm test` w korzeniu działa jak dotąd. Testy pakietu recenzenta biegną w jobie `check` w CI i lokalnie przez `npm run review:check`.
 - Dokumentacja (zadanie 11.28, T25, `ZRODLA.md`, `CODE_REVIEW.md`, `README.md`, `CLAUDE.md`, `.env.example`) opisuje recenzenta jako osobny pakiet na AI SDK 7.
 
 ## What We're NOT Doing
@@ -298,6 +298,14 @@ Limity czasu ze wzoru (120 s na fazę dowodów, 600 s na całość, 15 min na jo
 ## Migration Notes
 
 Do czasu ustawienia rulesetu check `ai-review` jest tylko informacyjny. PR z dependabota nie ma sekretów, więc dostaje `skipped` (sam lockfile wypada przez pathspec) albo `error`.
+
+## Addendum (implementacja, 2026-12-05)
+
+Fakty z implementacji, których plan wyżej nie opisuje:
+
+- Repozytorium jest prywatne. Dlatego `git fetch` głowy PR w `review.yml` dostaje `github.token` jako `http.extraheader` przez zmienne `GIT_CONFIG_*`, tylko dla tego jednego wywołania. Token nie trafia do wiersza poleceń ani do `.git/config`.
+- Job `check` w `ci.yml` ma `fetch-depth: 0`. Test evali buduje diff przypadków z historii repozytorium z ich SHA, więc potrzebuje pełnej historii.
+- Poprawki z przeglądu implementacji: `reviews/impl-review.md` (F1–F10).
 
 ## References
 

@@ -29,7 +29,7 @@ How to review:
 - The diff may leave out documentation, planning files and lockfiles. When the changed-files input is present it lists every path the PR touches, so judge whether docs were updated from that list, not from the diff alone.
 - Score from evidence: a defect you can point to in the code counts; a suspicion you cannot is not a finding and alone never takes \`implementationCorrectness\` or \`securitySafety\` to 4 or lower.
 
-Score these six criteria, each as an INTEGER from 1 (worst) to 10 (best), and give each a concrete rationale that justifies the number (especially low scores):
+Score these six criteria. For each, first write a concrete rationale from the evidence, then give the score it justifies, an INTEGER from 1 (worst) to 10 (best); a low score needs an especially concrete rationale:
 - implementationCorrectness — does the code do what it claims across edge cases and error paths?
 - idiomaticity — does it follow language, framework, and repo conventions?
 - complexity — is it as simple as the problem allows, free of needless abstraction?

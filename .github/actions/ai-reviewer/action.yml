@@ -173,6 +173,10 @@ runs:
         # The six scores and the CLI's note line show a verdict that only the model,
         # or only the written rule, gave (the stricter one binds).
         note_line=$(grep '^note: ' "$stderr_file" | tail -n 1 || true)
+        # Both lines come from stderr, which a provider error can also write to, so a
+        # backtick in them could close the code block of the summary below.
+        usage_line=${usage_line//\`/}
+        note_line=${note_line//\`/}
         scores=""
         if [ "$outcome" = reviewed ]; then
           scores=$(node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); console.log(Object.entries(r.criteria ?? {}).map(([name, c]) => `${name} ${c?.score}`).join(", "))' "$review_file" 2> /dev/null || true)

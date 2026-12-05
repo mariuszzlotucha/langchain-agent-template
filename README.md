@@ -204,11 +204,11 @@ Skrypty `dev`, `start`, `db:setup`, `evals` i `langgraph:dev` zadziałają dopie
   - `evals` to na razie zaślepka. Bramkę evali dodaje zadanie 8.3.
 - `review.yml`: job `ai-review` na każdym PR do `main` (`opened`, `synchronize`, `reopened`, `labeled`), bez filtrów ścieżek. Zasady bramki i etykiet: `CODE_REVIEW.md`, sekcja 5.
 - `claude-review.yml`: doradczy przegląd Claude'a po dodaniu etykiety `claude-review`. Nie blokuje merge'a.
-- `dependabot.yml`: raz w tygodniu PR tylko z lockfile dla korzenia, `tools/code-reviewer/` i `tools/code-reviewer/evals/`, bez majorów. Raz w miesiącu akcje GitHuba. PR Dependabota nie ma sekretów. Sam lockfile wypada z diffu `ai-review`, więc check kończy się `skipped`.
+- `dependabot.yml`: raz w tygodniu PR tylko z lockfile dla korzenia, `tools/code-reviewer/` i `tools/code-reviewer/evals/`, bez majorów. Raz w miesiącu akcje GitHuba. Przebiegi Dependabota nie dostają sekretów Actions. PR npm zmieniają tylko lockfile, który wypada z diffu `ai-review`, więc check kończy się `skipped`. PR z akcjami zmieniają `.github/workflows/*.yml`, więc mają niepusty diff i potrzebują klucza (niżej).
 
-Ruleset `main` wymaga checków `check` i `ai-review`. Ustawia go właściciel po pierwszym zielonym przebiegu `ai-review` na osobnym PR.
+Ruleset `main` wymaga checków `check` i `ai-review` oraz przeglądu właściciela kodu (Require review from Code Owners). Ustawia go właściciel po pierwszym zielonym przebiegu `ai-review` na osobnym PR. `.github/CODEOWNERS` przypisuje właściciela do `.github/` i `tools/code-reviewer/`. Zmiana bramki, workflow albo recenzenta wymaga więc jego zatwierdzenia.
 
-Sekrety repozytorium: `OPENROUTER_API_KEY` (recenzent, limit kredytu klucza to budżet przeglądów) i `CLAUDE_CODE_OAUTH_TOKEN` (`claude-review`). Etykiety `ai-cr:passed`, `ai-cr:failed`, `ai-cr:review` i `claude-review` muszą istnieć w repozytorium. Workflow tylko je dodają i zdejmują.
+Sekrety repozytorium: `OPENROUTER_API_KEY` (recenzent, limit kredytu klucza to budżet przeglądów) i `CLAUDE_CODE_OAUTH_TOKEN` (`claude-review`). `OPENROUTER_API_KEY` dodaj też jako sekret Dependabota (Settings → Secrets and variables → Dependabot). Bez niego PR Dependabota z akcjami kończą się `error` i blokują merge. Z nim dostają prawdziwy przegląd. Etykiety `ai-cr:passed`, `ai-cr:failed`, `ai-cr:review` i `claude-review` muszą istnieć w repozytorium. Workflow tylko je dodają i zdejmują.
 
 ### 5.2. Bramka `ai-review`
 
@@ -225,6 +225,8 @@ Sekrety repozytorium: `OPENROUTER_API_KEY` (recenzent, limit kredytu klucza to b
   | `unreviewable` | plik źródłowy wygląda w diffie na binarny, zwykle przez bajt NUL. Usuń bajt. Prawdziwie binarny typ pliku dopisz najpierw na `main` do `BINARY_EXTENSIONS` w `tools/code-reviewer/config.ts`, potem scal `main` do gałęzi | `ai-cr:failed` | nie przechodzi |
   | `error` | błąd API albo sieci, limit 600 s, brak klucza, błędny wynik modelu | brak | nie przechodzi |
 
+- Opis PR trafia do recenzenta przez zmienną środowiska. Linux ogranicza jedną zmienną do 128 KiB. Bardzo długi opis kończy się więc wynikiem `error` (fail closed). Skróć opis i dodaj etykietę `ai-cr:review`.
+- Etykieta `ai-cr:review` nie powtarza przeglądu po `fail`. Gdy PR ma `ai-cr:failed`, a ostatni przegląd tego samego commita nie przeszedł, job odmawia i check nie przechodzi, bez wywołania modelu. Popraw kod i wypchnij zmianę. Po `error` etykiety `ai-cr:failed` nie ma, więc ponowienie działa.
 - Poprawka recenzenta, promptu albo akcji trafia najpierw na `main` w osobnym PR, który ocenia jeszcze stary recenzent. Potem scal `main` do czekającej gałęzi i wypchnij zmianę. Sama etykieta zostawia stary commit bazowy.
 - `pull_request` uruchamia wersję `review.yml` z PR. PR, który zmienia `.github/workflows/` albo `.github/actions/`, może więc zmienić bramkę. Taki PR właściciel czyta sam, a jego zielony check nie jest dowodem.
 

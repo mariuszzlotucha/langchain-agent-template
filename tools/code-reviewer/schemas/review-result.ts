@@ -12,7 +12,9 @@ import { z } from "zod";
  */
 
 /**
- * A single scored criterion: a 1–10 integer plus the reasoning behind it.
+ * A single scored criterion: the reasoning, then a 1–10 integer. `rationale`
+ * comes first, so the model writes its evidence before it commits to a number
+ * (the key order of the JSON schema is the order the model generates).
  *
  * `score` is a plain `z.number()` rather than `z.number().int().min(1).max(10)`:
  * Anthropic structured output rejects `minimum`/`maximum` on integer types
@@ -22,10 +24,14 @@ import { z } from "zod";
  * description + the system/user prompt), not by the JSON schema.
  */
 export const ReviewCriterion = z.object({
-  score: z.number().describe("Integer score from 1 (worst) to 10 (best)."),
   rationale: z
     .string()
-    .describe("Why this score was given; concrete enough to explain a low score."),
+    .describe(
+      "Write this before the score: the evidence for the score, concrete enough to explain a low score.",
+    ),
+  score: z
+    .number()
+    .describe("Integer score from 1 (worst) to 10 (best), given after the rationale."),
 });
 export type ReviewCriterion = z.infer<typeof ReviewCriterion>;
 

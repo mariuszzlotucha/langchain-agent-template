@@ -192,6 +192,7 @@ async function git(cwd: string, args: string[]): Promise<string> {
     env: gitEnv(),
     encoding: "utf8",
     maxBuffer: 64_000_000,
+    timeout: 15_000,
   });
   return stdout;
 }

@@ -26,7 +26,9 @@
 # reads them refuses file paths inside .git and refs that are not full SHAs. Their paths are still in the
 # changed-files list the reviewer gets, and any other file in cases/ stays in the diff.
 #
-# Labels: ai-cr:review re-runs the review (after an error, not to re-roll a fail) and is removed as it starts.
+# Labels: ai-cr:review re-runs the review and is removed as it starts. It re-runs only after an error: when the
+# PR has ai-cr:failed and the newest completed review of the head commit failed, the run refuses without a model
+# call and fails, so a fail cannot be re-rolled on the same commit; a push reviews the new commit.
 # Any other label re-evaluates instead of skipping: a skipped job would report `skipped`, which satisfies the
 # required check, so a label added after a fail would publish a passing ai-review on the same commit. The
 # re-evaluation copies the newest completed review conclusion for the head commit, without a model call.
@@ -74,7 +76,9 @@ jobs:
 
       # This run's own check run is still in progress, so status=completed leaves it out. The default
       # filter=latest collapses runs only within one check suite, so filter=all lists every run and the newest
-      # success or failure is picked here; cancelled runs and check runs of other apps are ignored.
+      # success or failure is picked here; cancelled runs and check runs of other apps are ignored. --paginate
+      # --slurp reads every page into one array (gh refuses --jq with --slurp, so jq reads the pipe), and
+      # pipefail turns a failed API call into a failed step.
       - name: Re-evaluate the last review of this commit
         if: steps.mode.outputs.mode == 'reevaluate'
         env:
@@ -82,8 +86,9 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          conclusion=$(gh api "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=ai-review&filter=all&status=completed&per_page=100" \
-            --jq '[.check_runs[] | select(.app.slug == "github-actions" and (.conclusion == "success" or .conclusion == "failure"))] | sort_by(.completed_at) | last | .conclusion // empty')
+          set -o pipefail
+          conclusion=$(gh api --paginate --slurp "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=ai-review&filter=all&status=completed&per_page=100" \
+            | jq -r '[.[].check_runs[] | select(.app.slug == "github-actions" and (.conclusion == "success" or .conclusion == "failure"))] | sort_by(.completed_at) | last | .conclusion // empty')
           case "$conclusion" in
             success)
               echo "The last ai-review of ${HEAD_SHA:0:7} passed; keeping that result."
@@ -112,6 +117,33 @@ jobs:
               *"HTTP 404"*) ;; # the label was not on the PR
               *) echo "$out" >&2; exit 1 ;;
             esac
+          fi
+
+      # ai-cr:review re-runs a review after an error, never to re-roll a fail. ai-cr:failed is set only by a
+      # reviewed fail, too-large or unreviewable, and an error removes it. With that label on the PR and a failed
+      # newest completed review of this head commit (the same query as the re-evaluation), the run refuses before
+      # any model call. The steps below then skip, and the comment and gate steps skip on this step's failure, so
+      # the labels and the comment of the failed review stay. A push (synchronize) is not refused: it is a new
+      # commit. The label list comes from the event payload.
+      - name: Refuse a re-run of a failed review
+        id: reroll
+        if: steps.mode.outputs.mode == 'review'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          set -o pipefail
+          if [ "$EVENT_ACTION" != labeled ] || ! printf '%s' "$PR_LABELS" | jq -e 'any(.[]; . == "ai-cr:failed")' > /dev/null; then
+            exit 0
+          fi
+          conclusion=$(gh api --paginate --slurp "repos/$REPO/commits/$HEAD_SHA/check-runs?check_name=ai-review&filter=all&status=completed&per_page=100" \
+            | jq -r '[.[].check_runs[] | select(.app.slug == "github-actions" and (.conclusion == "success" or .conclusion == "failure"))] | sort_by(.completed_at) | last | .conclusion // empty')
+          if [ "$conclusion" = failure ]; then
+            echo "::error::The last review of ${HEAD_SHA:0:7} failed; push a fix to review again (ai-cr:review re-runs only after an error)."
+            exit 1
           fi
 
       # The base commit at the workspace root (inside the workspace, where setup-node hashes the reviewer's
@@ -171,7 +203,7 @@ jobs:
       # Labels added or removed with GITHUB_TOKEN start no workflow run, so these edits cannot loop. A failure
       # here (a GitHub API error) does not decide the check: the gate below still runs.
       - name: Comment and label
-        if: ${{ !cancelled() && steps.mode.outputs.mode == 'review' }}
+        if: ${{ !cancelled() && steps.mode.outputs.mode == 'review' && steps.reroll.outcome != 'failure' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -288,9 +320,10 @@ jobs:
           esac
           exit "$failed"
 
-      # Runs after a failed step too, so a failed comment step cannot skip it; an empty outcome fails.
+      # Runs after a failed step too, so a failed comment step cannot skip it; an empty outcome fails. A refused
+      # re-run has already failed the job, so the gate skips then.
       - name: Gate on the outcome
-        if: ${{ !cancelled() && steps.mode.outputs.mode == 'review' }}
+        if: ${{ !cancelled() && steps.mode.outputs.mode == 'review' && steps.reroll.outcome != 'failure' }}
         env:
           OUTCOME: ${{ steps.review.outputs.outcome }}
           VERDICT: ${{ steps.review.outputs.verdict }}

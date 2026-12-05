@@ -1938,7 +1938,7 @@ Przeniesienie prawie 1:1, bez przepisywania na LangChain. Decyzja właściciela 
 
 ```ts
 // tools/code-reviewer/schemas/review-result.ts — the contract of the CI gate; change it first, then the prompt, the gate and the evals
-const ReviewCriterion = z.object({ score: z.number(), rationale: z.string() }); // integer 1–10, enforced by the rubric, not the JSON schema
+const ReviewCriterion = z.object({ rationale: z.string(), score: z.number() }); // rationale first (rule of 11.27); integer 1–10, enforced by the rubric, not the JSON schema
 const ReviewResult = z.object({
   criteria: z.object({ implementationCorrectness, idiomaticity, complexity, testRiskCoverage, documentation, securitySafety }),
   verdict: z.enum(["pass", "fail"]),

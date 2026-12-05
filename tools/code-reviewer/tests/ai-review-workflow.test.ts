@@ -76,6 +76,74 @@ describe("Re-evaluate the last review of this commit", () => {
   });
 });
 
+describe("Refuse a re-run of a failed review", () => {
+  const endpoint = `repos/${REPO}/commits/${HEAD_SHA}/check-runs?check_name=ai-review&filter=all&status=completed&per_page=100`;
+  const checkRun = (conclusion: string, completedAt: string) => ({
+    conclusion,
+    completed_at: completedAt,
+    app: { slug: "github-actions" },
+  });
+  const refuse = (eventAction: string, labels: string[], checkRuns: unknown[]) =>
+    runStep(WORKFLOW, "Refuse a re-run of a failed review", {
+      env: {
+        GH_TOKEN: "t",
+        REPO,
+        HEAD_SHA,
+        EVENT_ACTION: eventAction,
+        PR_LABELS: JSON.stringify(labels),
+      },
+      gh: [{ endpoint, body: { check_runs: checkRuns } }],
+    });
+
+  it("refuses ai-cr:review when the PR has ai-cr:failed and the last review of this commit failed", () => {
+    const result = refuse(
+      "labeled",
+      ["ai-cr:failed", "ai-cr:review"],
+      [checkRun("success", "2026-10-16T10:00:00Z"), checkRun("failure", "2026-10-16T10:05:00Z")],
+    );
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(
+      "::error::The last review of abcdef1 failed; push a fix to review again (ai-cr:review re-runs only after an error).",
+    );
+  });
+
+  it("lets ai-cr:review run after an error, which leaves no ai-cr:failed label", () => {
+    const result = refuse(
+      "labeled",
+      ["ai-cr:review"],
+      [checkRun("failure", "2026-10-16T10:05:00Z")],
+    );
+    expect(result.status).toBe(0);
+    expect(result.gh).toEqual([]);
+  });
+
+  it("lets a push review the new commit even with ai-cr:failed on the PR", () => {
+    const result = refuse(
+      "synchronize",
+      ["ai-cr:failed"],
+      [checkRun("failure", "2026-10-16T10:05:00Z")],
+    );
+    expect(result.status).toBe(0);
+    expect(result.gh).toEqual([]);
+  });
+
+  it("lets ai-cr:review run when the newest completed review of this commit passed", () => {
+    const result = refuse(
+      "labeled",
+      ["ai-cr:failed", "ai-cr:review"],
+      [checkRun("failure", "2026-10-16T10:00:00Z"), checkRun("success", "2026-10-16T10:05:00Z")],
+    );
+    expect(result.status).toBe(0);
+  });
+
+  it("is skipped by the comment and gate steps when it fails, so the failed review's labels stay", () => {
+    for (const name of ["Comment and label", "Gate on the outcome"]) {
+      const step = loadSteps(WORKFLOW).find((candidate) => candidate.name === name);
+      expect(step?.if, name).toContain("steps.reroll.outcome != 'failure'");
+    }
+  });
+});
+
 describe("Comment and label", () => {
   const pulls: GhFixture = {
     endpoint: `repos/${REPO}/pulls/${PR}`,
@@ -379,6 +447,15 @@ describe("ai-reviewer action", () => {
     expect(result.summary).toContain("Scores: implementationCorrectness 8, securitySafety 9");
     expect(result.summary).toContain(usage);
     expect(result.summary).toContain(note);
+  });
+
+  it("strips backticks from the usage and note lines of the summary", () => {
+    const usage = "model=x```\n# forged cost_usd=0";
+    const note = "note: ```injected```";
+    const result = runReviewer(0, JSON.stringify(review), `${usage}\n${note}\n`);
+    expect(result.summary).toContain("model=x\n");
+    expect(result.summary).toContain("note: injected\n");
+    expect(result.summary.match(/```/g)).toHaveLength(2);
   });
 
   it("maps exit 0 without a valid verdict, and exit 1, to error", () => {

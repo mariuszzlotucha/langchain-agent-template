@@ -62,6 +62,29 @@ function caseFile(file: string): Case {
   return onlyCase(file, parse(readFileSync(join(CASES, file), "utf8")));
 }
 
+/**
+ * Fails with the case name and the missing SHA when a history case's commit is
+ * not in this clone (a shallow CI checkout, or history rewritten on `main`).
+ */
+function assertCommitsPresent(testCase: Case): void {
+  const name = testCase.description.split(":")[0];
+  for (const sha of [testCase.vars.base, testCase.vars.head]) {
+    if (typeof sha !== "string") continue;
+    try {
+      execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], {
+        cwd: REPO_ROOT,
+        env: gitEnv(),
+        stdio: "ignore",
+        timeout: 15_000,
+      });
+    } catch {
+      throw new Error(
+        `history case ${name}: commit ${sha} not in this clone (CI needs fetch-depth: 0)`,
+      );
+    }
+  }
+}
+
 // No test here may reach the network: without a key the OpenRouter provider fails locally instead of sending a request.
 let savedKey: string | undefined;
 beforeAll(() => {
@@ -134,6 +157,7 @@ describe("ReviewerProvider", () => {
     const provider = new ReviewerProvider({ config: { maxDiffChars: 1 } });
     for (const { file, cases } of loadCases()) {
       const testCase = onlyCase(file, cases);
+      assertCommitsPresent(testCase);
       const response = await provider.callApi("code review case", { vars: testCase.vars });
       expect(response.error, file).toBeUndefined();
       expect(response.output?.outcome, file).toBe("too-large");

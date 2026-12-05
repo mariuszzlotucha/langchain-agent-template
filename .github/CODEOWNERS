@@ -1,0 +1,4 @@
+# Changes to the CI gate (workflows, actions) and to the ai-review reviewer need the owner's approval.
+# The main ruleset requires a review from Code Owners (README, section 5).
+/.github/ @mariuszzlotucha
+/tools/code-reviewer/ @mariuszzlotucha
