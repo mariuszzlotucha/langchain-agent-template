@@ -163,7 +163,7 @@ Koncepcje, które projekt już ma:
 
 ## 11. Z repozytorium `mariuszzlotucha/streak-board` (CI/CD i code review, 2026-12-05)
 
-Przyjęte: job `changes` z pomijaniem jobów przy zmianach tylko w dokumentacji, `permissions`, `concurrency`, akcje przypięte do SHA (`.github/workflows/ci.yml`), doradczy przegląd Claude'a na etykietę (`.github/workflows/claude-review.yml`, `.claude/review/claude-review.md`) i Dependabot (`.github/dependabot.yml`). Wymagana bramka `ai-review` czeka na decyzję w T25.
+Przyjęte: job `changes` z pomijaniem jobów przy zmianach tylko w dokumentacji, `permissions`, `concurrency`, akcje przypięte do SHA (`.github/workflows/ci.yml`), doradczy przegląd Claude'a na etykietę (`.github/workflows/claude-review.yml`, `.claude/review/claude-review.md`) i Dependabot (`.github/dependabot.yml`). Wymagana bramka `ai-review` z własnym recenzentem: zadanie 11.28 (T25).
 
 Koncepcje, które projekt już ma albo planuje: testy integracyjne z bazą w CI (zadanie 4.1), bramka evali (zadanie 8.3), budowa obrazu Dockera (zadanie 10.9), smoke na działającej aplikacji (etap 11).
 

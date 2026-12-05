@@ -42,7 +42,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T22 | Evaluator-optimizer dla szkicu w triage | Tylko po pomiarze: eval szkiców, najwyżej 2 rundy | Po evalu szkiców triage | Zespół |
 | T23 | Czas życia czekającego zatwierdzenia | 7 dni, potem odrzucenie z audytem; audyt także przy usuwaniu rozmowy | Przed zadaniem 11.17 | Właściciel produktu |
 | T24 | Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji | Teraz bez unieważniania: reguły przy zapisie (11.25) i stan ticketu w pakiecie decyzji (11.26) | Po pierwszym przypadku zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwych płatności | Właściciel produktu |
-| T25 | Wymagana bramka `ai-review` z własnym agentem-recenzentem | Teraz doradczy przegląd Claude'a na etykietę `claude-review` i wymagany job `check` | Gdy doradczy przegląd regularnie znajduje błędy, które przeszły `check`, albo gdy repozytorium dostanie drugiego autora | Właściciel repozytorium |
+| T25 | Wymagana bramka `ai-review` z własnym agentem-recenzentem | Rozstrzygnięte 2026-12-05: opcja 3, zadanie 11.28; doradczy przegląd Claude'a zostaje obok | Rozstrzygnięte | Właściciel repozytorium |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeba rozstrzygnąć przed zadaniem 11.17, bo usuwanie rozmów kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -520,10 +520,10 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   2. Doradczy przegląd Claude'a na każdym PR (`opened`, `synchronize`), nadal bez blokady.
   3. Własny agent-recenzent jako wymagany check `ai-review`, jak w `streak-board`.
 - **Rekomendacja:**
-  - **Wybór:** opcja 1 teraz.
-  - **Dlaczego:** daje przegląd bez nowego kodu i bez kosztu przy każdym pushu. Opcja 3 to osobny projekt z testami i evalami, a jedyny autor PR sam decyduje o merge'u.
-  - **Zmiana w planie:** brak przy opcji 1. Przy opcji 3: nowa zmiana 10x (`/10x-new-plan ai-review-gate`) z pakietem recenzenta za portem modelu, testami na `fakeModel()`, evalami na przypadkach z PR i workflowem `review.yml` czytającym recenzenta z commita bazowego.
-  - **Wrócić, gdy:** doradczy przegląd przez miesiąc regularnie znajduje błędy, które przeszły `check`, albo repozytorium dostanie drugiego autora.
+  - **Wybór:** opcja 3 razem z opcją 1 (decyzja właściciela z 2026-12-05). Rekomendacja Claude'a była opcja 1.
+  - **Dlaczego:** właściciel chce w tym repozytorium tego samego zestawu co w `streak-board`: wymaganej bramki z własnym recenzentem i doradczego przeglądu Claude'a. Recenzent na `createAgent` jest też przykładem użycia szablonu.
+  - **Zmiana w planie:** zadanie 11.28 (recenzent w `scripts/code-review/` na `createAgent` i fabryce modeli, testy na `fakeModel()`, evale, `review.yml` czytający recenzenta z commita bazowego).
+  - **Wrócić, gdy:** koszt OpenRoutera przekroczy budżet albo recenzent będzie często blokował poprawne PR. Wtedy `ai-review` przestaje być wymagany, a zostaje doradczy przegląd.
 
 ---
 
@@ -547,6 +547,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 | T22 | 6.1, 11.5 | Eval szkiców triage, potem ewaluator bez pętli | Czeka na eval |
 | T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Czeka na decyzję |
 | T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Opcja 1 nie zmienia planu |
-| T25 | nowa zmiana 10x | Przy opcji 3: agent-recenzent i workflow `review.yml` | Opcja 1 nie zmienia planu |
+| T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review` | W planie (2026-12-05): zadanie 11.28 |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
