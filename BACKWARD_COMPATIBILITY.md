@@ -2,7 +2,7 @@
 
 Ten plik wymienia powierzchnie, które inne systemy, dane albo czekające zatwierdzenia traktują jako kontrakt. Skille przeglądu sprawdzają zmiany względem niego, a skille implementacji ostrzegają, gdy zmiana go łamie.
 
-Stan na 2026-11-27: kodu jeszcze nie ma. Powierzchnie pochodzą z `docs/PLAN-IMPLEMENTACJI.md` i obowiązują od zadania, które je tworzy. Przed pierwszym wydaniem zmiany są dozwolone, ale PR i tak opisuje każdą zmianę kontraktu.
+Stan na 2026-11-27: kodu jeszcze nie ma. Powierzchnie pochodzą z `docs/plan-implementacji/` i obowiązują od zadania, które je tworzy. Przed pierwszym wydaniem zmiany są dozwolone, ale PR i tak opisuje każdą zmianę kontraktu.
 
 ## Powierzchnie
 

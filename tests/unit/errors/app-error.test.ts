@@ -73,7 +73,7 @@ describe("HTTP_STATUS", () => {
 });
 
 describe("toAppError", () => {
-  // Examples from docs/PLAN-IMPLEMENTACJI.md, task 0.3.
+  // Examples from docs/plan-implementacji/etap-00-fundament.md, task 0.3.
   it("maps GraphRecursionError", () =>
     expect(toAppError(new GraphRecursionError("x"))).toMatchObject({
       code: "RUN_LIMIT_EXCEEDED",

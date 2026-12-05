@@ -19,7 +19,7 @@ gates_failed: 5
 
 **Język: TypeScript 7.0.2.** `tsconfig.json` ma `strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax` i `isolatedModules`. Moduły ESM (`"type": "module"`, `module: NodeNext`). TypeScript 7 to natywny kompilator (port do Go), wydany niedawno.
 
-**Framework agentowy: LangChain v1 + LangGraph 1.7.4 + LangSmith 0.12.0.** Wersje przypięte dokładnie w `package.json`. Model przez `@langchain/openai` 1.8.4, checkpointer przez `@langchain/langgraph-checkpoint-postgres` 1.1.4. Plan wymaga API z v1: `createAgent`, middleware, `StateSchema` zamiast `Annotation`, `fakeModel()` zamiast `FakeListChatModel` (`docs/PLAN-IMPLEMENTACJI.md`, ustalenia 5 i 7).
+**Framework agentowy: LangChain v1 + LangGraph 1.7.4 + LangSmith 0.12.0.** Wersje przypięte dokładnie w `package.json`. Model przez `@langchain/openai` 1.8.4, checkpointer przez `@langchain/langgraph-checkpoint-postgres` 1.1.4. Plan wymaga API z v1: `createAgent`, middleware, `StateSchema` zamiast `Annotation`, `fakeModel()` zamiast `FakeListChatModel` (`docs/plan-implementacji/`, ustalenia 5 i 7).
 
 **Framework HTTP: NestJS 12.6.0 (Express), planowany.** Jeszcze nie ma go w `package.json`. Według ADR 0001 i planu żyje tylko w `src/api/` jako cienka warstwa nad rdzeniem `createCore(env, overrides)` (ADR 0002).
 
@@ -84,7 +84,7 @@ Do wklejenia do `CLAUDE.md` (a po zadaniu 11.22 do `AGENTS.md`):
 ```markdown
 ## Stos i wersje
 
-Wersje są przypięte dokładnie w `package.json`. Przed użyciem API, którego nie ma w planie, sprawdź typy w `node_modules/<pakiet>/dist/*.d.ts`, a nie pamięć. Ustalenia sprawdzone na typach i próbach: `docs/PLAN-IMPLEMENTACJI.md`, tabela „Ustalenia z weryfikacji”.
+Wersje są przypięte dokładnie w `package.json`. Przed użyciem API, którego nie ma w planie, sprawdź typy w `node_modules/<pakiet>/dist/*.d.ts`, a nie pamięć. Ustalenia sprawdzone na typach i próbach: `docs/plan-implementacji/ustalenia.md`, tabela „Ustalenia z weryfikacji”.
 
 ## LangChain v1 i LangGraph 1.7: używaj / nie używaj
 

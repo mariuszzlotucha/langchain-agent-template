@@ -7,7 +7,7 @@ Ten dokument zbiera decyzje, których plan implementacji nie może podjąć sam.
 Rekomendacje przygotował Claude na prośbę autora. To propozycje do decyzji, nie decyzje. Każda rekomendacja ma części:
 - **Wybór:** polecana opcja;
 - **Dlaczego:** powody;
-- **Zmiana w planie:** co dopisać do `docs/PLAN-IMPLEMENTACJI.md` po przyjęciu rekomendacji. Brak tej części oznacza, że plan już realizuje rekomendację albo że czeka ona na pomiar;
+- **Zmiana w planie:** co dopisać do `docs/plan-implementacji/` po przyjęciu rekomendacji. Brak tej części oznacza, że plan już realizuje rekomendację albo że czeka ona na pomiar;
 - **Wrócić, gdy:** warunek, który zmienia rekomendację.
 
 Pozycje odrzucone są w `docs/REJECTED.md`.
@@ -304,7 +304,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   - **Dlaczego:**
     - ten format jest już w kilku innych projektach autora, a narzędzia `10x` (`/10x-new`, `/10x-plan`, `/10x-implement`, `/10x-archive`) obsługują cały cykl zmiany. Nie trzeba nowego szablonu ani nowego narzędzia;
     - ADR-y zostają dla decyzji architektonicznych, a folder zmiany opisuje jedną zmianę: problem, zakres, plan i weryfikację;
-    - `PLAN-IMPLEMENTACJI.md` zostaje do końca etapu 11. Zmiany po nim idą przez `context/changes/`.
+    - `docs/plan-implementacji/` zostaje do końca etapu 11. Zmiany po nim idą przez `context/changes/`.
   - **`AGENTS.md`:** polecenia (`npm test`, `npm run test:integration`, `npm run evals`), mapa katalogów, twarde zasady z README (sekcja 2), znane ograniczenia z `docs/REJECTED.md` i odnośnik do tego dokumentu. `CLAUDE.md` zawiera jedną linię `@AGENTS.md`, więc Claude Code czyta ten sam plik.
   - **Zmiana w planie:** jedno małe zadanie dokumentacyjne przy zadaniu 9.2.
 

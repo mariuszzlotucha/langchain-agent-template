@@ -5,14 +5,14 @@
 - **Skille 10x** (`10x-*`): proces od zmiany przez plan, implementację i przegląd do archiwum. Ślad pracy w `context/` (`changes/`, `archive/`, `foundation/`). Gdy nie wiadomo, co dalej, zacznij od `/10x-status`.
 - Kolejność kroków i nazwy zmian: `docs/PRACA-Z-10X.md`.
 - Nową zmianę otwieraj najnowszymi skillami łączonymi: `/10x-new-plan <id> <intencja>` albo `/10x-new-research <id> <pytanie>` (gdy trzeba najpierw zbadać kod). Nie rozbijaj tego na `/10x-new` i `/10x-plan`. Hooki z bramek jakości: `/10x-configure-hook` (po `/10x-test-plan`).
-- Implementacja faz planu: `/10x-goal-implement` pod `/goal`, nie `/10x-implement`. Sam tego nie uruchamiasz. Gdy przychodzi pora na implementację, podaj użytkownikowi gotowy do wklejenia prompt: `/goal <warunek>` (szablon w `~/.claude/skills/10x-goal-implement/SKILL.md`) dla wszystkich faz naraz, jedna po drugiej, z `<change-id>`, limitem tur i ograniczeniem „bez testów, bramka `npm run typecheck && npm run lint`”, a pod nim `/10x-goal-implement <change-id>`. Ręczne wiersze Progress zostają na listę kontrolną po przebiegu.
+- Implementacja faz planu: `/10x-goal-implement` pod `/goal`, nie `/10x-implement`. Sam tego nie uruchamiasz. Gdy przychodzi pora na implementację, podaj użytkownikowi gotowy do wklejenia prompt: `/goal <warunek>` (szablon w `~/.claude/skills/10x-goal-implement/SKILL.md`) dla wszystkich faz naraz, jedna po drugiej, z `<change-id>`, limitem tur i bramką `npm run typecheck && npm run lint && npm test` (od Postgresa także `npm run test:integration`), a pod nim `/10x-goal-implement <change-id>`. Ręczne wiersze Progress zostają na listę kontrolną po przebiegu.
 - Przegląd kodu: `/10x-impl-review` razem z `CODE_REVIEW.md`.
-- Bramka przed commitem: `npm run typecheck && npm run lint`.
-- **Na razie bez testów** (decyzja z 2026-12-03, kamień M-1 w `context/foundation/roadmap.md`). Każdą zmianę sprawdzaj ręcznie: start aplikacji i `curl`, z wynikiem w `plan.md`. Testów nie piszemy i nie uruchamiamy: w planach zmian nie ma kroków z testami, a kroki „napisz test” i „najpierw FAIL” z `docs/PLAN-IMPLEMENTACJI.md` pomijaj. `/10x-tdd`, `/10x-test-plan` i `/10x-configure-hook` czekają, aż wrócą testy.
+- Bramka przed commitem: `npm run typecheck && npm run lint && npm test`. Od wycinka z Postgresem dochodzi `npm run test:integration` (wymaga Dockera).
+- **Testy automatyczne** (decyzja z 2026-12-05, zastępuje „bez testów” z 2026-12-03). Każda zmiana kodu ma testy w Vitest w tej samej zmianie: plan zmiany ma kroki z testami, a kroki „napisz test” i „najpierw FAIL” z `docs/plan-implementacji/` obowiązują. Konwencje: `docs/plan-implementacji/README.md` i `zasady.md`. Testy jednostkowe działają bez sieci i kluczy (`fakeModel()`, `testEnv()` z `tests/support/`). Ręczne sprawdzenie startem aplikacji i `curl` zostaje jako dodatek, z wynikiem w `plan.md`. Wyścigi (podwójne zatwierdzenie, ponowienie, równoległe zwroty) sprawdza tylko test, nie `curl`.
 
 ## Stos i wersje
 
-Wersje są przypięte dokładnie w `package.json` i w `docs/PLAN-IMPLEMENTACJI.md` (Tech Stack). Zmiana wersji to zmiana planu. Przed użyciem API, którego nie ma w planie, sprawdź typy w `node_modules/<pakiet>/dist/*.d.ts`, a nie pamięć. Ustalenia sprawdzone na typach i próbach: tabela „Ustalenia z weryfikacji” w planie.
+Wersje są przypięte dokładnie w `package.json` i w `docs/plan-implementacji/README.md` (Tech Stack). Zmiana wersji to zmiana planu. Przed użyciem API, którego nie ma w planie, sprawdź typy w `node_modules/<pakiet>/dist/*.d.ts`, a nie pamięć. Ustalenia sprawdzone na typach i próbach: `docs/plan-implementacji/ustalenia.md`.
 
 Node `>=22.12` (`.nvmrc` = `22`). Przed pracą: `nvm use`.
 
@@ -55,7 +55,7 @@ Dokumentacja: https://docs.langchain.com (JavaScript/TypeScript, v1). Przykłady
 
 Gdy dostajesz nowe źródło do porównania z projektem (repozytorium, ogłoszenie o pracę, artykuł, dokumentację), każdy wniosek z przeglądu trafia do jednego z trzech miejsc:
 
-1. **Plan** (`docs/PLAN-IMPLEMENTACJI.md`): to, co warto zrobić i nie wymaga decyzji. Dopisz do istniejącego zadania etapu 11 albo dodaj nowe zadanie z plikami, interfejsami, testami i commitem, w tej samej konwencji co reszta etapu.
+1. **Plan** (`docs/plan-implementacji/`): to, co warto zrobić i nie wymaga decyzji. Dopisz do istniejącego zadania etapu 11 (`docs/plan-implementacji/etap-11-uzupelnienia-ogloszenia.md`) albo dodaj nowe zadanie z plikami, interfejsami, testami i commitem, w tej samej konwencji co reszta etapu.
 2. **Do decyzji** (`docs/TO-BE-DISCUSSED.md`): to, co zależy od decyzji produktowej, prawnej, budżetowej albo od pomiaru. Nowy punkt `T<n>` ma pytanie, kontekst, opcje i rekomendację z częściami **Wybór**, **Dlaczego**, **Zmiana w planie** i **Wrócić, gdy**. Dopisz wiersz do tabeli podsumowania i do tabeli zmian w planie.
 3. **Odrzucone** (`docs/REJECTED.md`): to, czego nie robimy. Nowa sekcja dla źródła i pozycje `R<n>` z kolumnami „Pozycja”, „Dlaczego nie”, „Kiedy wrócić”.
 

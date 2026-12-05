@@ -66,7 +66,7 @@ Packages with major version gaps: 1
 
 - **@types/node**: 22.20.5 → 26.6.11. Celowe: typy odpowiadają runtime Node 22 (`.nvmrc`). Nie aktualizować.
 
-Pozostałe różnice to wersje patch i minor: `@langchain/core` 1.4.1 → 1.5.1, `@langchain/langgraph` 1.7.4 → 1.7.7, `@langchain/langgraph-checkpoint-postgres` 1.1.4 → 1.2.0, `@langchain/langgraph-cli` 1.8.1 → 1.9.0, `@langchain/openai` 1.8.4 → 1.8.6, `langchain` 1.6.6 → 1.6.9, `langsmith` 0.12.0 → 0.14.3, `@biomejs/biome` 2.6.8 → 2.6.10, `vitest` 5.1.1 → 5.1.2. Wersje są przypięte w `docs/PLAN-IMPLEMENTACJI.md` (Tech Stack, ustalenia z weryfikacji), więc aktualizacja to zmiana planu, a nie samego `package.json`. Uwaga na `langsmith`: w wersjach 0.x minor może łamać API.
+Pozostałe różnice to wersje patch i minor: `@langchain/core` 1.4.1 → 1.5.1, `@langchain/langgraph` 1.7.4 → 1.7.7, `@langchain/langgraph-checkpoint-postgres` 1.1.4 → 1.2.0, `@langchain/langgraph-cli` 1.8.1 → 1.9.0, `@langchain/openai` 1.8.4 → 1.8.6, `langchain` 1.6.6 → 1.6.9, `langsmith` 0.12.0 → 0.14.3, `@biomejs/biome` 2.6.8 → 2.6.10, `vitest` 5.1.1 → 5.1.2. Wersje są przypięte w `docs/plan-implementacji/` (Tech Stack, ustalenia z weryfikacji), więc aktualizacja to zmiana planu, a nie samego `package.json`. Uwaga na `langsmith`: w wersjach 0.x minor może łamać API.
 
 ## Test Suite
 

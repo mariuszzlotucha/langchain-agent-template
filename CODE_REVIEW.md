@@ -2,7 +2,7 @@
 
 Lista kontrolna przeglądu kodu w tym repozytorium. Czytaj ją razem z `/10x-impl-review` i przy przeglądzie każdego PR. Uzupełnia wbudowany scorecard skilla.
 
-Źródła zasad: `docs/PLAN-IMPLEMENTACJI.md` (sekcja „Global Constraints” i tabele „Ustalenia z weryfikacji”) oraz `README.md`, sekcja 2. Gdy README i plan się różnią, obowiązuje plan (tabela korekt README w planie).
+Źródła zasad: `docs/plan-implementacji/zasady.md` (sekcja „Global Constraints”) i `docs/plan-implementacji/ustalenia.md` (tabele „Ustalenia z weryfikacji”) oraz `README.md`, sekcja 2. Gdy README i plan się różnią, obowiązuje plan (tabela korekt README w planie).
 
 ## 1. Priorytety
 
