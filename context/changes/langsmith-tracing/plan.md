@@ -413,16 +413,16 @@ Anonymizer klonuje każdy ładunek przez JSON i przechodzi regexami po stringach
 
 #### Automated
 
-- [x] 3.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/observability/run-usage.test.ts tests/unit/agents/ask.test.ts`
-- [x] 3.2 Istniejące testy kosztu w `tests/unit/agents/ask.test.ts` i `tests/unit/api/chat.test.ts` przechodzą bez zmiany oczekiwanych sum
-- [x] 3.3 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/observability/run-usage.test.ts tests/unit/agents/ask.test.ts` — 6c46bbe
+- [x] 3.2 Istniejące testy kosztu w `tests/unit/agents/ask.test.ts` i `tests/unit/api/chat.test.ts` przechodzą bez zmiany oczekiwanych sum — 6c46bbe
+- [x] 3.3 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — 6c46bbe
 
 ### Phase 4: Oryginalne błędy narzędzi
 
 #### Automated
 
-- [ ] 4.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/middleware tests/unit/agents tests/unit/api/chat.test.ts`
-- [ ] 4.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Nowe testy fazy najpierw nie przechodzą, potem przechodzą: `npx vitest run tests/unit/middleware tests/unit/agents tests/unit/api/chat.test.ts`
+- [x] 4.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 5: Dokumentacja i sprawdzenie na żywo
 

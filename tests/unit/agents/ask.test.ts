@@ -19,6 +19,7 @@ import {
   type SupportAgent,
 } from "../../../src/agents/support/support.agent.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
+import { createCore } from "../../../src/composition.js";
 import { AppError, toAppError } from "../../../src/errors/app-error.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
@@ -26,6 +27,7 @@ import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { demoToolContext } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
+import { testEnv } from "../../support/test-env.js";
 import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const prices: ModelPriceTable = {
@@ -41,10 +43,10 @@ const quietLogger = createLogger({ LOG_LEVEL: "fatal" });
 const recorder = () => createUsageRecorder({ logger: quietLogger, prices });
 
 /** pino logger writing JSON lines to memory. */
-function memoryLogger() {
+function memoryLogger(level: "info" | "debug" = "info") {
   const lines: Array<Record<string, unknown>> = [];
   const logger = createLogger(
-    { LOG_LEVEL: "info" },
+    { LOG_LEVEL: level },
     { write: (line: string) => void lines.push(JSON.parse(line)) },
   );
   return { logger, lines };
@@ -560,6 +562,53 @@ describe("askSupportAgent", () => {
         costUsd: null,
         modelCalls: 2,
       });
+    });
+  });
+  describe("with the core's tool error hook", () => {
+    it("logs tool error with a redacted message and without the stack at warn", async () => {
+      const key = `sk-${"Ab3".repeat(12)}`;
+      const tickets = {
+        findById: async () => {
+          throw new Error(`db password=${key} at /srv/app`);
+        },
+      };
+      const model = fakeModel().respond(askTicket("c1")).respond(finalAnswer("Nie mogę sprawdzić"));
+      const { logger, lines } = memoryLogger("debug");
+      const core = await createCore(testEnv({ LANGSMITH_TRACING: false }), {
+        logger,
+        tickets,
+        models: { agent: model, utility: model, summary: model, fallback: null },
+      });
+      try {
+        const turn = await askSupportAgent(
+          { agent: core.supportAgent, spec: "openai:m", usage: recorder(), callbacks: [], logger },
+          "Status T-1001?",
+          opts(),
+        );
+        expect(turn.answer.answer).toBe("Nie mogę sprawdzić");
+      } finally {
+        await core.close();
+      }
+
+      const toolMessage = model.calls[1]?.messages.find((m) => ToolMessage.isInstance(m));
+      expect(toolMessage?.text).toBe("TOOL_ERROR: get_ticket failed.");
+
+      expect(JSON.stringify(lines)).not.toContain(key);
+      const warned = lines.filter((line) => line.msg === "tool error");
+      expect(warned).toHaveLength(1);
+      expect(warned[0]).toMatchObject({
+        level: 40,
+        requestId: TEST_REQUEST_ID,
+        toolName: TOOL_NAMES.getTicket,
+        invalidArguments: false,
+        name: "Error",
+      });
+      expect(warned[0]?.message).toContain("[SECRET_DETECTED]");
+      expect(warned[0]).not.toHaveProperty("stack");
+      const stacks = lines.filter((line) => line.msg === "tool error stack");
+      expect(stacks).toHaveLength(1);
+      expect(stacks[0]).toMatchObject({ level: 20, requestId: TEST_REQUEST_ID });
+      expect(stacks[0]?.stack).toContain("[SECRET_DETECTED]");
     });
   });
 });

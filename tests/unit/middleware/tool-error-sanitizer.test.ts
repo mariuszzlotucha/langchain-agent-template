@@ -1,8 +1,8 @@
 import { AIMessage, ToolMessage } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { GraphInterrupt } from "@langchain/langgraph";
-import { createAgent, type ToolCallRequest } from "langchain";
-import { describe, expect, it } from "vitest";
+import { createAgent, type ToolCallRequest, ToolInvocationError } from "langchain";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { toAppError } from "../../../src/errors/app-error.js";
@@ -11,7 +11,7 @@ import type { TicketRepository } from "../../../src/ports/ticket-repository.js";
 import { createGetTicketTool } from "../../../src/tools/get-ticket.tool.js";
 import { ToolContextSchema } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
-import { TEST_CONTEXT } from "../../support/test-identity.js";
+import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const SECRET = "db password=secret at /srv/x.ts";
 
@@ -20,6 +20,7 @@ function runGetTicket(
   tickets: TicketRepository,
   args: Record<string, unknown>,
   context: unknown = TEST_CONTEXT,
+  sanitizerDeps?: Parameters<typeof toolErrorSanitizerMiddleware>[0],
 ) {
   const model = fakeModel()
     .respondWithTools([{ name: TOOL_NAMES.getTicket, args, id: "call_test" }])
@@ -28,7 +29,7 @@ function runGetTicket(
     model,
     tools: [createGetTicketTool({ tickets })],
     contextSchema: ToolContextSchema,
-    middleware: [toolErrorSanitizerMiddleware()],
+    middleware: [toolErrorSanitizerMiddleware(sanitizerDeps)],
   });
   return agent.invoke(
     { messages: [{ role: "user", content: "go" }] },
@@ -36,8 +37,12 @@ function runGetTicket(
   );
 }
 
-async function toolMessageOf(tickets: TicketRepository, args: Record<string, unknown>) {
-  const state = await runGetTicket(tickets, args);
+async function toolMessageOf(
+  tickets: TicketRepository,
+  args: Record<string, unknown>,
+  sanitizerDeps?: Parameters<typeof toolErrorSanitizerMiddleware>[0],
+) {
+  const state = await runGetTicket(tickets, args, TEST_CONTEXT, sanitizerDeps);
   const message = state.messages.find(
     (m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "call_test",
   );
@@ -166,5 +171,81 @@ describe("toolErrorSanitizerMiddleware", () => {
         throw aborted;
       }),
     ).rejects.toBe(aborted);
+  });
+  describe("onToolError", () => {
+    /** `wrapToolCall` of a sanitizer with `onToolError`, on a hand-built request. */
+    function wrapWith(onToolError: (...args: unknown[]) => void, signal?: AbortSignal) {
+      const wrap = toolErrorSanitizerMiddleware({ onToolError }).wrapToolCall;
+      if (!wrap) throw new Error("wrapToolCall missing");
+      const request = {
+        toolCall: { name: TOOL_NAMES.getTicket, args: {}, id: "c1" },
+        tool: undefined,
+        state: { messages: [] },
+        runtime: { context: TEST_CONTEXT, ...(signal ? { signal } : {}) },
+      } as unknown as ToolCallRequest;
+      return (error: unknown) =>
+        Promise.resolve().then(() =>
+          wrap(request, () => {
+            throw error;
+          }),
+        );
+    }
+
+    it("reports an error thrown inside the tool with requestId", async () => {
+      const onToolError = vi.fn();
+      const message = await toolMessageOf(failing, { ticketId: "T-1001" }, { onToolError });
+      expect(message.text).toBe("TOOL_ERROR: get_ticket failed.");
+      expect(onToolError).toHaveBeenCalledTimes(1);
+      const [error, info] = onToolError.mock.calls[0] ?? [];
+      expect((error as Error).message).toBe(SECRET);
+      expect(info).toEqual({
+        toolName: TOOL_NAMES.getTicket,
+        requestId: TEST_REQUEST_ID,
+        invalidArguments: false,
+      });
+    });
+
+    it("reports invalid arguments with invalidArguments true", async () => {
+      const onToolError = vi.fn();
+      const message = await toolMessageOf(seeded(), { ticketId: "1001" }, { onToolError });
+      expect(message.text).toBe(
+        "TOOL_ERROR: invalid arguments for get_ticket. Check the arguments against the tool schema and try again.",
+      );
+      expect(onToolError).toHaveBeenCalledTimes(1);
+      const [error, info] = onToolError.mock.calls[0] ?? [];
+      expect(ToolInvocationError.isInstance(error)).toBe(true);
+      expect(info).toEqual({
+        toolName: TOOL_NAMES.getTicket,
+        requestId: TEST_REQUEST_ID,
+        invalidArguments: true,
+      });
+    });
+
+    it("does not report LangGraph control-flow errors or errors after abort", async () => {
+      const onToolError = vi.fn();
+      const interrupt = new GraphInterrupt();
+      await expect(wrapWith(onToolError)(interrupt)).rejects.toBe(interrupt);
+
+      const controller = new AbortController();
+      controller.abort();
+      const aborted = Object.assign(new Error("aborted"), { name: "AbortError" });
+      await expect(wrapWith(onToolError, controller.signal)(aborted)).rejects.toBe(aborted);
+
+      expect(onToolError).not.toHaveBeenCalled();
+    });
+
+    it("keeps the fixed text for the model when the hook throws", async () => {
+      const onToolError = vi.fn(() => {
+        throw new Error("hook failed");
+      });
+      const message = await toolMessageOf(failing, { ticketId: "T-1001" }, { onToolError });
+      expect(onToolError).toHaveBeenCalledTimes(1);
+      expect(message.text).toBe("TOOL_ERROR: get_ticket failed.");
+      expect([message.status, message.name, message.tool_call_id]).toEqual([
+        "error",
+        TOOL_NAMES.getTicket,
+        "call_test",
+      ]);
+    });
   });
 });

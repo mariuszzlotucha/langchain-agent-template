@@ -3,6 +3,7 @@ import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { type AnyAgentMiddleware, createAgent, toolStrategy } from "langchain";
 import { createSupportMiddlewareStack, type SupportLimits } from "../../middleware/stack.js";
 import { structuredAnswerRetryMiddleware } from "../../middleware/structured-answer-retry.js";
+import type { OnToolError } from "../../middleware/tool-error-sanitizer.js";
 import type { TicketRepository } from "../../ports/ticket-repository.js";
 import { ToolContextSchema } from "../../tools/tool-context.js";
 import { SUPPORT_SYSTEM_PROMPT } from "./support.prompt.js";
@@ -14,6 +15,8 @@ export interface SupportAgentDeps {
   tickets: TicketRepository;
   checkpointer?: BaseCheckpointSaver | undefined;
   limits?: Partial<SupportLimits> | undefined;
+  /** The core logs the original tool errors through it. */
+  onToolError?: OnToolError | undefined;
 }
 
 /** The core builds it once; tests pass their own model and checkpointer. */
@@ -21,7 +24,7 @@ export function createSupportAgent(deps: SupportAgentDeps) {
   // The answer retry goes last (innermost) and replaces the built-in retry of toolStrategy,
   // which breaks with afterModel middleware (ustalenie 56).
   const middleware: readonly AnyAgentMiddleware[] = [
-    ...createSupportMiddlewareStack({ limits: deps.limits }),
+    ...createSupportMiddlewareStack({ limits: deps.limits, onToolError: deps.onToolError }),
     structuredAnswerRetryMiddleware({ toolName: SUPPORT_ANSWER_TOOL, schema: SupportAnswerSchema }),
   ];
   return createAgent({

@@ -13,6 +13,7 @@ import { createTracing, type Tracing } from "./observability/langsmith.js";
 import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
+import { describeErrorForLog } from "./observability/redact.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
 
 /**
@@ -100,7 +101,17 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.DEMO_TENANT_ID));
-  const supportAgent = createSupportAgent({ model: models.agent, tickets });
+  const supportAgent = createSupportAgent({
+    model: models.agent,
+    tickets,
+    // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
+    onToolError: (error, info) => {
+      const { stack, ...fields } = describeErrorForLog(error);
+      logger.warn({ ...info, ...fields }, "tool error");
+      if (stack !== undefined)
+        logger.debug({ requestId: info.requestId, stack }, "tool error stack");
+    },
+  });
   let closed = false;
 
   return {
