@@ -39,7 +39,8 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
   ): Promise<void> {
     const id = entryId(tenantId, key);
     const current = this.#entries.get(id);
-    if (current === undefined) return;
+    // Only an entry in progress takes the result; a late complete leaves a stored one alone.
+    if (current?.state !== "in_progress") return;
     this.#entries.set(id, {
       requestHash: current.requestHash,
       createdAt: current.createdAt,

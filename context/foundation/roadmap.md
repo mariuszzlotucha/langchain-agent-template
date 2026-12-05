@@ -61,7 +61,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | done     |
 | S-09 | api-auth                       | tylko klient z kluczem API korzysta z endpointów rozmowy                    | S-02          | MS-05        | done |
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | done |
-| S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | proposed |
+| S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | in-progress |
 | S-05 | knowledge-base-answers         | pracownik dostaje odpowiedź z bazy wiedzy z cytowanym, sprawdzonym źródłem  | S-04          | MS-07        | proposed |
 | S-06 | refund-with-approval           | osoba zatwierdzająca akceptuje albo odrzuca zwrot, a zwrot wykonuje się dokładnie raz | S-04, S-09 | MS-08   | proposed |
 | S-07 | ticket-triage                  | pracownik uruchamia triage i dostaje szkic odpowiedzi albo eskalację        | S-05          | MS-09        | proposed |
@@ -223,7 +223,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Zakres dodatkowy (2026-12-05):** lease i magazyn idempotencji w Postgresie (zadanie 4.3), `statement_timeout` (część zadania 11.27), pierwsze testy integracyjne (`npm run test:integration`).
 - **Unknowns:** —
 - **Risk:** Pierwszy wycinek z Postgresem; wprowadza bazę dopiero wtedy, gdy jest potrzebna (najpierw `MemorySaver`, potem `PostgresSaver`).
-- **Status:** proposed
+- **Status:** in-progress
 
 ### S-05: Odpowiedź z bazy wiedzy
 

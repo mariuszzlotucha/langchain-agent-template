@@ -116,6 +116,7 @@ CLI: `npm run ingest -- --dir <ścieżka> --tenant <id>`. Używa `node:util` `pa
   - `upsert` tego samego fragmentu dwa razy → za drugim razem 0.
   - `deleteStale` usuwa tylko brakujące hashe.
   - Filtr tenanta przy HNSW: 200 fragmentów tenanta A i 3 tenanta B, wyszukiwanie B z `k: 3` → 3 wyniki. Ten test sprawdza iterative scan.
+  - `setupDatabase` z `EMBEDDING_DIMENSIONS` innym niż wymiar kolumny `kb_chunks.embedding` (`atttypmod`) kończy się błędem z oboma wymiarami (ustalenie 73, przegląd S-04 F7).
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Zaimplementuj adapter, CLI i rozszerzenie rdzenia.
 - [ ] **Step 4:** Run `npm test && npm run test:integration` → PASS. Ręcznie: `npm run ingest -- --dir tests/fixtures/kb --tenant demo` → `chunksInserted > 0`, drugi raz → `0`.

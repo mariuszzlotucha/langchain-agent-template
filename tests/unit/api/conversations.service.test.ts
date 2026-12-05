@@ -13,6 +13,7 @@ import { toAppError } from "../../../src/errors/app-error.js";
 import { threadIds } from "../../../src/memory/thread-id.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import { hmacId } from "../../../src/observability/redact.js";
+import type { ThreadLease } from "../../../src/ports/thread-lease.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { parseSse } from "../../support/sse.js";
 import { testEnv } from "../../support/test-env.js";
@@ -256,6 +257,38 @@ describe("ConversationsService.streamMessage", () => {
     const turns = lines.filter((line) => line.msg === "conversation turn");
     expect(turns).toHaveLength(1);
     expect(turns[0]).toMatchObject({ outcome: "RUN_ABORTED" });
+  });
+
+  it("logs a failed lease release at warn and still ends the turn normally", async () => {
+    const { logger, lines } = memoryLogger();
+    const threadLease: ThreadLease = {
+      acquire: async () => ({
+        release: async () => {
+          throw new Error("connection terminated");
+        },
+      }),
+    };
+    const core = await createCore(testEnv({ RUN_TIMEOUT_MS: 50 }), {
+      logger,
+      threadLease,
+      models: { agent: fakeModel() },
+    });
+    cores.push(core);
+    const service = new ConversationsService(
+      { ...core, conversationAgent: waitingAgent().agent },
+      new ActiveRuns(),
+    );
+    const target = new FakeTarget();
+
+    await expect(
+      service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID),
+    ).resolves.toBeUndefined();
+
+    expect(target.events().at(-1)?.event).toBe("done");
+    const failures = lines.filter((line) => line.msg === "lease release failed");
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({ level: 40, requestId: TEST_REQUEST_ID });
+    expect(lines.filter((line) => line.msg === "conversation turn")).toHaveLength(1);
   });
 
   it("frees the lease when opening the stream throws", async () => {

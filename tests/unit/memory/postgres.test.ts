@@ -1,9 +1,51 @@
-import { describe, expect, it } from "vitest";
+import type pg from "pg";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MIGRATIONS } from "../../../src/memory/migrations.js";
-import { pgPoolConfig } from "../../../src/memory/postgres.js";
+import {
+  createPgPool,
+  createPostgresStore,
+  pgPoolConfig,
+  postgresStorePool,
+} from "../../../src/memory/postgres.js";
+
+const URL = "postgresql://agent:agent@localhost:5432/agent";
+
+describe("pool error listener", () => {
+  const pools: pg.Pool[] = [];
+  afterEach(async () => {
+    await Promise.all(pools.splice(0).map((pool) => pool.end()));
+  });
+
+  it("an idle-client error on the core pool goes to onError and does not throw", () => {
+    const onError = vi.fn();
+    const pool = createPgPool(URL, { statementTimeoutMs: 500, onError });
+    pools.push(pool);
+    const error = new Error("terminating connection due to administrator command");
+    expect(() => pool.emit("error", error)).not.toThrow();
+    expect(onError).toHaveBeenCalledWith(error);
+  });
+
+  it("the core pool has a listener even without onError", () => {
+    const pool = createPgPool(URL, { statementTimeoutMs: 500 });
+    pools.push(pool);
+    expect(() => pool.emit("error", new Error("boom"))).not.toThrow();
+  });
+
+  it("an idle-client error on the store's own pool goes to onError and does not throw", () => {
+    const onError = vi.fn();
+    const store = createPostgresStore(URL, { statementTimeoutMs: 500, onError });
+    const pool = postgresStorePool(store);
+    expect(pool).toBeDefined();
+    if (pool === undefined) return;
+    pools.push(pool);
+    const error = new Error("connection reset");
+    expect(() => pool.emit("error", error)).not.toThrow();
+    expect(onError).toHaveBeenCalledWith(error);
+  });
+});
 
 describe("pgPoolConfig", () => {
-  it("sets the pool limits and statement_timeout", () => {
+  it("sets the pool limits, a connect timeout and statement_timeout", () => {
     expect(
       pgPoolConfig("postgresql://agent:agent@localhost:5432/agent", { statementTimeoutMs: 500 }),
     ).toEqual({
@@ -11,6 +53,7 @@ describe("pgPoolConfig", () => {
       max: 10,
       application_name: "langchain-agent-template",
       idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
       statement_timeout: 500,
     });
   });

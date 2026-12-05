@@ -180,6 +180,7 @@ interface OwnedResources {
 async function createPersistence(
   env: Env,
   overrides: CoreOverrides,
+  logger: Logger,
 ): Promise<{ ports: CorePorts; persistence: CorePersistence; owned: OwnedResources }> {
   if (env.PERSISTENCE === "memory") {
     return {
@@ -198,7 +199,14 @@ async function createPersistence(
   // loadEnv requires DATABASE_URL with PERSISTENCE=postgres; Env still types it as optional.
   const databaseUrl = env.DATABASE_URL;
   if (databaseUrl === undefined) throw new Error("DATABASE_URL is required with postgres");
-  const options = { statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS };
+  const options = {
+    statementTimeoutMs: env.DB_STATEMENT_TIMEOUT_MS,
+    // An idle client failed (database restart, network cut); the pool replaces it on next use.
+    onError: (error: Error) => {
+      const { stack: _stack, ...fields } = describeErrorForLog(error);
+      logger.warn(fields, "postgres pool error");
+    },
+  };
   const pool = createPgPool(databaseUrl, options);
   let store: BaseStore;
   let ownedStore: BaseStore | null = null;
@@ -233,15 +241,15 @@ async function createPersistence(
 
 export async function createCore(env: Env, overrides: CoreOverrides = {}): Promise<Core> {
   const logger = overrides.logger ?? createLogger(env);
-  // Models and embeddings may throw (provider SDKs check keys). Create resources that need
-  // close() (tracing, pool, store) after them, so a throw here leaves nothing to release.
+  // Models and embeddings may throw (provider SDKs check keys), so they come first. Tracing only
+  // buffers runs and needs no release. The pool and store open late, in createPersistence; the
+  // one step after it closes them again when it throws.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const tracing = overrides.tracing ?? createTracing(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const tickets =
     overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
-  const { ports, persistence, owned } = await createPersistence(env, overrides);
   const agentDeps: SupportAgentDeps = {
     model: models.agent,
     tickets,
@@ -260,10 +268,21 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     },
   };
   const supportAgent = createSupportAgent(agentDeps);
-  const conversationAgent = createSupportAgent({
-    ...agentDeps,
-    checkpointer: persistence.checkpointer,
-  });
+  const { ports, persistence, owned } = await createPersistence(env, overrides, logger);
+  let conversationAgent: SupportAgent;
+  try {
+    conversationAgent = createSupportAgent({
+      ...agentDeps,
+      checkpointer: persistence.checkpointer,
+    });
+  } catch (error: unknown) {
+    // Best effort: the original error is the one to report.
+    await Promise.resolve()
+      .then(() => owned.store?.stop())
+      .catch(() => {});
+    await owned.pool?.end().catch(() => {});
+    throw error;
+  }
   let closed = false;
 
   return {

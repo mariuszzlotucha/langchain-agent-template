@@ -55,6 +55,19 @@ export function describeIdempotencyContract(
       });
     });
 
+    it("a late complete does not overwrite a completed entry", async () => {
+      const store = await factory();
+      await store.begin("t1", "k1", "hash-a");
+      await store.complete("t1", "k1", 201, { id: "x" });
+      await store.complete("t1", "k1", 500, { error: "late" });
+
+      expect(await store.begin("t1", "k1", "hash-a")).toEqual({
+        kind: "completed",
+        statusCode: 201,
+        response: { id: "x" },
+      });
+    });
+
     it("gives new for the same key of another tenant", async () => {
       const store = await factory();
       await store.begin("t1", "k1", "hash-a");

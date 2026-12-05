@@ -15,6 +15,7 @@ export interface IdempotencyStore {
    * `requestHash`, `in_progress` while the first request runs, `completed` with its response.
    */
   begin(tenantId: string, key: string, requestHash: string): Promise<IdempotencyBegin>;
+  /** Stores the response of an `in_progress` entry; an already completed one stays as it is. */
   complete(tenantId: string, key: string, statusCode: number, response: unknown): Promise<void>;
   /** Deletes only an `in_progress` entry: a completed response stays. */
   abandon(tenantId: string, key: string): Promise<void>;

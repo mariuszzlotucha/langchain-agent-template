@@ -325,6 +325,11 @@ fakeModel()
      - `invoke(new Command({ resume: { [id]: { type: "approve" } } }))` daje jeden zwrot 25000 i `getPendingApprovals` zwraca `[]`.
   4. **Edycja z `amountMinor: 0`:** rzuca `MiddlewareError` z `cause` `ZodError`, a przerwanie dalej czeka (ustalenie 3).
   5. **Cytowanie `S7`, którego nie było:** `warnings` zawiera `UNKNOWN_CITATION`, a `citations` jest puste.
+  6. **Nowa wiadomość przy czekającym zatwierdzeniu (S-04, przegląd F3):**
+     - stan wyjściowy: przy 25000 `getPendingApprovals` zwraca jedno przerwanie, potem na tym samym wątku przychodzi nowa `HumanMessage`;
+     - `danglingToolCallsMiddleware` (`src/middleware/dangling-tool-calls.ts`) nie może domknąć `request_refund` tekstem „Wywołanie przerwane przed wynikiem.”;
+     - po wiadomości przerwanie dalej czeka albo endpoint odrzuca wiadomość, np. `409 THREAD_BUSY`; decyzję i jej powód zapisz w ADR 0004;
+     - `Command({ resume })` dalej daje dokładnie jeden zwrot.
 - [ ] **Step 2: Dodaj testy jednostkowe** `citations` i `transcript`.
 - [ ] **Step 3: Dodaj test integracyjny trwałości.** Agent z `PostgresSaver` dochodzi do przerwania przy 25000. Potem nowa pula, nowy rdzeń z tym samym `DATABASE_URL`, `approve` → dokładnie jeden zwrot. Przerwanie przetrwało restart.
 - [ ] **Step 4:** Run `npm test && npm run test:integration` → FAIL.

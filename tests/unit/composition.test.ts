@@ -20,18 +20,38 @@ const fakes = vi.hoisted(() => ({
   events: [] as string[],
   startError: null as Error | null,
   stopError: null as Error | null,
+  /** `onError` given to the pool and to the store, in creation order. */
+  onErrors: [] as Array<((error: Error) => void) | undefined>,
+  /** Makes `createSupportAgent` throw, to check cleanup after the pool and store are open. */
+  agentError: null as Error | null,
 }));
+
+vi.mock("../../src/agents/support/support.agent.js", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("../../src/agents/support/support.agent.js")>();
+  return {
+    ...original,
+    createSupportAgent: (...args: Parameters<typeof original.createSupportAgent>) => {
+      if (fakes.agentError !== null && args[0].checkpointer !== undefined) throw fakes.agentError;
+      return original.createSupportAgent(...args);
+    },
+  };
+});
 
 vi.mock("../../src/memory/postgres.js", async (importOriginal) => {
   const { InMemoryStore: Store } = await import("@langchain/langgraph");
   return {
     ...(await importOriginal<typeof import("../../src/memory/postgres.js")>()),
-    createPgPool: () => ({
-      end: async () => void fakes.events.push("pool.end"),
-      query: async () => ({ rows: [], rowCount: 0 }),
-    }),
-    createPostgresStore: () =>
-      Object.assign(new Store(), {
+    createPgPool: (_url: string, options: { onError?: (error: Error) => void }) => {
+      fakes.onErrors.push(options.onError);
+      return {
+        end: async () => void fakes.events.push("pool.end"),
+        query: async () => ({ rows: [], rowCount: 0 }),
+      };
+    },
+    createPostgresStore: (_url: string, options: { onError?: (error: Error) => void }) => {
+      fakes.onErrors.push(options.onError);
+      return Object.assign(new Store(), {
         start: async () => {
           fakes.events.push("store.start");
           if (fakes.startError !== null) throw fakes.startError;
@@ -40,7 +60,8 @@ vi.mock("../../src/memory/postgres.js", async (importOriginal) => {
           fakes.events.push("store.stop");
           if (fakes.stopError !== null) throw fakes.stopError;
         },
-      }),
+      });
+    },
   };
 });
 
@@ -203,6 +224,8 @@ describe("createCore", () => {
       fakes.events.length = 0;
       fakes.startError = null;
       fakes.stopError = null;
+      fakes.onErrors.length = 0;
+      fakes.agentError = null;
     });
 
     /** Postgres-mode core whose flush and logger also write to `fakes.events`. */
@@ -232,6 +255,17 @@ describe("createCore", () => {
       expect(core.ports.threadLease).toBeInstanceOf(PgThreadLease);
       expect(core.ports.idempotency).toBeInstanceOf(PgIdempotencyStore);
       expect(fakes.events).toEqual(["store.start"]);
+      await core.close();
+    });
+
+    it("logs an idle-client error of the pool and of the store at warn instead of crashing", async () => {
+      const core = await postgresCore();
+      fakes.events.length = 0;
+      expect(fakes.onErrors).toHaveLength(2);
+
+      for (const onError of fakes.onErrors) onError?.(new Error("connection reset"));
+
+      expect(fakes.events).toEqual(["postgres pool error", "postgres pool error"]);
       await core.close();
     });
 
@@ -274,6 +308,14 @@ describe("createCore", () => {
         "pool.end",
         "core closed",
       ]);
+    });
+
+    it("stops the store, ends the pool and rethrows when a step after them fails", async () => {
+      fakes.agentError = new Error("bad agent config");
+
+      await expect(postgresCore()).rejects.toThrow("bad agent config");
+
+      expect(fakes.events).toEqual(["store.start", "store.stop", "pool.end"]);
     });
 
     it("ends the pool and rethrows when store.start fails", async () => {

@@ -6,6 +6,15 @@ import { runMigrations } from "./migrations.js";
 export interface PgPoolOptions {
   /** Server-side limit per statement; a longer query fails with code `57014`. */
   statementTimeoutMs: number;
+  /**
+   * Called when an idle client of the pool fails (database restart, network cut). The pool
+   * always has a listener: without one `pg-pool` emits an unhandled `error` and the process ends.
+   */
+  onError?: (error: Error) => void;
+}
+
+function listenForErrors(pool: pg.Pool, onError: ((error: Error) => void) | undefined): void {
+  pool.on("error", (error) => onError?.(error));
 }
 
 /**
@@ -18,12 +27,27 @@ export function pgPoolConfig(databaseUrl: string, options: PgPoolOptions): pg.Po
     max: 10,
     application_name: "langchain-agent-template",
     idleTimeoutMillis: 30_000,
+    // pg-pool waits forever for a connection by default (also queued on a full pool);
+    // statement_timeout starts only once a query runs. Readiness then answers 503, not a hang.
+    connectionTimeoutMillis: 5_000,
     statement_timeout: options.statementTimeoutMs,
   };
 }
 
 export function createPgPool(databaseUrl: string, options: PgPoolOptions): pg.Pool {
-  return new pg.Pool(pgPoolConfig(databaseUrl, options));
+  const pool = new pg.Pool(pgPoolConfig(databaseUrl, options));
+  listenForErrors(pool, options.onError);
+  return pool;
+}
+
+/**
+ * The pool `PostgresStore` builds for itself (`store/index.js:28`, private field `core.pool`).
+ * The store exposes no hook for pool errors, so this is the only way to add a listener.
+ * `undefined` when a library update moves the field.
+ */
+export function postgresStorePool(store: PostgresStore): pg.Pool | undefined {
+  const pool = (store as unknown as { core?: { pool?: unknown } }).core?.pool;
+  return pool instanceof pg.Pool ? pool : undefined;
 }
 
 /**
@@ -39,10 +63,13 @@ export function createPostgresCheckpointer(pool: pg.Pool): PostgresSaver {
  * from `setupDatabase`, not from the first call.
  */
 export function createPostgresStore(databaseUrl: string, options: PgPoolOptions): PostgresStore {
-  return new PostgresStore({
+  const store = new PostgresStore({
     connectionOptions: pgPoolConfig(databaseUrl, options),
     ensureTables: false,
   });
+  const pool = postgresStorePool(store);
+  if (pool !== undefined) listenForErrors(pool, options.onError);
+  return store;
 }
 
 /**

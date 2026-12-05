@@ -25,6 +25,15 @@ export class PgIdempotencyStore implements IdempotencyStore {
    * insert cannot duplicate, else read the entry that holds the key.
    */
   async begin(tenantId: string, key: string, requestHash: string): Promise<IdempotencyBegin> {
+    return this.#begin(tenantId, key, requestHash, 1);
+  }
+
+  async #begin(
+    tenantId: string,
+    key: string,
+    requestHash: string,
+    retriesLeft: number,
+  ): Promise<IdempotencyBegin> {
     await this.#pool.query(
       `DELETE FROM idempotency_keys
        WHERE tenant_id = $1 AND key = $2
@@ -46,8 +55,12 @@ export class PgIdempotencyStore implements IdempotencyStore {
       [tenantId, key],
     );
     const row = rows[0];
-    // The holder abandoned the key between the insert and the read: claim it again.
-    if (row === undefined) return this.begin(tenantId, key, requestHash);
+    if (row === undefined) {
+      // The holder abandoned the key between the insert and the read: claim it once more. If it
+      // vanishes again, another request is churning on this key; the caller retries later (409).
+      if (retriesLeft > 0) return this.#begin(tenantId, key, requestHash, retriesLeft - 1);
+      return { kind: "in_progress" };
+    }
     if (row.request_hash !== requestHash) return { kind: "mismatch" };
     if (row.state === "in_progress") return { kind: "in_progress" };
     return { kind: "completed", statusCode: row.status_code ?? 0, response: row.response };
@@ -62,7 +75,7 @@ export class PgIdempotencyStore implements IdempotencyStore {
   ): Promise<void> {
     await this.#pool.query(
       `UPDATE idempotency_keys SET state = 'completed', status_code = $3, response = $4::jsonb
-       WHERE tenant_id = $1 AND key = $2`,
+       WHERE tenant_id = $1 AND key = $2 AND state = 'in_progress'`,
       [tenantId, key, statusCode, JSON.stringify(response) ?? null],
     );
   }
