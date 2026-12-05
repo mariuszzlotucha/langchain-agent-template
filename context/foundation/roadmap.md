@@ -57,7 +57,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | done     |
 | F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | done     |
 | S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | S-00          | MS-03        | done     |
-| S-08 | langsmith-tracing              | zespół ogląda biegi w LangSmith bez surowych danych, połączone z logiem żądania | S-01      | MS-03        | in-progress |
+| S-08 | langsmith-tracing              | zespół ogląda biegi w LangSmith bez surowych danych, połączone z logiem żądania | S-01      | MS-03        | done |
 | S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | done     |
 | S-09 | api-auth                       | tylko klient z kluczem API korzysta z endpointów rozmowy                    | S-02          | MS-05        | proposed |
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | proposed |
@@ -169,7 +169,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Zakres:** zadanie 1.2 i `requestId` w metadanych biegu z zadania 10.7. Do tego koszt biegów przerwanych limitem albo czasem: od S-02 `askSupportAgent` liczy użycie tylko po udanym biegu, więc bieg z `RUN_LIMIT_EXCEEDED` lub `RUN_TIMEOUT` (do 5 płatnych wywołań modelu) nie zostawia kosztu w logu. Callbacki biegu mają rejestrować użycie każdego wywołania (przegląd `agent-ticket-lookup`, F2). Także oryginalne błędy narzędzi: `ToolErrorSanitizer` zamienia je dla modelu na `TOOL_ERROR` i nigdzie ich nie zapisuje, bo rdzeń nie ma loggera (komentarz `ai-review` w PR #7).
 - **Unknowns:** —
 - **Risk:** Przeniesione z etapu 10 do etapu 3: zwroty (S-06) nie mogą działać bez śladu biegu.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-02: Agent odpowiada z narzędzia
 
@@ -323,3 +323,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-00: zespół uruchamia `npm run typecheck && npm run lint && npm test` i dostaje zielony wynik, który obejmuje API Nest z F-01 i wybór modelu z F-02; celowe zepsucie któregoś z nich daje czerwony test.** — Archived 2026-12-05 → `context/archive/2026-12-05-foundation-tests/`. Lesson: —.
 - **S-01: pracownik wysyła wiadomość przez `POST /v1/chat` i dostaje odpowiedź modelu w JSON; log żądania ma koszt biegu w dolarach.** — Archived 2026-12-05 → `context/archive/2026-12-05-first-model-reply/`. Lesson: —.
 - **S-02: pracownik pyta „Jaki jest status T-1001?” i dostaje odpowiedź agenta opartą na wyniku narzędzia `get_ticket`; po przekroczeniu limitu wywołań kolejna wiadomość w tej samej rozmowie działa.** — Archived 2026-12-05 → `context/archive/2026-12-05-agent-ticket-lookup/`. Lesson: —.
+- **S-08: zespół ogląda biegi w LangSmith, a dane osobowe i identyfikatory użytkownika są w nich zanonimizowane; każdy bieg ma `requestId`, więc łączy się z logiem żądania.** — Archived 2026-12-05 → `context/archive/2026-12-05-langsmith-tracing/`. Lesson: —.

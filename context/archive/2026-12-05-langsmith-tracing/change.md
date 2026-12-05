@@ -1,10 +1,10 @@
 ---
 change_id: langsmith-tracing
 title: Śledzenie biegów agenta w LangSmith z requestId, ochroną danych i kosztem
-status: impl_reviewed
+status: archived
 created: 2026-12-05
 updated: 2026-12-05
-archived_at: null
+archived_at: 2026-12-05T16:01:29Z
 ---
 
 ## Notes
