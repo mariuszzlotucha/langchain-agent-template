@@ -9,6 +9,7 @@ import { ConversationsModule } from "./conversations/conversations.module.js";
 import { CoreModule } from "./core.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { MeModule } from "./me/me.module.js";
+import { TicketsModule } from "./tickets/tickets.module.js";
 import { CORE } from "./tokens.js";
 
 @Module({})
@@ -31,6 +32,7 @@ export class AppModule {
         ChatModule,
         ConversationsModule,
         MeModule,
+        TicketsModule,
       ],
       // Every route needs the API key and identity headers unless it has `@Public()`.
       providers: [{ provide: APP_GUARD, useClass: ApiKeyIdentityGuard }],

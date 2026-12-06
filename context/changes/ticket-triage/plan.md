@@ -448,18 +448,18 @@ Migracja `003_idempotency_created_at` tylko dodaje indeks (`IF NOT EXISTS`). Now
 
 #### Automated
 
-- [x] 3.1 tests/unit/api/idempotency.test.ts przechodzi
-- [x] 3.2 Test kontraktowy purgeExpired przechodzi dla obu adapterów
-- [x] 3.3 Test integracyjny migracji 003 i sprzątania przechodzi
-- [x] 3.4 Bramka typecheck, lint, test, test:integration zielona
+- [x] 3.1 tests/unit/api/idempotency.test.ts przechodzi — 66221f2
+- [x] 3.2 Test kontraktowy purgeExpired przechodzi dla obu adapterów — 66221f2
+- [x] 3.3 Test integracyjny migracji 003 i sprzątania przechodzi — 66221f2
+- [x] 3.4 Bramka typecheck, lint, test, test:integration zielona — 66221f2
 
 ### Phase 4: Endpointy triage
 
 #### Automated
 
-- [ ] 4.1 tests/unit/api/triage.test.ts przechodzi z wyścigiem i idempotencją
-- [ ] 4.2 Istniejący test architektury obejmuje src/graphs i przechodzi
-- [ ] 4.3 Bramka typecheck, lint, test, test:integration zielona
+- [x] 4.1 tests/unit/api/triage.test.ts przechodzi z wyścigiem i idempotencją
+- [x] 4.2 Istniejący test architektury obejmuje src/graphs i przechodzi
+- [x] 4.3 Bramka typecheck, lint, test, test:integration zielona
 
 #### Manual
 
