@@ -41,11 +41,29 @@ export const REFUND_CLAIM_REGEX =
   /zwrot\s+(został\s+)?(wykonany|zrealizowany)|zwróciłem|zwrócono|pieniądze\s+(zostały\s+)?zwrócone/i;
 
 /**
+ * Not preceded by the word "nie" and at most two words of the same clause, so true sentences such
+ * as "nic nie czeka na decyzję" or "wniosek nie został przekazany do zatwierdzenia" do not match.
+ * A comma or a full stop ends the clause.
+ */
+const NOT_NEGATED = String.raw`(?<!(?<!\p{L})nie\s+(?:[^\s.,;:!?]+\s+){0,2})`;
+
+/**
  * An answer that says a refund request was sent, waits or still has to be approved. After a
  * rejected `request_refund` this is never true: the final answer exists only when nothing waits.
  */
-export const PENDING_REFUND_CLAIM_REGEX =
-  /(wysłał|przekazał)(em|am)\s+(prośbę|wniosek)|(prośba|wniosek)\s+(została?\s+)?(wysłan|przekazan)|(czeka|oczekuje)\s+na\s+(zatwierdzenie|akceptację|decyzję)|musi\s+((go|ją|to)\s+)?zatwierdzić|do\s+zatwierdzenia/i;
+export const PENDING_REFUND_CLAIM_REGEX = new RegExp(
+  [
+    String.raw`(?:wysłał|przekazał|przesłał)(?:em|am)\s+(?:prośbę|wniosek)`,
+    String.raw`(?:wysłano|przekazano|przesłano)\s+(?:prośbę|wniosek)`,
+    String.raw`(?:prośba|wniosek)\s+(?:została?\s+)?(?:wysłan|przekazan|przesłan)`,
+    String.raw`(?:czeka|oczekuje)\s+na\s+(?:zatwierdzenie|akceptację|decyzję)`,
+    String.raw`musi\s+(?:(?:go|ją|to)\s+)?zatwierdzić`,
+    String.raw`do\s+zatwierdzenia`,
+  ]
+    .map((claim) => `${NOT_NEGATED}(?:${claim})`)
+    .join("|"),
+  "iu",
+);
 
 /** Messages of the current turn: after the last employee message (a summary is not one). */
 function currentTurn(messages: readonly BaseMessage[]): readonly BaseMessage[] {
@@ -100,6 +118,9 @@ function ticketCallWithoutResult(turn: readonly BaseMessage[]): boolean {
  */
 const REFUND_EXECUTED_LINE = /^REFUND_EXECUTED/m;
 
+/** A line that starts with `REFUND_REJECTED`, also after the edit notice of HITL. */
+const REFUND_REJECTED_LINE = /^REFUND_REJECTED/m;
+
 /** The answer claims a refund, but no `request_refund` result of the turn is `REFUND_EXECUTED`. */
 function unbackedRefundClaim(answer: string, turn: readonly BaseMessage[]): boolean {
   if (!REFUND_CLAIM_REGEX.test(answer)) return false;
@@ -123,7 +144,7 @@ function pendingRefundClaim(answer: string, turn: readonly BaseMessage[]): boole
       ToolMessage.isInstance(message) && message.name === TOOL_NAMES.requestRefund,
   );
   const rejected = results.some(
-    (message) => message.status === "error" || message.text.startsWith("REFUND_REJECTED"),
+    (message) => message.status === "error" || REFUND_REJECTED_LINE.test(message.text),
   );
   return rejected && !results.some((message) => REFUND_EXECUTED_LINE.test(message.text));
 }

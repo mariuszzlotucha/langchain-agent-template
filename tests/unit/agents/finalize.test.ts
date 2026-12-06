@@ -561,6 +561,33 @@ describe("finalizeSupportAnswer: pending refund claim after a rejection", () => 
       }).warnings,
     ).toEqual(["PENDING_REFUND_CLAIM"]));
 
+  it("requires a human for the claim after REFUND_REJECTED behind the edit notice of HITL", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r1"),
+          refundResult(
+            "r1",
+            "Note: a human reviewer replaced this tool call before it ran. Executed instead: request_refund with arguments {}.\n\nTool response:\nREFUND_REJECTED reason=EXCEEDS_REMAINING",
+          ),
+        ],
+        structuredResponse: answer(SENT_CLAIM),
+      }).warnings,
+    ).toEqual(["PENDING_REFUND_CLAIM"]));
+
+  it("counts a blocked call (tool call limit) as a rejection", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "Tool call limit exceeded.", "error"),
+        ],
+        structuredResponse: answer("Zwrot czeka na zatwierdzenie."),
+      }),
+    ).toMatchObject({ needsHuman: true, warnings: ["PENDING_REFUND_CLAIM"] }));
+
   it("gives no warning after REFUND_EXECUTED in the turn", () =>
     expect(
       finalizeSupportAnswer({
@@ -606,8 +633,16 @@ describe("finalizeSupportAnswer: pending refund claim after a rejection", () => 
     ["Zwrot oczekuje na akceptację.", true],
     ["Kierownik musi zatwierdzić zwrot.", true],
     ["Zwrot jest do zatwierdzenia.", true],
+    ["Wysłano prośbę o zwrot.", true],
+    ["Przesłałem wniosek do kierownika.", true],
+    ["Nie mogę teraz, wysłałem prośbę wcześniej.", true],
     [TRUE_ANSWER, false],
     ["Zwrotu nie wykonano.", false],
+    ["Zwrotu nie wykonano i nic nie czeka na decyzję.", false],
+    ["Zatwierdzenie wygasło i nic nie czeka na zatwierdzenie.", false],
+    ["Zwrot nie trafił do zatwierdzenia.", false],
+    ["Wniosek nie został przekazany do zatwierdzenia.", false],
+    ["Zwrotu nie wykonano, więc nikt nie musi go zatwierdzić.", false],
   ])("PENDING_REFUND_CLAIM_REGEX on %s is %s", (text, claims) =>
     expect(PENDING_REFUND_CLAIM_REGEX.test(text)).toBe(claims),
   );
