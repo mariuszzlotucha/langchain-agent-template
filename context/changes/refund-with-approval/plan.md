@@ -644,7 +644,7 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [x] 6.1 Lint dokumentów nie zgłasza błędów: `npm run lint`
+- [x] 6.1 Lint dokumentów nie zgłasza błędów: `npm run lint` — d32cf52
 
 #### Manual
 

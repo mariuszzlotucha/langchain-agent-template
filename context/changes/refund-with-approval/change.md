@@ -1,7 +1,7 @@
 ---
 change_id: refund-with-approval
 title: Zwrot powyżej limitu z zatwierdzeniem przez refund:approve, dokładnie raz, z audytem w Postgresie
-status: implementing
+status: implemented
 created: 2026-12-06
 updated: 2026-12-06
 archived_at: null
