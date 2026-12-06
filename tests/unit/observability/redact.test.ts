@@ -27,6 +27,9 @@ describe("redactText", () => {
     ["tel. 0048 600 700 800", "tel. [PHONE]"],
     ["tel. 48600700800", "tel. [PHONE]"],
     ["Zwrot 125,00 zł za T-1001", "Zwrot 125,00 zł za T-1001"],
+    ["Status T-123456789", "Status T-123456789"],
+    ["Status T-48600700800", "Status T-48600700800"],
+    ["Status ABC123456789", "Status ABC123456789"],
   ])("redacts %s", (text, expected) => expect(redactText(text)).toBe(expected));
 
   it("redacts an API key in text", () => {

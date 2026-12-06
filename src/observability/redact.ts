@@ -20,8 +20,9 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = DEFAULT_SECRET_RU
  * them with `g` only, so letter case is spelled out (`[Pp][Ll]`). `nrbPl` is the 26-digit account
  * number without the `PL` prefix; it runs before the card rule, which would match its digits.
  * The phone rule takes `+48`, `0048` or `48` before 9 digits, with or without a separator, and
- * also matches any 9-digit number, e.g. the amount in `100 000 000 zł`. Landline numbers
- * (`22 123 45 67`) are not matched.
+ * also matches any 9-digit number, e.g. the amount in `100 000 000 zł`. Digits right after a
+ * letter, digit, `_` or `-` do not start a number, so ticket ids such as `T-123456789` pass
+ * unchanged (`\b` alone would match after `-`). Landline numbers (`22 123 45 67`) are not matched.
  */
 export const PII_PATTERNS: {
   readonly ibanPl: string;
@@ -30,7 +31,7 @@ export const PII_PATTERNS: {
 } = {
   ibanPl: String.raw`\b[Pp][Ll]\d{2}(?:[\s-]?\d{4}){6}\b`,
   nrbPl: String.raw`\b\d{2}(?:[\s-]?\d{4}){6}\b`,
-  phonePl: String.raw`(?:\+48[\s-]?|\b(?:00)?48[\s-]?|\b)\d{3}[\s-]?\d{3}[\s-]?\d{3}\b`,
+  phonePl: String.raw`(?:\+48[\s-]?|(?<![\w-])(?:00)?48[\s-]?|(?<![\w-]))\d{3}[\s-]?\d{3}[\s-]?\d{3}\b`,
 };
 
 /**

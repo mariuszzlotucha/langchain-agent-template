@@ -35,6 +35,9 @@ describe("redactPii", () => {
     ["tel. 48600700800", "tel. [REDACTED_PHONE_PL]"],
     ["tel. 600-700-800", "tel. [REDACTED_PHONE_PL]"],
     ["Zwrot 125,00 zł za T-1001", "Zwrot 125,00 zł za T-1001"],
+    ["Status T-123456789", "Status T-123456789"],
+    ["Status T-48600700800", "Status T-48600700800"],
+    ["Status ABC123456789", "Status ABC123456789"],
   ])("%s", (text, expected) => expect(redactPii(text)).toBe(expected));
 });
 
