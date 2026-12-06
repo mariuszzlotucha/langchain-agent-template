@@ -584,6 +584,25 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 - Typy HITL: `node_modules/langchain/dist/agents/middleware/hitl.d.ts`
 - Poprzednia zmiana: `context/archive/2026-12-06-ticket-triage/plan.md`
 
+## Aneks: odstępstwa od planu (2026-12-06)
+
+Użytkownik przyjął te zmiany po implementacji i przeglądzie (`reviews/impl-review.md`).
+
+- **Istniejące testy z nowymi oczekiwaniami:**
+  - `tests/unit/composition.test.ts` przy `PERSISTENCE=postgres` oczekuje `PgAuditLog` zamiast `InMemoryAuditLog` (faza 2).
+  - `tests/graph/ticket-triage.test.ts` i `tests/unit/api/triage.test.ts` podają `interruptId` w wartości wznowienia i oczekują go w `details` eskalacji (faza 2).
+  - W `tests/graph/support-agent.test.ts` test bez `get_ticket` oczekuje `needsHuman: true` i `ANSWER_WITHOUT_TOOL_RESULT` (faza 4, T26).
+  - W `tests/unit/api/stream-events.test.ts` przypadki `batched` zastąpiono przypadkami `per_call` (faza 4, jak w planie).
+- **Pliki spoza list faz:**
+  - `src/graphs/ticket-triage/schemas.ts` i `src/api/tickets/triage.service.ts`: LangGraph 1.7.7 nie eksportuje identyfikatora przerwania, więc `interruptId` dla `triage.escalated` przychodzi w wartości wznowienia (ustalenie 80).
+  - `src/agents/support/stream.ts` zbiera `ToolMessage` z węzła `ToolCallLimitMiddleware[...].after_model`, bez czego `TOOL_CALL_LIMIT` nie trafia do SSE (ustalenie 82).
+- **Poprawki z przeglądu, które zmieniają kontrakty faz 1, 3 i 5:**
+  - F1: `refund.executed` powstaje w transakcji `recordRefund` (nowy argument `audit?` w porcie).
+  - F2: `edit.args` ma ścisły schemat, więc `amountMinor: 0` daje 400 zamiast 422. Odrzucona edycja zapisuje w audycie `rejectedArgs` (same nazwy pól) zamiast `editedArgs`.
+  - F3: `refundId = refundIdFor(thread_id, toolCallId)`. Powtórzony identyfikator z inną kwotą daje `REFUND_ID_CONFLICT`.
+  - F4: `approval.decided` ma `outcome: "failed"` przy błędzie biegu.
+  - F7: nowe ostrzeżenie `TOOL_ERROR`. `TOOL_CALL_LIMIT` pojawia się tylko przy blokadzie limitu.
+
 ## Progress
 
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles. See `references/progress-format.md`.
