@@ -24,6 +24,7 @@ import {
   type SupportAgentDeps,
 } from "./agents/support/support.agent.js";
 import type { Env } from "./config/env.js";
+import { createTicketTriageGraph, type TriageGraph } from "./graphs/ticket-triage/graph.js";
 import {
   createPgPool,
   createPostgresCheckpointer,
@@ -121,6 +122,11 @@ export interface Core {
   readonly supportAgent: SupportAgent;
   /** Agent of the conversation stream: the same model, tools and middleware, with the checkpointer. */
   readonly conversationAgent: SupportAgent;
+  /**
+   * Ticket triage graph on `models.utility` (classification and draft), the retriever, the audit
+   * log and the checkpointer; thread `triage:<tenantId>:<ticketId>`.
+   */
+  readonly triageGraph: TriageGraph;
   readonly persistence: CorePersistence;
   close(): Promise<void>;
 }
@@ -283,7 +289,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const logger = overrides.logger ?? createLogger(env);
   // Models and embeddings may throw (provider SDKs check keys), so they come first. Tracing only
   // buffers runs and needs no release. The pool and store open late, in createPersistence; the
-  // steps after it (vector index, retriever, both agents) close them again when they throw.
+  // steps after it (vector index, retriever, both agents, triage graph) close them again when they throw.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const tracing = overrides.tracing ?? createTracing(env);
@@ -313,8 +319,9 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   let retriever: Retriever;
   let supportAgent: SupportAgent;
   let conversationAgent: SupportAgent;
+  let triageGraph: TriageGraph;
   try {
-    // The pool exists only now, so the index, the retriever and both agents come after it.
+    // The pool exists only now, so the index, the retriever, both agents and the triage graph come after it.
     vectorIndex =
       overrides.vectorIndex ??
       (persistence.pool === null
@@ -338,6 +345,19 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     conversationAgent = createSupportAgent({
       ...agentDeps,
       retriever,
+      checkpointer: persistence.checkpointer,
+    });
+    triageGraph = createTicketTriageGraph({
+      tickets,
+      retriever,
+      classifyModel: models.utility,
+      draftModel: models.utility,
+      audit: ports.audit,
+      clock: ports.clock,
+      rule: {
+        categories: env.TRIAGE_ESCALATE_CATEGORIES,
+        priorities: env.TRIAGE_ESCALATE_PRIORITIES,
+      },
       checkpointer: persistence.checkpointer,
     });
   } catch (error: unknown) {
@@ -364,6 +384,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     ports,
     supportAgent,
     conversationAgent,
+    triageGraph,
     persistence,
     async close() {
       if (closed) return;

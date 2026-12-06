@@ -430,19 +430,19 @@ Migracja `003_idempotency_created_at` tylko dodaje indeks (`IF NOT EXISTS`). Now
 
 #### Automated
 
-- [x] 1.1 Test kontraktowy AuditLog przechodzi dla InMemoryAuditLog
-- [x] 1.2 Testy threadIds.triage i loadEnv z regułą eskalacji przechodzą
-- [x] 1.3 Test architektury przechodzi, domena triage bez LangChain i Nest
-- [x] 1.4 Bramka typecheck, lint, test zielona
+- [x] 1.1 Test kontraktowy AuditLog przechodzi dla InMemoryAuditLog — 5904b84
+- [x] 1.2 Testy threadIds.triage i loadEnv z regułą eskalacji przechodzą — 5904b84
+- [x] 1.3 Test architektury przechodzi, domena triage bez LangChain i Nest — 5904b84
+- [x] 1.4 Bramka typecheck, lint, test zielona — 5904b84
 
 ### Phase 2: Graf triage
 
 #### Automated
 
-- [ ] 2.1 tests/graph/ticket-triage.test.ts przechodzi ze wszystkimi ścieżkami
-- [ ] 2.2 Testy routeAfterClassify, verifyDraftCitations i buildTriageRunConfig przechodzą
-- [ ] 2.3 Test kompozycji: createCore ma triageGraph
-- [ ] 2.4 Bramka typecheck, lint, test zielona
+- [x] 2.1 tests/graph/ticket-triage.test.ts przechodzi ze wszystkimi ścieżkami
+- [x] 2.2 Testy routeAfterClassify, verifyDraftCitations i buildTriageRunConfig przechodzą
+- [x] 2.3 Test kompozycji: createCore ma triageGraph
+- [x] 2.4 Bramka typecheck, lint, test zielona
 
 ### Phase 3: Interceptor idempotencji
 

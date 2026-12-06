@@ -292,6 +292,25 @@ describe("createCore", () => {
     await core.close();
   });
 
+  it("builds the triage graph on the core's checkpointer", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.triageGraph).toBeDefined();
+    expect(core.triageGraph.checkpointer).toBe(core.persistence.checkpointer);
+    expect(Object.keys(core.triageGraph.nodes)).toEqual(
+      expect.arrayContaining(["load_ticket", "classify", "draft_reply", "escalate"]),
+    );
+    const result = await core.triageGraph.invoke(
+      { tenantId: core.env.SEED_TENANT_ID, ticketId: "T-1002" },
+      { configurable: { thread_id: `triage:${core.env.SEED_TENANT_ID}:T-1002` } },
+    );
+    expect(result.outcome).toBe("skipped");
+    await core.close();
+  });
+
   describe("PERSISTENCE=postgres", () => {
     beforeEach(() => {
       fakes.events.length = 0;
