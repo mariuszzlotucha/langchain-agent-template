@@ -3,7 +3,7 @@ import { Controller, Get } from "@nestjs/common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CurrentIdentity } from "../../../src/api/common/auth/current-identity.decorator.js";
 import { Public } from "../../../src/api/common/auth/public.decorator.js";
-import type { Identity } from "../../../src/domain/identity.js";
+import { type Identity, MAX_ROLES } from "../../../src/domain/identity.js";
 import { hmacId } from "../../../src/observability/redact.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
@@ -55,6 +55,10 @@ describe("API key identity guard on GET /v1/me", () => {
     ["a missing x-user-id", without("x-user-id")],
     ["a trailing comma in x-user-roles", { ...authHeaders(), "x-user-roles": "support:agent," }],
     ["a role outside the role pattern", authHeaders({ roles: ["Support:Agent"] })],
+    [
+      "more than MAX_ROLES roles in x-user-roles",
+      authHeaders({ roles: Array.from({ length: MAX_ROLES + 1 }, () => "support:agent") }),
+    ],
   ])("rejects %s with 401 UNAUTHENTICATED", async (_, headers) => {
     const res = await me(headers);
     expect(res.status).toBe(401);

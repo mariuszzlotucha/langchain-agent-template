@@ -3,7 +3,7 @@ import { type CanActivate, type ExecutionContext, Inject, Injectable } from "@ne
 import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import type { Core } from "../../../composition.js";
-import type { Identity } from "../../../domain/identity.js";
+import { type Identity, MAX_ROLES } from "../../../domain/identity.js";
 import { AppError } from "../../../errors/app-error.js";
 import { ID_SEGMENT } from "../../../memory/thread-id.js";
 import { hmacId } from "../../../observability/redact.js";
@@ -71,6 +71,8 @@ export class ApiKeyIdentityGuard implements CanActivate {
     const rawRoles = request.header("x-user-roles")?.trim() ?? "";
     const roles = rawRoles === "" ? [] : rawRoles.split(",").map((role) => role.trim());
     if (!roles.every((role) => ROLE.test(role))) throw unauthenticated();
+    // The tool context accepts at most `MAX_ROLES`; more would fail later as a server error.
+    if (roles.length > MAX_ROLES) throw unauthenticated();
 
     return {
       tenantId,
