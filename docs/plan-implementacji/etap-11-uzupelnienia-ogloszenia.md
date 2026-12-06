@@ -1989,10 +1989,10 @@ function createRepoTools(repo: RepoContext, limits?: RepoToolLimits): { tools: {
 
 // tools/code-reviewer/config.ts
 const DEFAULT_REVIEWER_MODEL = "z-ai/glm-5.1"; // resolveReviewerModel(env): empty or whitespace REVIEWER_MODEL -> default
-// DEFAULT_MAX_STEPS 6, EVIDENCE_PHASE_MS 120 s, DEFAULT_REVIEW_TIMEOUT_MS 600 s, DEFAULT_MAX_DIFF_CHARS 200k, BINARY_EXTENSIONS
+// DEFAULT_MAX_STEPS 6, EVIDENCE_PHASE_MS 120 s, DEFAULT_REVIEW_TIMEOUT_MS 810 s (T27), DEFAULT_MAX_DIFF_CHARS 200k, BINARY_EXTENSIONS
 
 // tools/code-reviewer/review.ts — `git diff A...B | npm run --silent review`; stdout = ReviewResult JSON only; stderr = tool lines and usage
-// exit codes: 0 reviewed, 1 error, 2 empty diff, 3 too large, 4 unreviewable; timeout 600 s
+// exit codes: 0 reviewed, 1 error, 2 empty diff, 3 too large, 4 unreviewable; timeout 810 s
 // env (root .env, shell wins): OPENROUTER_API_KEY, REVIEWER_MODEL, PR_TITLE, PR_BODY, REVIEW_BASE_REF + REVIEW_HEAD_REF (both or neither)
 
 // tools/code-reviewer/evals/provider.ts

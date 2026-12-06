@@ -280,7 +280,7 @@ Sekrety repozytorium: `OPENROUTER_API_KEY` (recenzent, limit kredytu klucza to b
   | `skipped` | pusty diff po wykluczeniach | brak | przechodzi |
   | `too-large` | diff ponad 200 000 znaków | `ai-cr:failed` | nie przechodzi |
   | `unreviewable` | plik źródłowy wygląda w diffie na binarny, zwykle przez bajt NUL. Usuń bajt. Prawdziwie binarny typ pliku dopisz najpierw na `main` do `BINARY_EXTENSIONS` w `tools/code-reviewer/config.ts`, potem scal `main` do gałęzi | `ai-cr:failed` | nie przechodzi |
-  | `error` | błąd API albo sieci, limit 600 s, brak klucza, błędny wynik modelu | brak | nie przechodzi |
+  | `error` | błąd API albo sieci, limit 810 s, brak klucza, błędny wynik modelu | brak | nie przechodzi |
 
 - Opis PR trafia do recenzenta przez zmienną środowiska. Linux ogranicza jedną zmienną do 128 KiB. Bardzo długi opis kończy się więc wynikiem `error` (fail closed). Skróć opis i dodaj etykietę `ai-cr:review`.
 - Etykieta `ai-cr:review` nie powtarza przeglądu po `fail`. Gdy PR ma `ai-cr:failed`, a ostatni przegląd tego samego commita nie przeszedł, job odmawia i check nie przechodzi, bez wywołania modelu. Popraw kod i wypchnij zmianę. Po `error` etykiety `ai-cr:failed` nie ma, więc ponowienie działa.
