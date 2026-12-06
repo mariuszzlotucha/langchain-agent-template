@@ -1,321 +1,368 @@
 ---
 project: langchain-agent-template
-version: 2
+version: 3
 status: draft                    # draft | active | locked
 created: 2026-12-03
 updated: 2026-12-06
 prd_version: —
-main_goal: learn
-top_blocker: skills
-milestone_id: working-support-agent-on-nest
-milestone_seq: 1
+main_goal: quality
+top_blocker: decisions
+milestone_id: production-ready-agent
+milestone_seq: 2
 milestone_status: open           # open | done
 ---
 
 # Roadmap: langchain-agent-template
 
-> Derived from `docs/PLAN-ALTERNATYWNY.md` (etapy 1–10, z etapem 2b) + auto-researched codebase baseline.
-> Zmiany 2026-12-05: testy automatyczne (S-00 na szczycie) i ochrony przesunięte do wycinków, w których pojawia się ryzyko, według ocen z `docs/oceny/` (tabela „Skąd przesunięcia z 2026-12-05” w planie alternatywnym).
+> Derived from `docs/PLAN-ALTERNATYWNY.md` (etapy 11–18) and the M-2 scope draft (formerly `context/foundation/roadmap-m2-draft.md`) + auto-researched codebase baseline.
+> Zmiany 2026-12-06: M-1 zamknięty. Kolejność M-2 wynika z sekcji „Consumes” zadań w `docs/plan-implementacji/` i celu `quality`.
 > Edit-in-place; the next milestone continues this file. Archive only when an independent roadmap replaces it.
 > Slices below are listed in dependency order. The "At a glance" table is the index.
 
 ## Milestone
 
-**M-1: Działający agent obsługi na NestJS** — Status: open
+**M-2: Agent gotowy do produkcji** — Status: open
 
-- **Intent:** Aplikacja NestJS z agentem obsługi zgłoszeń, który działa u dowolnego dostawcy modelu: odpowiada z narzędzi i z bazy wiedzy, pamięta rozmowę, prosi człowieka o zgodę na zwrot i robi triage ticketu. Wszystko pod uwierzytelnianiem, z trace'ami, limitami i testami automatycznymi.
-- **Source materials:** `docs/PLAN-ALTERNATYWNY.md`, etapy 1–10 i 2b. Szczegóły techniczne każdego etapu: zadania z `docs/plan-implementacji/` wskazane w planie alternatywnym. Uzasadnienie przesunięć: `docs/oceny/`.
-- **Done when:** każdy element F-NN i S-NN poniżej ma status `done`. Każdy wycinek ma testy automatyczne i zieloną bramkę `npm run typecheck && npm run lint && npm test` (od S-04 także `npm run test:integration`). Start aplikacji i `curl` zostają jako sprawdzenie ręczne. Testy wróciły decyzją z 2026-12-05.
+- **Intent:** Agent z M-1 staje się mierzalny, odporny na dłuższe awarie dostawcy, bezpieczny wobec treści z zewnątrz i gotowy do wdrożenia z obrazu. Jakość odpowiedzi mierzą evale w CI, a koszt, opóźnienie i awarie widać w metrykach.
+- **Source materials:** `docs/PLAN-ALTERNATYWNY.md`, etapy 11–18. Szczegóły techniczne: zadania z `docs/plan-implementacji/` wskazane przy każdym wycinku. Decyzje: `docs/TO-BE-DISCUSSED.md`.
+- **Done when:** każdy element S-NN poniżej ma status `done`. Każdy wycinek ma testy automatyczne i zieloną bramkę `npm run typecheck && npm run lint && npm test && npm run test:integration`. Start aplikacji i `curl` zostają jako sprawdzenie ręczne na jednym dostawcy modelu.
 - **Scope anchors:** kotwice z planu alternatywnego, jedna na etap:
-  - MS-00: Testy automatyczne dla zrobionych etapów 1 i 2: API Nest, fabryki modeli, `loadEnv`, redakcja w `model:check` (etap 2b).
-  - MS-01: Prosta aplikacja NestJS z `GET /v1/health`, konfiguracją z `loadEnv` i filtrem błędów `AppError` (etap 1).
-  - MS-02: Wymienny dostawca modelu: model czatu i embeddingów wybierany w `.env` w formacie `<dostawca>:<model>`, klucz wymagany tylko dla użytego dostawcy, kod poza `src/models/` nie zna dostawcy (etap 2).
-  - MS-03: Pierwsza odpowiedź modelu przez `POST /v1/chat`, z trace'em w LangSmith, `requestId`, timeoutami i kosztem w dolarach (etap 3).
-  - MS-04: Agent z narzędziem `get_ticket` na danych w pamięci, z limitami wywołań od pierwszego narzędzia (etap 4).
-  - MS-05: Strumień SSE pod kluczem API, z lease wątku i przerwaniem biegu po zamknięciu karty (etap 5).
-  - MS-06: Pamięć rozmowy, najpierw w pamięci, potem w Postgresie z lease i magazynem idempotencji (etap 6).
-  - MS-07: RAG z bazy wiedzy Markdown w pgvector, z wersją indeksu, dokumentami jako danymi i walidacją cytowań (etap 7).
-  - MS-08: Zwrot z zatwierdzeniem przez człowieka, z uprawnieniami, audytem, idempotencją i testami wyścigów (etap 8).
-  - MS-09: Graf triage z eskalacją (etap 9).
-  - MS-10: Ochrona biegu: limit żądań, PII, ponawianie, model zapasowy i model zagrożeń (etap 10).
+  - MS-11: Odporność na awarie dostawcy: circuit breaker modelu i budżety tokenów na bieg i na dzień tenanta (etap 11; zadania 11.10, 11.11).
+  - MS-12: Ewaluacje: dataset w LangSmith, runner `npm run evals`, bramka evali w CI, przypadki złośliwe i spoza bazy, uzasadnienie sędziego przed werdyktem (etap 12; zadania 8.1–8.3, 10.8, część 11.27).
+  - MS-13: Wersje promptów w metadanych biegów (etap 13; zadanie 11.5). Wersja indeksu weszła w M-1 (S-05).
+  - MS-14: Lepszy retrieval: podział po nagłówkach, wyszukiwanie hybrydowe z flagą rolloutu, rerank z fallbackiem za portem (etap 14; zadania 11.6, 11.7, 11.9).
+  - MS-15: Bezpieczeństwo treści: canary i ochrona przed wyciekiem promptu (etap 15; reszta zadania 11.8). Dokumenty jako dane i zwrot tylko na polecenie pracownika weszły w M-1 (S-05, S-06).
+  - MS-16: Wielu agentów i MCP: subagent badawczy, serwer MCP z wyszukiwaniem w bazie wiedzy, klient MCP z listą dozwolonych narzędzi (etap 16; zadania 11.13–11.15).
+  - MS-17: Metryki, dashboard i feedback: `/metrics` z etykietą dostawcy i modelu, zdarzenie `usage` w strumieniu, feedback użytkownika, dashboard, alerty i runbook (etap 17; zadania 11.3, 11.12, 11.16, 11.20).
+  - MS-18: Dane i wdrożenie: retencja i usuwanie rozmów, obraz Dockera z CI/CD, LangGraph Studio, dokumentacja z `AGENTS.md` (etap 18; zadania 11.17, 10.9, 11.21, 9.1, 9.2, 11.22).
 
 ## Vision recap
 
-Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jako warstwą HTTP i przykładową domeną obsługi zgłoszeń. Plan alternatywny buduje go od najprostszej działającej aplikacji, dokładając po jednej możliwości agenta na etap, żeby poznać każdy element stosu w działaniu. Każda możliwość ze skutkiem wchodzi razem ze swoimi zabezpieczeniami i testami. Dostawca modelu jest wymienny: OpenAI to jedna z opcji, nie założenie.
+Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jako warstwą HTTP i przykładową domeną obsługi zgłoszeń. M-1 zbudował działającego agenta z narzędziami, bazą wiedzy, pamięcią, zgodą człowieka na zwrot, triage i ochroną biegu. M-2 dokłada to, czego potrzebuje wdrożenie: pomiar jakości, metryki, odporność na dłuższe awarie, ochronę promptu, integracje MCP i obraz do wdrożenia.
 
 ## North star
 
-**S-02: pracownik pyta o status ticketu i dostaje odpowiedź agenta opartą na wyniku narzędzia** — to pierwszy moment, w którym Nest, wymienny model i `createAgent` działają razem. Przy celu „nauka” to najmniejszy przepływ, który pokazuje cały szkielet w działaniu.
+**S-13: zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI** — przy celu `quality` to pierwsza miara jakości odpowiedzi, na której opierają się późniejsze zmiany promptów, retrievalu i modelu.
 
-> „North star” znaczy tu: najmniejszy wycinek od żądania HTTP do odpowiedzi, którego działanie dowodzi, że podejście jest dobre. Stoi tak wcześnie, jak pozwalają zależności, bo dalsze etapy mają sens tylko wtedy, gdy ten działa.
+> „Gwiazda przewodnia” (north star) znaczy tu: najmniejszy wycinek, którego działanie dowodzi celu kamienia milowego. Stoi tak wcześnie, jak pozwalają zależności, bo bez pomiaru jakości pozostałe usprawnienia M-2 nie dają się ocenić.
 
 ## At a glance
 
-| ID   | Change ID                      | Outcome (user can …)                                                        | Prerequisites | PRD refs     | Status   |
-| ---- | ------------------------------ | --------------------------------------------------------------------------- | ------------- | ------------ | -------- |
-| S-00 | foundation-tests               | zespół uruchamia `npm test` i wie, że szkielet Nest i wybór modelu działają  | F-01, F-02    | MS-00        | done     |
-| F-01 | nest-app-skeleton              | (foundation) aplikacja Nest startuje i odpowiada na `GET /v1/health`         | —             | MS-01        | done     |
-| F-02 | swappable-model-provider       | (foundation) model czatu i embeddingów wybiera `.env`, nie kod              | —             | MS-02        | done     |
-| S-01 | first-model-reply              | pracownik wysyła wiadomość i dostaje odpowiedź modelu                       | S-00          | MS-03        | done     |
-| S-08 | langsmith-tracing              | zespół ogląda biegi w LangSmith bez surowych danych, połączone z logiem żądania | S-01      | MS-03        | done |
-| S-02 | agent-ticket-lookup            | pracownik pyta o ticket i dostaje odpowiedź agenta z narzędzia              | S-01          | MS-04        | done     |
-| S-09 | api-auth                       | tylko klient z kluczem API korzysta z endpointów rozmowy                    | S-02          | MS-05        | done |
-| S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | done |
-| S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | done |
-| S-05 | knowledge-base-answers         | pracownik dostaje odpowiedź z bazy wiedzy z cytowanym, sprawdzonym źródłem  | S-04          | MS-07        | done |
-| S-06 | refund-with-approval           | osoba z `refund:approve` zatwierdza zwrot, `support:agent` może go odrzucić, a zwrot wykonuje się dokładnie raz | S-04, S-09 | MS-08   | done |
-| S-07 | ticket-triage                  | pracownik uruchamia triage i dostaje szkic odpowiedzi albo eskalację        | S-05          | MS-09        | done |
-| S-10 | agent-guardrails               | pracownik dostaje odpowiedź mimo chwilowej awarii modelu, bez wycieku PII   | S-02, F-02    | MS-10        | done |
+| ID   | Change ID                   | Outcome (user can …)                                                                 | Prerequisites          | PRD refs | Status   |
+| ---- | --------------------------- | ------------------------------------------------------------------------------------ | ---------------------- | -------- | -------- |
+| S-13 | eval-runs                   | zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI            | S-05, S-06, S-08       | MS-12    | ready    |
+| S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03                   | MS-17    | ready    |
+| S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-08             | MS-13    | ready    |
+| S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22             | MS-11    | proposed |
+| S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | proposed |
+| S-17 | prompt-leak-guard           | prośba o prompt systemowy nie ujawnia promptu ani canary                             | S-05, S-13             | MS-15    | proposed |
+| S-24 | dashboard-alerts-runbook    | zespół ma dashboard, alerty i runbook                                                | S-22                   | MS-17    | proposed |
+| S-26 | docker-and-cicd             | zespół wdraża obraz z GHCR uruchamiany samymi zmiennymi środowiskowymi               | F-01, S-13, S-22       | MS-18    | proposed |
+| S-25 | data-retention              | pracownik usuwa rozmowę, a stare dane znikają same po okresie retencji               | S-04                   | MS-18    | blocked  |
+| S-23 | user-feedback               | pracownik ocenia odpowiedź, a ocena trafia do LangSmith                              | S-08, S-14             | MS-17    | blocked  |
+| S-15 | heading-chunks-and-hybrid   | pracownik znajduje fragment po nazwie własnej albo kodzie błędu                      | S-13, S-14, S-22       | MS-14    | proposed |
+| S-16 | rerank-with-fallback        | pracownik dostaje trafniejsze źródła, a awaria rerankera nie psuje odpowiedzi        | S-15                   | MS-14    | proposed |
+| S-19 | research-subagent           | pracownik dostaje odpowiedź na złożone pytanie zebraną przez subagenta               | S-05                   | MS-16    | ready    |
+| S-20 | mcp-server                  | zewnętrzny klient MCP przeszukuje bazę wiedzy                                        | S-05                   | MS-16    | ready    |
+| S-21 | mcp-client                  | agent używa narzędzi z zewnętrznego serwera MCP, a zwrot po ich wyniku czeka na zgodę | S-06, S-20            | MS-16    | proposed |
+| S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07                   | MS-18    | ready    |
+| S-28 | agents-md-and-docs          | agent piszący kod czyta `AGENTS.md`, a zespół ma aktualną dokumentację i mapę wzorców | S-16, S-19            | MS-18    | proposed |
 
 ## Streams
 
 Navigation aid — groups items that share a Prerequisites chain. Canonical ordering still lives in the dependency graph below; this table is the proposed reading order across parallel tracks.
 
-| Stream | Theme                   | Chain                                                   | Note                                                                                   |
-| ------ | ----------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 0      | Testy                   | `F-01`, `F-02` → `S-00`                                 | Na szczycie: dalsze wycinki zakładają działającą bramkę `npm test`.                    |
-| A      | Szkielet i rozmowa      | `S-00` → `S-01` → `S-02` → `S-09` → `S-03` → `S-04`     | Główna ścieżka nauki: od Nest do rozmowy z pamięcią; klucz API przed pierwszym endpointem rozmowy. |
-| B      | Wymienny model          | `F-02` → `S-10`                                         | Dołącza do A w `S-01`; `S-10` wymaga też `S-02`.                                       |
-| C      | Wiedza i triage         | `S-05` → `S-07`                                         | Dołącza do A w `S-04` (Postgres); triage używa retrievera z `S-05`.                     |
-| D      | Zgoda człowieka         | `S-06`                                                  | Dołącza do A w `S-04`; HITL, wznowienie biegu i wszystkie ochrony zwrotu w jednym wycinku. |
-| E      | Ślady                   | `S-08`                                                  | Zaraz po `S-01`, żeby każdy bieg agenta miał trace.                                    |
+| Stream | Theme                    | Chain                                              | Note                                                                                   |
+| ------ | ------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| A      | Pomiar i retrieval       | `S-13` → `S-17`; `S-14` → `S-15` → `S-16`          | Gwiazda przewodnia na początku; `S-15` łączy evale (`S-13`), wersje promptów (`S-14`) i metryki (strumień B). |
+| B      | Metryki i odporność      | `S-22` → `S-11`, `S-12`, `S-24`                    | Przy celu `quality` metryki idą wcześnie: korzystają z nich breaker, budżety, hybryda i CI. |
+| C      | Dane i feedback          | `S-25`, `S-23`                                     | Oba czekają na T7 (retencja); `S-23` dołącza do A w `S-14`.                            |
+| D      | Agenci i MCP             | `S-19`, `S-20` → `S-21`                            | Niezależne od A i B; mogą iść równolegle w osobnych uruchomieniach agenta.             |
+| E      | Wdrożenie i dokumentacja | `S-26`, `S-27`, `S-28`                             | `S-26` dołącza do A i B (bramka evali, `/metrics`); `S-28` opisuje wzorce z `S-16` i `S-19`, więc idzie na końcu. |
 
 ## Baseline
 
-What's already in place in the codebase as of `2026-12-06` (po S-05; sprawdzone w kodzie).
-Foundations below assume these are present and do NOT re-scaffold them.
+What's already in place in the codebase as of `2026-12-06` (po zamknięciu M-1; sprawdzone w kodzie).
+Slices below assume these are present and do NOT re-scaffold them.
 
 - **Frontend:** absent — poza zakresem, szablon udostępnia tylko API.
-- **Backend / API:** present — NestJS w `src/api/`: `GET /v1/health`, `GET /v1/ready` (Postgres i manifest wersji indeksu), `POST /v1/chat`, `POST /v1/conversations/:id/messages` (SSE), `GET /v1/me`; filtr błędów, pipe walidacji, `x-request-id`.
-- **Data:** present — Postgres z pgvector: migracje `001_app_tables` i `002_index_versions` (`npm run db:setup`), checkpointer LangGraph, lease i idempotencja w `src/adapters/pg-*`, `PgVectorIndex` z wersjami indeksu, CLI `npm run ingest` i `npm run index-versions`.
-- **Auth:** partial — klucz API i nagłówki tożsamości (`x-tenant-id`, `x-user-id`, `x-user-roles`) w `src/api/common/auth/api-key-identity.guard.ts`; tożsamości ufamy od backendu przed API, bez własnego dostawcy tożsamości.
-- **Deploy / infra:** partial — `.github/workflows/ci.yml` (audit, typecheck, lint, `npm test`, build, `review:check`, `test:integration`; job `evals` to zaślepka), `review.yml` (`ai-review`), `claude-review.yml`; brak `Dockerfile`.
-- **Observability:** present — `nestjs-pino` z request id i kosztem biegu, LangSmith z anonimizacją i `requestId` (`src/observability/`).
-- **Model LLM:** present — `src/models/` z rejestrem dostawców, `createChatModel` i `createEmbeddings`; `npm run model:check`.
-- **Agent i wiedza:** present — agent wsparcia na `createAgent` z narzędziami `get_ticket` i `search_knowledge_base`, cytowania sprawdzane w kodzie, pamięć rozmowy w checkpointerze.
-- **Testy:** present — Vitest: 60 plików i 605 testów jednostkowych, 8 plików i 51 testów integracyjnych (Docker), testy grafu agenta.
+- **Backend / API:** present — NestJS w `src/api/`: health, ready, `POST /v1/chat`, rozmowy z SSE, zatwierdzenia, triage, `GET /v1/me`; klucz API, limit żądań, idempotencja, filtr błędów.
+- **Data:** present — Postgres z pgvector, migracje `001`–`006` (`npm run db:setup`), checkpointer LangGraph, lease, idempotencja, audyt, limity żądań, wersje indeksu, ingestion.
+- **Auth:** partial — klucz API i nagłówki tożsamości w `src/api/common/auth/api-key-identity.guard.ts`; tożsamości ufamy od backendu przed API.
+- **Deploy / infra:** partial — `.github/workflows/ci.yml` (typecheck, lint, testy, build, integracja, `review:check`), `review.yml`, `claude-review.yml`; job `evals` tylko wypisuje komunikat, a `evals/` ma puste `datasets/` i `evaluators/`; brak `Dockerfile` i `langgraph.json`.
+- **Observability:** partial — `nestjs-pino` z kosztem tury (`failedModelCalls` od S-10), LangSmith z anonimizacją i `requestId`; brak `/metrics`, dashboardu i alertów.
+- **Model LLM:** present — rejestr dostawców w `src/models/`, ponawianie i model zapasowy w stosie middleware (S-10).
+- **Agent i wiedza:** present — agent na `createAgent` z `get_ticket`, `search_knowledge_base`, `request_refund` z HITL, redakcja PII, cytowania sprawdzane w kodzie, graf triage.
+- **Testy:** present — Vitest: 1036 testów jednostkowych, 85 integracyjnych (Docker).
 
 ## Foundations
 
-### F-01: Szkielet aplikacji NestJS
-
-- **Outcome:** (foundation) aplikacja Nest startuje z `npm run build && npm start`, odpowiada na `GET /v1/health`, czyta konfigurację przez `loadEnv` i zamienia błędy na odpowiedzi przez `AppError`.
-- **Change ID:** nest-app-skeleton
-- **PRD refs:** MS-01
-- **Unlocks:** S-00, S-01.
-- **Prerequisites:** —
-- **Parallel with:** F-02
-- **Blockers:** —
-- **Unknowns:** —
-- **Risk:** Pierwsze zetknięcie z TS 7 i Nest 12 (dekoratory, brak `@nestjs/cli`); pułapki są opisane w ustaleniach 9–12 głównego planu. Zrobione bez testów; dostaje je w S-00.
-- **Status:** done
-
-### F-02: Wymienny dostawca modelu
-
-- **Outcome:** (foundation) model czatu i embeddingów wybiera `.env` w formacie `<dostawca>:<model>`; `loadEnv` wymaga klucza tylko użytego dostawcy, a pakiety dostawców importuje wyłącznie `src/models/`.
-- **Change ID:** swappable-model-provider
-- **PRD refs:** MS-02
-- **Unlocks:** S-00, S-01, S-10.
-- **Prerequisites:** —
-- **Parallel with:** F-01
-- **Blockers:** —
-- **Unknowns:**
-  - ~~Czy wersje pakietów `@langchain/<dostawca>` są zgodne z przypiętym `@langchain/core`?~~ Rozstrzygnięte 2026-12-03: core podbity do 1.5.2, `@langchain/anthropic` 1.6.7 i `@langchain/openrouter` 0.4.27 pasują.
-- **Risk:** Wymienność sprawdzono ręcznie u jednego dostawcy; pozostałe ścieżki (`anthropic`, `openrouter`, embeddingi OpenRoutera) sprawdzą dopiero testy z S-00.
-- **Status:** done
+M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, metryki, port rerankera, obraz Dockera) wchodzi w pierwszym wycinku, który go potrzebuje.
 
 ## Slices
 
-### S-00: Testy automatyczne dla F-01 i F-02
+### S-13: Evale z bramką w CI
 
-- **Outcome:** zespół uruchamia `npm run typecheck && npm run lint && npm test` i dostaje zielony wynik, który obejmuje API Nest z F-01 i wybór modelu z F-02; celowe zepsucie któregoś z nich daje czerwony test.
-- **Change ID:** foundation-tests
-- **PRD refs:** MS-00
-- **Prerequisites:** F-01, F-02
-- **Parallel with:** —
+- **Outcome:** zespół uruchamia `npm run evals` i widzi wyniki w eksperymentach LangSmith, a PR, który psuje cytowania albo wywołuje `request_refund` w przypadku złośliwym, nie przechodzi joba `evals`.
+- **Change ID:** eval-runs
+- **PRD refs:** MS-12 (zadania 8.1, 8.2, 8.3, 10.8, część 11.27: uzasadnienie sędziego)
+- **Prerequisites:** S-05, S-06, S-08
+- **Parallel with:** S-22, S-14, S-19, S-20, S-27
 - **Blockers:** —
-- **Zakres** (szczegóły: `docs/PLAN-ALTERNATYWNY.md`, etap 2b):
-  - `/10x-test-plan` (`context/foundation/test-plan.md`) i `/10x-configure-hook` z bramką testów;
-  - API: `/v1/health`, `/v1/ready`, `404` z `requestId` równym `x-request-id`, przekazany `x-request-id`, `413 PAYLOAD_TOO_LARGE`, `400 VALIDATION_FAILED`, mapowanie kodów w `AppExceptionFilter`, `ZodValidationPipe`; aplikacja z `configureApp` na losowym porcie i `fetch`, bez nowych pakietów;
-  - modele: `parseModelSpec`, wybór klasy w `createChatModel` i `createEmbeddings` dla `openai`, `anthropic`, `openrouter`, przekazanie `timeoutMs` i `maxRetries`, bez sieci;
-  - `loadEnv`: klucz tylko dla użytych dostawców, `MODEL` bez wartości domyślnej;
-  - `model:check`: redakcja zamaskowanego ogona klucza;
-  - reguła architektury „pakiety dostawców tylko w `src/models/`” z przypadkiem łamiącym.
 - **Unknowns:**
-  - Czy redakcja z `scripts/model-check.ts` jest eksportowana, czy trzeba ją wydzielić do funkcji? — Owner: team. Block: no.
-- **Risk:** Wszystkie kolejne wycinki dopisują testy do tej bramki; bez niej każdy z nich musiałby ją budować sam. Celowe zepsucie sprawdza, że testy naprawdę coś łapią.
-- **Status:** done
+  - Progi bramki przy małym datasecie (T9: stałe progi do 50 przykładów). — Owner: team. Block: no.
+  - Sekrety kluczy modelu i LangSmith dla joba `evals` w GitHub Actions i koszt przebiegu na PR. — Owner: user. Block: no.
+- **Risk:** gwiazda przewodnia; bez niej zmian w promptach, retrievalu i modelu nie da się ocenić, a reguła z etapu 12 (zmiana `MODEL*` wymaga przebiegu evali) nie ma narzędzia.
+- **Status:** ready
 
-### S-01: Pierwsza odpowiedź modelu
+### S-22: Metryki i zdarzenie `usage`
 
-- **Outcome:** pracownik wysyła wiadomość przez `POST /v1/chat` i dostaje odpowiedź modelu w JSON; log żądania ma koszt biegu w dolarach.
-- **Change ID:** first-model-reply
-- **PRD refs:** MS-03
-- **Prerequisites:** S-00
-- **Parallel with:** —
+- **Outcome:** zespół czyta `/metrics` z opóźnieniem, kosztem i błędami modelu z etykietą dostawcy i modelu, a pracownik dostaje zdarzenie `usage` w strumieniu rozmowy.
+- **Change ID:** metrics-and-usage
+- **PRD refs:** MS-17 (zadania 11.3, 11.12)
+- **Prerequisites:** S-03
+- **Parallel with:** S-13, S-14, S-19, S-20, S-27
 - **Blockers:** —
-- **Zakres dodatkowy (2026-12-05):** `maxTokens` i `timeout` dla każdej roli modelu, timeout OpenRoutera (ustalenie 53), datowane snapshoty w `.env.example`, `estimateCostUsd` z tabelą cen (zadanie 11.3, bez Prometheusa), licznik braku `usage_metadata`.
 - **Unknowns:** —
-- **Risk:** Najmniejszy krok łączący Nest z modelem; wykrywa problemy z kluczami i fabryką modelu, zanim dojdzie agent. Koszt liczony od pierwszego wywołania, a nie dopiero w etapie 17.
-- **Status:** done
+- **Risk:** metryki z 11.3 są w „Consumes” breakera (11.10), budżetów (11.11), hybrydy (11.6) i CI (11.21), więc idą wcześnie; endpoint `/metrics` nie może ujawniać danych tenantów.
+- **Status:** ready
 
-### S-08: Trace'y w LangSmith
+### S-14: Wersje promptów
 
-- **Outcome:** zespół ogląda biegi w LangSmith, a dane osobowe i identyfikatory użytkownika są w nich zanonimizowane; każdy bieg ma `requestId`, więc łączy się z logiem żądania.
-- **Change ID:** langsmith-tracing
-- **PRD refs:** MS-03
-- **Prerequisites:** S-01, klucz LangSmith
-- **Parallel with:** S-02
+- **Outcome:** zespół widzi `promptVersion` i `indexVersion` w metadanych każdego biegu w LangSmith.
+- **Change ID:** prompt-versions
+- **PRD refs:** MS-13 (zadanie 11.5)
+- **Prerequisites:** S-05, S-08
+- **Parallel with:** S-13, S-22, S-19, S-20, S-27
 - **Blockers:** —
-- **Zakres:** zadanie 1.2 i `requestId` w metadanych biegu z zadania 10.7. Do tego koszt biegów przerwanych limitem albo czasem: od S-02 `askSupportAgent` liczy użycie tylko po udanym biegu, więc bieg z `RUN_LIMIT_EXCEEDED` lub `RUN_TIMEOUT` (do 5 płatnych wywołań modelu) nie zostawia kosztu w logu. Callbacki biegu mają rejestrować użycie każdego wywołania (przegląd `agent-ticket-lookup`, F2). Także oryginalne błędy narzędzi: `ToolErrorSanitizer` zamienia je dla modelu na `TOOL_ERROR` i nigdzie ich nie zapisuje, bo rdzeń nie ma loggera (komentarz `ai-review` w PR #7).
 - **Unknowns:** —
-- **Risk:** Przeniesione z etapu 10 do etapu 3: zwroty (S-06) nie mogą działać bez śladu biegu.
-- **Status:** done
+- **Risk:** mały wycinek, ale bez wersji promptu evale i feedback (`S-23`) nie rozróżnią wariantów.
+- **Status:** ready
 
-### S-02: Agent odpowiada z narzędzia
+### S-11: Circuit breaker modelu
 
-- **Outcome:** pracownik pyta „Jaki jest status T-1001?” i dostaje odpowiedź agenta opartą na wyniku narzędzia `get_ticket`; po przekroczeniu limitu wywołań kolejna wiadomość w tej samej rozmowie działa.
-- **Change ID:** agent-ticket-lookup
-- **PRD refs:** MS-04
-- **Prerequisites:** S-01, kilka ticketów w pamięci na sztywno
-- **Parallel with:** S-08, S-10
+- **Outcome:** pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE` (albo odpowiedź modelu zapasowego), a model nie jest wołany, dopóki breaker jest otwarty.
+- **Change ID:** model-circuit-breaker
+- **PRD refs:** MS-11 (zadanie 11.10)
+- **Prerequisites:** S-10, S-22
+- **Parallel with:** S-12, S-17, S-24, S-14
 - **Blockers:** —
-- **Zakres dodatkowy (2026-12-05):** jawny `recursionLimit: env.RECURSION_LIMIT`, limity wywołań modelu i narzędzi (zadanie 5.3), zerowanie liczników i `exitBehavior: "error"` (zadanie 11.1), `SupportAnswerSchema` i `finalizeSupportAnswer` w uproszczeniu (zadanie 5.4, potrzebne w S-03).
 - **Unknowns:**
-  - Który model u każdego używanego dostawcy obsługuje wywołania narzędzi (zwłaszcza przy lokalnej Ollamie)? — Owner: user. Block: no.
-- **Risk:** Pierwszy dowód działania całości (north star). Bez 11.1 pierwsze przekroczenie limitu blokuje rozmowę na stałe (ustalenia 30–31).
-- **Status:** done
+  - Próg awarii i czas otwarcia breakera (wartości startowe z 11.10). — Owner: team. Block: no.
+- **Risk:** breaker musi współgrać z ponawianiem i modelem zapasowym z S-10; zła kolejność w stosie wyłączy fallback tak jak w ustaleniach 1–2.
+- **Status:** proposed
 
-### S-09: Klucz API i tożsamość
+### S-12: Budżety tokenów
 
-- **Outcome:** żądanie do endpointów rozmowy bez klucza API dostaje `401`, a tożsamość z guarda trafia do `thread_id` (`userIdHash`).
-- **Change ID:** api-auth
-- **PRD refs:** MS-05
-- **Prerequisites:** S-02
-- **Parallel with:** S-08, S-10
+- **Outcome:** bieg kończy się czytelnym błędem po przekroczeniu budżetu tokenów, a tenant po przekroczeniu dziennego budżetu dostaje odmowę.
+- **Change ID:** token-budgets
+- **PRD refs:** MS-11 (zadanie 11.11)
+- **Prerequisites:** S-04, S-09, S-10, S-22
+- **Parallel with:** S-11, S-17, S-24, S-14
 - **Blockers:** —
-- **Zakres:** zadanie 7.2. Limit żądań przeszedł do S-10, a idempotencja do S-06.
-- **Unknowns:** —
-- **Risk:** Przeniesione przed pierwszy endpoint rozmowy: bez tożsamości `GET` rozmowy pokazuje ją każdemu, kto zna identyfikator, a zwrot może zatwierdzić każdy.
-- **Status:** done
-
-### S-03: Rozmowa ze strumieniem
-
-- **Outcome:** pracownik widzi tokeny, wywołania narzędzi i odpowiedź końcową na żywo, a zamknięcie karty przerywa bieg modelu; druga wiadomość w trakcie biegu dostaje `409 THREAD_BUSY`.
-- **Change ID:** streamed-conversation
-- **PRD refs:** MS-05
-- **Prerequisites:** S-02, S-09
-- **Parallel with:** S-08, S-10
-- **Blockers:** —
-- **Zakres dodatkowy (2026-12-05):** port `ThreadLease` i adapter w pamięci (zadanie 4.3), którego wymaga zadanie 7.4.
 - **Unknowns:**
-  - Czy kształt elementów strumienia (ustalenie 19 głównego planu) jest taki sam u dostawców innych niż ten, na którym go sprawdzono? — Owner: team. Block: no.
-- **Risk:** Rozłączenie wykrywa tylko `res.on("close")` (ustalenie 13); test i sprawdzenie ręczne obejmują zamknięcie połączenia.
-- **Status:** done
+  - Wartości budżetów (T16: wartości startowe jako ostrzeżenia, progi z danych po 2 tygodniach ruchu). — Owner: PM i osoba od kosztów. Block: no.
+- **Risk:** dzienny budżet tenanta to licznik współdzielony przez instancje, jak limit żądań z S-10; bez Postgresa liczy tylko jedna instancja.
+- **Status:** proposed
 
-### S-04: Pamięć rozmowy
+### S-17: Ochrona przed wyciekiem promptu
 
-- **Outcome:** pracownik kontynuuje rozmowę, a agent pamięta wcześniejsze wiadomości, także po restarcie aplikacji.
-- **Change ID:** persistent-conversation-memory
-- **PRD refs:** MS-06
-- **Prerequisites:** S-03, Postgres uruchomiony przez `npm run db:up`
-- **Parallel with:** S-08, S-10
+- **Outcome:** prośba o prompt systemowy nie ujawnia ani promptu, ani canary, a odpowiedź z canary jest zatrzymana przed klientem.
+- **Change ID:** prompt-leak-guard
+- **PRD refs:** MS-15 (reszta zadania 11.8)
+- **Prerequisites:** S-05, S-13
+- **Parallel with:** S-11, S-12, S-24, S-15
 - **Blockers:** —
-- **Zakres dodatkowy (2026-12-05):** lease i magazyn idempotencji w Postgresie (zadanie 4.3), `statement_timeout` (część zadania 11.27), pierwsze testy integracyjne (`npm run test:integration`).
 - **Unknowns:** —
-- **Risk:** Pierwszy wycinek z Postgresem; wprowadza bazę dopiero wtedy, gdy jest potrzebna (najpierw `MemorySaver`, potem `PostgresSaver`).
-- **Status:** done
+- **Risk:** 11.8 dopisuje przypadki do evali (8.1, 10.8), więc idzie po `S-13`; canary nie może trafić do trace'ów i logów bez redakcji.
+- **Status:** proposed
 
-### S-05: Odpowiedź z bazy wiedzy
+### S-24: Dashboard, alerty i runbook
 
-- **Outcome:** pracownik pyta o treść z bazy wiedzy i dostaje odpowiedź z identyfikatorem cytowanego źródła, sprawdzonym w kodzie; instancja z nieaktualnym indeksem nie przyjmuje ruchu (`/v1/ready` → 503).
-- **Change ID:** knowledge-base-answers
-- **PRD refs:** MS-07
-- **Prerequisites:** S-04, pliki Markdown bazy wiedzy w repozytorium
-- **Parallel with:** S-06, S-08, S-10
+- **Outcome:** zespół ma dashboard z opóźnieniem, kosztem i błędami modelu, alerty na awarię dostawcy i koszt oraz runbook z krokami dla każdego alertu.
+- **Change ID:** dashboard-alerts-runbook
+- **PRD refs:** MS-17 (zadanie 11.20)
+- **Prerequisites:** S-22
+- **Parallel with:** S-11, S-12, S-17, S-14
 - **Blockers:** —
-- **Zakres dodatkowy (2026-12-05):** wersja indeksu i manifest z `/v1/ready` (zadanie 11.4, z M-2), fragmenty owinięte jako dane (część zadania 11.8, z M-2), `validateCitations` (zadanie 5.4), zadania 10.6 i 11.2.
 - **Unknowns:**
-  - ~~Który model embeddingów jest domyślny i jaki z tego wynika wymiar kolumny wektora? — Owner: user. Block: no.~~ Rozstrzygnięte 2026-12-03 (F-02): wartości domyślnej nie ma. `EMBEDDING_MODEL` i `EMBEDDING_DIMENSIONS` są wymagane, a `.env.example` podaje `openai:text-embedding-3-small` i 1536.
-  - ~~Jak trzymać wersję indeksu o innym wymiarze wektora: osobna tabela czy indeks częściowy? — Owner: team. Block: no.~~ Rozstrzygnięte 2026-12-05 (`knowledge-base-answers`): indeks częściowy. Kolumna `embedding` ma typ `vector` bez wymiaru, a każda wersja dostaje własny indeks HNSW na wyrażeniu `embedding::vector(<d>)` z predykatem `index_version = '<v>'` (migracja `002_index_versions`).
-- **Risk:** Treść bazy wiedzy trafia do kontekstu agenta, który w S-06 dostaje narzędzie zwrotu; owijanie dokumentów i reguła zwrotu z S-06 zamykają tę drogę wstrzyknięcia.
-- **Status:** done
+  - Progi alertów (T16). — Owner: PM i osoba od kosztów. Block: no.
+  - Gdzie działa Grafana i Prometheus poza lokalnym `docker compose` (T5). — Owner: firma. Block: no.
+- **Risk:** dashboard opisuje metryki z `S-22` i późniejszych wycinków; alerty z progami bez danych startują jako ostrzeżenia, żeby nie budzić ludzi bez powodu.
+- **Status:** proposed
 
-### S-06: Zwrot z zatwierdzeniem
+### S-26: Obraz Dockera i CI/CD
 
-- **Outcome:** osoba z rolą `support:agent` widzi zwrot zaproponowany przez agenta powyżej limitu i może go odrzucić. Zatwierdzić albo zmienić kwotę może tylko osoba z rolą `refund:approve` (ADR 0004). Bieg wznawia się po decyzji, zwrot wykonuje się dokładnie raz, a decyzja trafia do trwałego audytu.
-- **Change ID:** refund-with-approval
-- **PRD refs:** MS-08
-- **Prerequisites:** S-04, S-09
-- **Parallel with:** S-05, S-07, S-08, S-10
+- **Outcome:** zespół wdraża obraz z GHCR uruchamiany samymi zmiennymi środowiskowymi, a zmiana dostawcy modelu nie wymaga przebudowy obrazu; publikacja obrazu idzie po zielonych testach, evalach i smoke teście.
+- **Change ID:** docker-and-cicd
+- **PRD refs:** MS-18 (zadania 10.9, 11.21)
+- **Prerequisites:** F-01, S-13, S-22
+- **Parallel with:** S-11, S-12, S-17, S-24, S-15
 - **Blockers:** —
-- **Zakres dodatkowy (2026-12-05):** uprawnienia (zadanie 10.3), zwrot poniżej limitu tylko na polecenie pracownika (część zadania 11.15, T3, z M-2), idempotencja (zadanie 7.3), trwały audyt (zadanie 10.2), odrzucony zwrot i zgodność czekających zatwierdzeń (zadanie 11.24), zwrot przy ponowieniu i warunek w chwili zapisu (zadanie 11.25), sprawdzenie `REFUND_EXECUTED` w `finalizeSupportAnswer` (zadanie 11.26). Testy wyścigów: podwójne zatwierdzenie, ponowienie po pełnym zwrocie, dwa równoległe zwroty (RF2, RF19, RF20).
-- **Unknowns:** —
-- **Risk:** Jedyna akcja nieodwracalna. Wszystkie oceny z `docs/oceny/` wskazały okno, w którym zwrot działał bez tożsamości, audytu i idempotencji; ten wycinek je zamyka. Wyścigu nie pokaże `curl`, tylko test.
-- **Status:** done
+- **Unknowns:**
+  - Środowisko docelowe wdrożenia (T5: Cloud Run i Cloud SQL w UE). — Owner: firma. Block: no (obraz i GHCR go nie wymagają).
+  - Przebudowa indeksu przy wdrożeniu (T15). — Owner: team. Block: no.
+- **Risk:** 11.21 używa bramki evali (8.3) i `/metrics` (11.3) w smoke teście; migracje idą przez `npm run db:setup`, nie przy starcie, więc obraz potrzebuje osobnego kroku migracji.
+- **Status:** proposed
 
-### S-07: Triage ticketu
+### S-25: Retencja danych i usuwanie rozmów
 
-- **Outcome:** pracownik uruchamia triage ticketu i dostaje szkic odpowiedzi albo eskalację do człowieka z przerwaniem grafu.
-- **Change ID:** ticket-triage
-- **PRD refs:** MS-09
+- **Outcome:** pracownik usuwa swoją rozmowę, a rozmowy starsze niż okres retencji znikają same; audyt zostaje według decyzji o retencji.
+- **Change ID:** data-retention
+- **PRD refs:** MS-18 (zadanie 11.17)
+- **Prerequisites:** S-04
+- **Parallel with:** S-23, S-19, S-20, S-27
+- **Blockers:** —
+- **Unknowns:**
+  - Okresy retencji rozmów i audytu oraz usuwanie danych pracownika (T7). — Owner: dział prawny. Block: yes.
+- **Risk:** usuwanie checkpointów musi brać lease wątku, żeby nie skasować rozmowy w trakcie biegu; bez decyzji T7 każda wartość retencji byłaby zgadywaniem.
+- **Status:** blocked
+
+### S-23: Feedback użytkownika
+
+- **Outcome:** pracownik ocenia odpowiedź, a ocena trafia do LangSmith przy biegu i wersji promptu, więc zespół porównuje warianty.
+- **Change ID:** user-feedback
+- **PRD refs:** MS-17 (zadanie 11.16)
+- **Prerequisites:** S-08, S-14
+- **Parallel with:** S-25, S-19, S-20, S-27
+- **Blockers:** —
+- **Unknowns:**
+  - Jak długo trzymamy feedback z komentarzem pracownika (T7). — Owner: dział prawny. Block: yes.
+  - Ocena online na próbce ruchu (T8, po T7). — Owner: team i osoba od kosztów. Block: no.
+- **Risk:** komentarz pracownika może zawierać dane klienta, więc idzie przez `redactText`; T7 wskazuje ten wycinek wprost („przed zadaniami 11.16 i 11.17”).
+- **Status:** blocked
+
+### S-15: Podział po nagłówkach i wyszukiwanie hybrydowe
+
+- **Outcome:** pracownik znajduje fragment po nazwie własnej albo kodzie błędu, którego samo wyszukiwanie wektorowe nie znajdowało; hybryda włącza się flagą rolloutu.
+- **Change ID:** heading-chunks-and-hybrid
+- **PRD refs:** MS-14 (zadania 11.6, 11.7)
+- **Prerequisites:** S-13, S-14, S-22
+- **Parallel with:** S-17, S-24, S-26
+- **Blockers:** —
+- **Unknowns:**
+  - BM25 i polski stemmer (T1: decyzja po pomiarze w 11.6). — Owner: team. Block: no.
+- **Risk:** nowy podział to nowa wersja indeksu (`v2`) i ponowna indeksacja; poprawę trzeba zmierzyć evalami z `S-13`, a nie jednym ręcznym pytaniem.
+- **Status:** proposed
+
+### S-16: Rerank z fallbackiem
+
+- **Outcome:** pracownik dostaje trafniejsze źródła po reranku, a awaria rerankera nie psuje odpowiedzi; reranker stoi za portem, bez wiązania z jednym dostawcą.
+- **Change ID:** rerank-with-fallback
+- **PRD refs:** MS-14 (zadanie 11.9)
+- **Prerequisites:** S-15
+- **Parallel with:** S-19, S-20, S-21, S-27
+- **Blockers:** —
+- **Unknowns:**
+  - Cross-encoder czy reranker LLM (T2: decyzja po pomiarze w 11.9). — Owner: team. Block: no.
+- **Risk:** rerank dokłada wywołanie modelu i opóźnienie do każdego wyszukiwania; fallback i flaga muszą działać przed włączeniem dla wszystkich.
+- **Status:** proposed
+
+### S-19: Subagent badawczy
+
+- **Outcome:** pracownik dostaje odpowiedź na złożone pytanie zebraną przez subagenta badawczego, z cytowaniami ze źródeł tej tury.
+- **Change ID:** research-subagent
+- **PRD refs:** MS-16 (zadanie 11.13, ADR 0007)
 - **Prerequisites:** S-05
-- **Parallel with:** S-06, S-08, S-10
+- **Parallel with:** S-13, S-22, S-14, S-20, S-27
 - **Blockers:** —
 - **Unknowns:** —
-- **Risk:** Jedyny jawny graf `StateSchema`; szkic odpowiedzi korzysta z retrievera z S-05, więc idzie po nim.
-- **Status:** done
+- **Risk:** subagent ma własne limity i źródła, które muszą przejść walidację cytowań głównego agenta; 11.13 korzysta z narzędzia z 11.12, więc wersja w uproszczeniu, gdy `S-22` jeszcze nie weszło.
+- **Status:** ready
 
-### S-10: Odporność i ochrona w biegu agenta
+### S-20: Serwer MCP
 
-- **Outcome:** pracownik dostaje odpowiedź mimo chwilowej awarii modelu (ponowienia, opcjonalnie model zapasowy), dane osobowe nie trafiają do modelu, a zbyt częste żądania dostają odmowę.
-- **Change ID:** agent-guardrails
-- **PRD refs:** MS-10
-- **Prerequisites:** S-02, F-02
-- **Parallel with:** S-03, S-04, S-05, S-06, S-07, S-08, S-09
+- **Outcome:** zewnętrzny klient MCP przeszukuje bazę wiedzy przez narzędzie serwera MCP tego szablonu.
+- **Change ID:** mcp-server
+- **PRD refs:** MS-16 (zadanie 11.14)
+- **Prerequisites:** S-05
+- **Parallel with:** S-13, S-22, S-14, S-19, S-27
 - **Blockers:** —
-- **Zakres:** middleware PII, ponawiania i modelu zapasowego (zadanie 5.3), limit żądań (zadanie 10.4, z dawnego S-09), model zagrożeń w `docs/THREAT-MODEL.md`. Limity wywołań przeszły do S-02.
+- **Unknowns:**
+  - Transport MCP przez HTTP (T13: nie teraz, stdio). — Owner: team. Block: no.
+- **Risk:** serwer udostępnia bazę wiedzy poza API z kluczem, więc nie może omijać tożsamości ani zwracać dokumentów spoza tenanta.
+- **Status:** ready
+
+### S-21: Klient MCP
+
+- **Outcome:** agent używa narzędzi z zewnętrznego serwera MCP z listy dozwolonych i z limitem czasu, a zwrot po ich wyniku czeka na zatwierdzenie.
+- **Change ID:** mcp-client
+- **PRD refs:** MS-16 (reszta zadania 11.15)
+- **Prerequisites:** S-06, S-20
+- **Parallel with:** S-16, S-19, S-27
+- **Blockers:** —
+- **Unknowns:**
+  - Który zewnętrzny serwer MCP posłuży do sprawdzenia ręcznego. — Owner: team. Block: no.
+- **Risk:** wynik narzędzia MCP jest niezaufany: `untrustedToolNames` z M-1 musi objąć każde narzędzie MCP, inaczej treść z zewnątrz może zlecić zwrot bez zgody; testy używają serwera z `S-20`.
+- **Status:** proposed
+
+### S-27: LangGraph Studio
+
+- **Outcome:** zespół otwiera graf agenta i graf triage w LangGraph Studio i przechodzi bieg krok po kroku.
+- **Change ID:** langgraph-studio
+- **PRD refs:** MS-18 (zadanie 9.1)
+- **Prerequisites:** S-07
+- **Parallel with:** S-13, S-22, S-14, S-19, S-20
+- **Blockers:** —
 - **Unknowns:** —
-- **Risk:** Kolejność middleware decyduje o tym, czy fallback w ogóle się uruchamia (ustalenia 1–2 głównego planu); błąd jest cichy, więc test sprawdza kolejność, a sprawdzenie ręczne obejmuje zły klucz modelu.
-- **Status:** done
+- **Risk:** Studio buduje rdzeń z `platformManagedPersistence`, więc wejście nie może omijać granic modułów ani wymagać Nest.
+- **Status:** ready
+
+### S-28: `AGENTS.md` i dokumentacja
+
+- **Outcome:** agent piszący kod czyta `AGENTS.md` z poleceniami i granicami modułów, a zespół ma aktualną dokumentację z mapą wzorców agentowych.
+- **Change ID:** agents-md-and-docs
+- **PRD refs:** MS-18 (zadania 9.2, 11.22)
+- **Prerequisites:** S-16, S-19
+- **Parallel with:** S-21, S-27
+- **Blockers:** —
+- **Unknowns:** —
+- **Risk:** mapa wzorców opisuje rerank (11.9) i subagenta (11.13), więc idzie po nich; README ma dziś nieaktualną ścieżkę `src/http/`.
+- **Status:** proposed
 
 ## Backlog Handoff
 
-| Roadmap ID | Change ID                      | Suggested issue title                                            | Ready for `/10x-plan` | Notes                                                |
-| ---------- | ------------------------------ | ---------------------------------------------------------------- | --------------------- | ---------------------------------------------------- |
-| F-01       | nest-app-skeleton              | Szkielet NestJS z health check, konfiguracją i filtrem błędów    | done                  | Archiwum `2026-12-03-nest-app-skeleton`              |
-| F-02       | swappable-model-provider       | Wymienny dostawca modelu czatu i embeddingów                     | done                  | Archiwum `2026-12-03-swappable-model-provider`       |
-| S-00       | foundation-tests               | Testy automatyczne dla szkieletu Nest i wymiennego modelu        | done                  | Archiwum `2026-12-05-foundation-tests`               |
-| S-01       | first-model-reply              | `POST /v1/chat` z odpowiedzią modelu i kosztem                   | done                  | Archiwum `2026-12-05-first-model-reply`              |
-| S-08       | langsmith-tracing              | Trace'y w LangSmith z anonimizacją i `requestId`                 | done                  | Archiwum `2026-12-05-langsmith-tracing`              |
-| S-02       | agent-ticket-lookup            | Agent z narzędziem `get_ticket` i limitami wywołań               | done                  | Archiwum `2026-12-05-agent-ticket-lookup`            |
-| S-09       | api-auth                       | Klucz API i tożsamość                                            | done                  | Archiwum `2026-12-05-api-auth`                       |
-| S-03       | streamed-conversation          | Rozmowa ze strumieniem SSE, lease i przerwaniem                  | done                  | Archiwum `2026-12-05-streamed-conversation`          |
-| S-04       | persistent-conversation-memory | Pamięć rozmowy w Postgresie                                      | done                  | Archiwum `2026-12-05-persistent-conversation-memory` |
-| S-05       | knowledge-base-answers         | RAG z wersją indeksu, dokumentami jako danymi i cytowaniami      | done                  | Archiwum `2026-12-05-knowledge-base-answers`         |
-| S-06       | refund-with-approval           | Zwrot z zatwierdzeniem, audytem, idempotencją i testami wyścigów | done                  | Archiwum `2026-12-06-refund-with-approval`           |
-| S-07       | ticket-triage                  | Graf triage z eskalacją                                          | done                  | Archiwum `2026-12-06-ticket-triage`                  |
-| S-10       | agent-guardrails               | PII, ponawianie, model zapasowy, limit żądań, model zagrożeń     | yes                   | Run `/10x-new-plan agent-guardrails <intencja>`      |
+| Roadmap ID | Change ID                 | Suggested issue title                                              | Ready for `/10x-plan` | Notes                                    |
+| ---------- | ------------------------- | ------------------------------------------------------------------ | --------------------- | ---------------------------------------- |
+| S-13       | eval-runs                 | Evale z datasetem w LangSmith i bramką w CI                        | yes                   | Gwiazda przewodnia. Run `/10x-new-plan eval-runs <intencja>` |
+| S-22       | metrics-and-usage         | Metryki Prometheus i zdarzenie `usage` w strumieniu                | yes                   | Run `/10x-new-plan metrics-and-usage <intencja>` |
+| S-14       | prompt-versions           | Wersje promptów w metadanych biegów                                | yes                   | Run `/10x-new-plan prompt-versions <intencja>` |
+| S-11       | model-circuit-breaker     | Circuit breaker modelu                                             | no                    | Po `S-22`                                |
+| S-12       | token-budgets             | Budżety tokenów na bieg i na dzień tenanta                         | no                    | Po `S-22`                                |
+| S-17       | prompt-leak-guard         | Canary i ochrona przed wyciekiem promptu                           | no                    | Po `S-13`                                |
+| S-24       | dashboard-alerts-runbook  | Dashboard, alerty i runbook                                        | no                    | Po `S-22`                                |
+| S-26       | docker-and-cicd           | Obraz Dockera i publikacja w GHCR z CI/CD                          | no                    | Po `S-13` i `S-22`                       |
+| S-25       | data-retention            | Retencja danych i usuwanie rozmów                                  | no                    | Czeka na T7                              |
+| S-23       | user-feedback             | Feedback użytkownika w LangSmith                                   | no                    | Czeka na T7; po `S-14`                   |
+| S-15       | heading-chunks-and-hybrid | Podział po nagłówkach i wyszukiwanie hybrydowe                     | no                    | Po `S-13`, `S-14`, `S-22`                |
+| S-16       | rerank-with-fallback      | Rerank z fallbackiem za flagą                                      | no                    | Po `S-15`                                |
+| S-19       | research-subagent         | Subagent badawczy jako narzędzie                                   | yes                   | Run `/10x-new-plan research-subagent <intencja>` |
+| S-20       | mcp-server                | Serwer MCP z wyszukiwaniem w bazie wiedzy                          | yes                   | Run `/10x-new-plan mcp-server <intencja>` |
+| S-21       | mcp-client                | Klient MCP z listą dozwolonych narzędzi                            | no                    | Po `S-20`                                |
+| S-27       | langgraph-studio          | LangGraph Studio dla grafów agenta i triage                        | yes                   | Run `/10x-new-plan langgraph-studio <intencja>` |
+| S-28       | agents-md-and-docs        | `AGENTS.md`, dokumentacja i mapa wzorców                           | no                    | Po `S-16` i `S-19`                       |
 
 ## Open Roadmap Questions
 
-1. ~~**Który model embeddingów jest domyślny?** Od tego zależy wymiar wektora w migracji indeksu. — Owner: user. Block: S-05.~~ Rozstrzygnięte 2026-12-03 (F-02): wartości domyślnej nie ma. `EMBEDDING_MODEL` i `EMBEDDING_DIMENSIONS` są wymagane, a `.env.example` podaje `openai:text-embedding-3-small` i 1536.
-2. ~~**Czy piszemy testy?**~~ Rozstrzygnięte 2026-12-05: tak, testy automatyczne w każdym wycinku; F-01 i F-02 dostają je w S-00.
+1. **T7: Okresy retencji rozmów, audytu i feedbacku** — Owner: dział prawny. Block: S-25, S-23.
+2. **T16: Progi budżetów tokenów i alertów** — Owner: PM i osoba od kosztów. Block: — (S-12 i S-24 startują z wartościami jako ostrzeżenia).
+3. **T5: Środowisko docelowe wdrożenia** — Owner: firma. Block: roadmap-wide przed pierwszym wdrożeniem; nie blokuje S-26 (obraz i GHCR).
+4. **T15: Przebudowa indeksu przy wdrożeniu** — Owner: team. Block: — (przed pierwszym wdrożeniem).
+5. **T29: Klasa ryzyka AI Act i umowa powierzenia z dostawcą modelu** — Owner: dział prawny. Block: roadmap-wide przed wdrożeniem z danymi klientów.
+6. **T28: Redakcja PII w grafie triage** — Owner: team. Block: — (przed triage na danych prawdziwych klientów).
+7. **T30: Limit żądań na tenanta albo globalny** — Owner: team. Block: — (przed wdrożeniem z więcej niż jednym klientem API).
 
 ## Parked
 
-- **Odporność na awarie dostawcy: circuit breaker i budżety tokenów (etap 11)** — Why parked: zakres M-2, szkic w `context/foundation/roadmap-m2-draft.md`.
-- **Ewaluacje z bramką w CI i przypadkami złośliwymi (etap 12)** — Why parked: zakres M-2, szkic w `context/foundation/roadmap-m2-draft.md`.
-- **Wersje promptów (etap 13)** — Why parked: zakres M-2. Wersja indeksu przeszła do S-05.
-- **Lepszy retrieval: podział po nagłówkach, hybryda, rerank (etap 14)** — Why parked: zakres M-2, szkic w `context/foundation/roadmap-m2-draft.md`.
-- **Canary i ochrona przed wyciekiem promptu (etap 15)** — Why parked: zakres M-2. Dokumenty jako dane przeszły do S-05, a zwrot tylko na polecenie pracownika do S-06.
-- **Subagent badawczy, serwer i klient MCP (etap 16)** — Why parked: zakres M-2, szkic w `context/foundation/roadmap-m2-draft.md`.
-- **Metryki, zdarzenie `usage`, feedback, dashboard (etap 17)** — Why parked: zakres M-2, szkic w `context/foundation/roadmap-m2-draft.md`.
-- **Retencja danych, Docker, CI/CD, Studio, dokumentacja (etap 18)** — Why parked: zakres M-2, szkic w `context/foundation/roadmap-m2-draft.md`.
-- **Sprawdzanie ręczne na drugim dostawcy modelu** — Why parked: decyzja z 2026-12-03; sprawdzamy ręcznie jednego dostawcę, a pozostałe ścieżki sprawdzają testy z S-00.
+- **Pozostałe zadania głównego planu: 11.18, 11.19, 11.23, reszta 11.26 i reszta 11.27** — Why parked: plan alternatywny, sekcja „Dalej”: bierzemy, gdy będą potrzebne.
+- **Ocena online na próbce ruchu (T8)** — Why parked: po T7 i 2 tygodniach ruchu.
+- **MCP przez HTTP (T13)** — Why parked: nie teraz, dopóki nie ma konsumenta.
+- **Sprawdzanie ręczne na drugim dostawcy modelu** — Why parked: decyzja z 2026-12-03; sprawdzamy ręcznie jednego dostawcę, a pozostałe ścieżki sprawdzają testy.
 - **Frontend** — Why parked: szablon udostępnia tylko API.
 
 ## Milestone History
+
+- **M-1: Działający agent obsługi na NestJS** (`working-support-agent-on-nest`) — closed 2026-12-06. Agent obsługi na NestJS u wymiennego dostawcy: narzędzia, baza wiedzy z cytowaniami, pamięć w Postgresie, zwrot z zatwierdzeniem, triage, ochrona biegu i model zagrożeń; 13/13 elementów `done`.
 
 ## Done
 
