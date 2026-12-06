@@ -604,9 +604,9 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [x] 2.1 Kontrakt na `InMemoryAuditLog` i testy triage przechodzą: `npm test`
-- [x] 2.2 Kontrakt na `PgAuditLog` i migracja `005_audit_events` przechodzą: `npm run test:integration`
-- [x] 2.3 Typy i lint: `npm run typecheck && npm run lint`
+- [x] 2.1 Kontrakt na `InMemoryAuditLog` i testy triage przechodzą: `npm test` — 30cdaad
+- [x] 2.2 Kontrakt na `PgAuditLog` i migracja `005_audit_events` przechodzą: `npm run test:integration` — 30cdaad
+- [x] 2.3 Typy i lint: `npm run typecheck && npm run lint` — 30cdaad
 
 #### Manual
 
@@ -616,9 +616,9 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [ ] 3.1 Testy workflow (RF19, RF20), predykatu, kontekstu i narzędzia przechodzą: `npm test`
-- [ ] 3.2 Test architektury przechodzi bez wyjątków dla nowych plików: `npm test`
-- [ ] 3.3 Typy i lint: `npm run typecheck && npm run lint`
+- [x] 3.1 Testy workflow (RF19, RF20), predykatu, kontekstu i narzędzia przechodzą: `npm test`
+- [x] 3.2 Test architektury przechodzi bez wyjątków dla nowych plików: `npm test`
+- [x] 3.3 Typy i lint: `npm run typecheck && npm run lint`
 
 ### Phase 4: HITL w agencie
 
