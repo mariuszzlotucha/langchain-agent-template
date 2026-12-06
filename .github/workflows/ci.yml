@@ -138,15 +138,33 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # The provider key of MODEL, JUDGE_MODEL and EMBEDDING_MODEL is checked by loadEnv in `npm run evals`.
+      # Also the provider key of each model spec (`<provider>:<model>`), as src/models/providers.ts maps it: loadEnv
+      # would catch a missing one too, but later and without naming the secret store.
       - name: Check eval secrets and variables
         env:
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           missing=0
           for name in LANGSMITH_API_KEY MODEL JUDGE_MODEL EMBEDDING_MODEL EMBEDDING_DIMENSIONS; do
             if [ -z "${!name}" ]; then
               echo "::error::$name is not set: add it to the repository secrets (keys) or variables (models), see evals/README.md"
+              missing=1
+            fi
+          done
+          for model in MODEL JUDGE_MODEL EMBEDDING_MODEL; do
+            spec="${!model}"
+            [ -z "$spec" ] && continue
+            case "${spec%%:*}" in
+              openai) key=OPENAI_API_KEY ;;
+              anthropic) key=ANTHROPIC_API_KEY ;;
+              openrouter) key=OPENROUTER_API_KEY ;;
+              *) echo "::error::$model has an unknown provider in \"$spec\" (expected openai:, anthropic: or openrouter:)"; missing=1; continue ;;
+            esac
+            if [ -z "${!key}" ]; then
+              echo "::error::$key is not set but $model=$spec needs it: add it to the repository secrets (and Dependabot secrets), see evals/README.md"
               missing=1
             fi
           done

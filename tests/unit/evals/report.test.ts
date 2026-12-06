@@ -59,7 +59,8 @@ describe("formatReport", () => {
     const scores = { must_cite: [1, 0] };
     const report = formatReport(scores, thresholds, checkThresholds(scores, thresholds));
     expect(cells(report, "must_cite")).toEqual(["must_cite", "0.50", "0.90", "FAIL"]);
-    expect(cells(report, "groundedness")).toEqual(["groundedness", "—", "0.80", "FAIL"]);
+    // The gate counts a thresholded key without scores as 0, and the table shows that.
+    expect(cells(report, "groundedness")).toEqual(["groundedness", "0.00", "0.80", "FAIL"]);
     expect(report).toMatch(/gate: FAIL$/);
   });
 });

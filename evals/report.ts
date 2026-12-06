@@ -26,7 +26,8 @@ function mean(values: readonly number[] | undefined): number | undefined {
 /**
  * Table with one row per key (thresholded keys first, then the others by name): key, mean with
  * two decimals, threshold and result. A key without a threshold has `—` in both last columns; a
- * thresholded key is `FAIL` when it is in `gate.failures`. The last line is the gate result.
+ * thresholded key is `FAIL` when it is in `gate.failures`, and without scores shows the mean `0.00`
+ * the gate uses. The last line is the gate result.
  */
 export function formatReport(
   scores: Readonly<Record<string, readonly number[]>>,
@@ -45,7 +46,8 @@ export function formatReport(
     const threshold = thresholds[key];
     return [
       key,
-      value === undefined ? NONE : value.toFixed(2),
+      // A thresholded key without scores counts as 0 in the gate: show that, not `—`.
+      value === undefined ? (threshold === undefined ? NONE : (0).toFixed(2)) : value.toFixed(2),
       threshold === undefined ? NONE : threshold.toFixed(2),
       threshold === undefined ? NONE : failed.has(key) ? "FAIL" : "PASS",
     ];
