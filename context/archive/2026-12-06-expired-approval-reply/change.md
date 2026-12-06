@@ -1,10 +1,10 @@
 ---
 change_id: expired-approval-reply
 title: Prawdziwa odpowiedź modelu po wygaśnięciu zatwierdzenia zwrotu
-status: impl_reviewed
+status: archived
 created: 2026-12-06
 updated: 2026-12-06
-archived_at: null
+archived_at: 2026-12-06T18:51:32Z
 ---
 
 ## Notes
