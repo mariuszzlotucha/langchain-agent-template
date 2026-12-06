@@ -469,6 +469,148 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     ]);
   });
 
+  it("answers the run error, not APPROVAL_EXPIRED, when the expired resume fails, audited once as expired with errorCode", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    // The rejected call never reaches the tool: the model after the rejection fails instead.
+    model.respond(new Error("provider down"));
+
+    const res = await decide(interruptId, { type: "approve" }, "key-expired-error-1");
+
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    const { code } = ((await res.json()) as ErrorBody).error;
+    expect(code).not.toBe("APPROVAL_EXPIRED");
+    expect(await refunds()).toEqual([]);
+    const decided = (await audit()).filter((entry) => entry.type === "approval.decided");
+    expect(decided.map((entry) => entry.details)).toEqual([
+      expect.objectContaining({
+        interruptId,
+        decision: "approve",
+        outcome: "expired",
+        errorCode: code,
+      }),
+    ]);
+    const toolMessage = model.calls
+      .at(-1)
+      ?.messages.find((m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1");
+    expect(toolMessage?.text).toBe(EXPIRED_REJECT_MESSAGE);
+  });
+
+  it("answers 409 APPROVAL_EXPIRED, not INVALID_DECISION, to an edit of a locked argument after 169 h", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    model.respondWithTools([answerCall("Sprawa wymaga ręcznej weryfikacji.")]);
+
+    const res = await decide(
+      interruptId,
+      { type: "edit", args: { ticketId: "T-1003" } },
+      "key-expired-edit-1",
+    );
+
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("APPROVAL_EXPIRED");
+    expect(await refunds()).toEqual([]);
+    const entries = await audit();
+    expect(entries.map((entry) => entry.details)).toEqual([
+      expect.objectContaining({ interruptId, decision: "edit", outcome: "expired" }),
+    ]);
+    expect(entries[0]?.details).not.toHaveProperty("editedArgs");
+    expect(entries[0]?.details).not.toHaveProperty("rejectedArgs");
+    expect(entries[0]?.details).not.toHaveProperty("errorCode");
+    expect(await pendingApprovals()).toEqual([]);
+  });
+
+  it("gives the model EXPIRED_REJECT_MESSAGE, not the employee's message, for a reject after 169 h", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    model.respondWithTools([answerCall("Sprawa wymaga ręcznej weryfikacji.")]);
+
+    const message = "Najpierw sprawdź zwrot w banku.";
+    const res = await decide(
+      interruptId,
+      { type: "reject", message },
+      "key-expired-reject-1",
+      agentOnly(),
+    );
+
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("APPROVAL_EXPIRED");
+    const toolMessage = model.calls
+      .at(-1)
+      ?.messages.find((m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1");
+    expect(toolMessage?.text).toBe(EXPIRED_REJECT_MESSAGE);
+    expect(JSON.stringify(model.calls.at(-1)?.messages)).not.toContain(message);
+    expect((await audit()).at(-1)?.details).toMatchObject({
+      decision: "reject",
+      outcome: "expired",
+    });
+  });
+
+  it("audits a resume that fails on the refund write as failed after a successful ticket read without the refund", async () => {
+    // `recordRefund` throws, so nothing is recorded; `findById` keeps working, so the refund check
+    // reads the ticket and finds no refund (not the read-error branch).
+    const seeded = new InMemoryTicketRepository(seedTickets(TENANT));
+    let failWrites = false;
+    let readsAfterWriteFailure = 0;
+    let writeFailed = false;
+    const tickets: TicketRepository = {
+      findById: async (tenantId, ticketId) => {
+        const ticket = await seeded.findById(tenantId, ticketId);
+        if (writeFailed) readsAfterWriteFailure += 1;
+        return ticket;
+      },
+      recordRefund: async (...args) => {
+        if (failWrites) {
+          writeFailed = true;
+          throw new Error("ticket store down");
+        }
+        return seeded.recordRefund(...args);
+      },
+    };
+    await start({ tickets });
+    const interruptId = await proposeRefund();
+    failWrites = true;
+
+    const res = await decide(interruptId, { type: "approve" }, "key-failed-write-1");
+
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("INTERNAL");
+    expect(writeFailed).toBe(true);
+    expect(readsAfterWriteFailure).toBeGreaterThanOrEqual(1);
+    expect(await refunds()).toEqual([]);
+    const decided = (await audit()).filter((entry) => entry.type === "approval.decided");
+    expect(decided.map((entry) => entry.details)).toEqual([
+      expect.objectContaining({ decision: "approve", outcome: "failed", errorCode: "INTERNAL" }),
+    ]);
+  });
+
+  it("accepts a new message after an expired decision instead of 409 APPROVAL_PENDING", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    model.respondWithTools([answerCall("Sprawa wymaga ręcznej weryfikacji.")]);
+    const expired = await decide(interruptId, { type: "approve" }, "key-expired-next-1");
+    expect(expired.status).toBe(409);
+    expect(((await expired.json()) as ErrorBody).error.code).toBe("APPROVAL_EXPIRED");
+    model.respondWithTools([answerCall("T-1001 jest otwarty.", "a2")]);
+
+    const res = await send("Jaki jest status T-1001?");
+
+    expect(res.status).toBe(200);
+    const events = parseSse(await res.text());
+    expect(events.map((event) => event.event)).not.toContain("approval_required");
+    expect(events.at(-1)?.event).toBe("done");
+    expect(await pendingApprovals()).toEqual([]);
+    expect(await refunds()).toEqual([]);
+  });
+
   // `awaiting_approval` uses the same `redactApprovalForView` (tests/unit/agents/approvals.test.ts):
   // with one `request_refund` per run, a decision cannot lead to a second approval in the API.
   it("redacts args.reason in the conversation view", async () => {

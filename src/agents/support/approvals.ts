@@ -56,22 +56,21 @@ export function redactApprovalForView(approval: PendingApproval): PendingApprova
 }
 
 /**
- * Approvals the conversation thread waits on now, from its checkpoint. The one source for the
- * conversation `GET`, the decision endpoint and `APPROVAL_PENDING`. `[]` when nothing waits.
+ * Approvals the conversation thread waits on now, from its checkpoint, without the proposal time:
+ * for `APPROVAL_PENDING` and the check under the decision lease. `[]` when nothing waits.
  */
 export async function getPendingApprovals(
   agent: Pick<SupportAgent, "graph">,
   config: { configurable: { thread_id: string } & Record<string, unknown> },
 ): Promise<PendingApproval[]> {
-  const snapshot = await agent.graph.getState({ configurable: config.configurable });
-  return toPendingApprovals(snapshot.tasks.flatMap((task) => task.interrupts));
+  return (await getPendingApprovalState(agent, config)).approvals;
 }
 
 /**
  * The pending approvals and the moment they were proposed: `snapshot.createdAt`, the time of the
  * checkpoint before the `tools` step, written right after the model's answer (system time, not
- * `Clock`). `null` when the thread has no checkpoint or LangGraph gives no time. Only for the
- * decision endpoint; `getPendingApprovals` stays the source where the time is not needed.
+ * `Clock`). `null` when the thread has no checkpoint or LangGraph gives no time. The decision
+ * endpoint reads it first; the conversation `GET` reads the snapshot itself.
  */
 export async function getPendingApprovalState(
   agent: Pick<SupportAgent, "graph">,

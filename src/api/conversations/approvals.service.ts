@@ -120,8 +120,8 @@ export class ApprovalsService {
    * are `INVALID_DECISION` and the approval keeps waiting.
    *
    * An approval whose checkpoint is older than `APPROVAL_TTL_HOURS` (`isApprovalExpired`, checked
-   * right after `NO_PENDING_APPROVAL`) skips `canDecide` and `editableArgs`: anyone with
-   * `support:agent` may reject, so the forced rejection bypasses no permission. It goes through the
+   * right after `NO_PENDING_APPROVAL`) is checked by `canDecide` as a `reject`, whatever the
+   * decision, and skips `editableArgs`: the forced rejection bypasses no permission. It goes through the
    * same lease, check under the lease and resume, with `EXPIRED_REJECT_MESSAGE` as a rejection
    * whatever the decision, then answers `APPROVAL_EXPIRED` (409). When that resume fails, the
    * response is the run error.
@@ -155,7 +155,7 @@ export class ApprovalsService {
       ports.clock.now(),
       env.APPROVAL_TTL_HOURS,
     );
-    if (!expired && !canDecide(identity, approval.toolName, body.type)) {
+    if (!canDecide(identity, approval.toolName, expired ? "reject" : body.type)) {
       throw new AppError("FORBIDDEN", "Forbidden");
     }
     const editedArgs =
@@ -288,7 +288,9 @@ export class ApprovalsService {
    * Whether the `request_refund` call of `approval` recorded its refund before the resume failed:
    * the ticket holds a refund with `refundIdFor(threadId, toolCallId)`. Any other tool, a missing
    * `ticketId`, `toolCallId` or ticket, and a failed read give `false`; the read error is logged,
-   * so the response keeps the resume's own error.
+   * so the response keeps the resume's own error. Known limits: when the read fails, a refund
+   * recorded before the error is still audited `failed` (its `refund.executed` entry stays the
+   * proof), and the read has no timeout of its own while the lease is held.
    */
   private async refundRecorded(
     identity: Identity,
