@@ -1,4 +1,7 @@
 import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { AIMessage, HumanMessage } from "@langchain/core/messages";
+import { fakeModel } from "@langchain/core/testing";
+import { createAgent, createMiddleware } from "langchain";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryAuditLog } from "../../../src/adapters/in-memory-audit-log.js";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
@@ -6,7 +9,11 @@ import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { ROLES } from "../../../src/domain/identity.js";
 import type { RefundPolicy } from "../../../src/domain/refund.js";
 import { createRequestRefundTool } from "../../../src/tools/request-refund.tool.js";
-import { type ToolContext, toolContextFor } from "../../../src/tools/tool-context.js";
+import {
+  type ToolContext,
+  ToolContextSchema,
+  toolContextFor,
+} from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { createRefundWorkflow } from "../../../src/workflows/refund.workflow.js";
 import { FixedClock } from "../../fakes/fixed-clock.js";
@@ -78,6 +85,51 @@ describe("request_refund", () => {
     const { tool, refunds } = setup();
     const message = await runToolViaAgent(tool, ARGS, undefined, { userMessage: "Obsłuż T-1001" });
     expect(message.text).toBe("REFUND_EXECUTED remaining=20000");
+    expect((await refunds())[0]?.approvedBy).toBe("human");
+  });
+
+  it("takes approvedBy from the original call arguments, not from edited ones", async () => {
+    const { tool, refunds } = setup();
+    // The model proposed 25000; a human edit (as HITL does) changes it to the 5000 the
+    // employee ordered. The predicate on the edited args alone would say "auto".
+    const editToOrderedAmount = createMiddleware({
+      name: "EditToOrderedAmount",
+      wrapToolCall: (request, handler) =>
+        handler({ ...request, toolCall: { ...request.toolCall, args: ARGS } }),
+    });
+    const agent = createAgent({
+      model: fakeModel()
+        .respondWithTools([
+          { name: tool.name, args: { ...ARGS, amountMinor: 25000 }, id: "call_test" },
+        ])
+        .respond(new AIMessage("done")),
+      tools: [tool],
+      middleware: [editToOrderedAmount],
+      contextSchema: ToolContextSchema,
+    });
+    await agent.invoke(
+      { messages: [{ role: "user", content: ORDER }] },
+      { context: toolContextFor(TEST_IDENTITY, TEST_REQUEST_ID) },
+    );
+    const recorded = await refunds();
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ amountMinor: 5000, approvedBy: "human" });
+  });
+
+  it("records approvedBy human when the call is no longer in the state", async () => {
+    const { tool, refunds } = setup();
+    const output: unknown = await tool.invoke(
+      { name: tool.name, args: ARGS, id: "call_test", type: "tool_call" },
+      {
+        context: toolContextFor(TEST_IDENTITY, TEST_REQUEST_ID),
+        toolCallId: "call_test",
+        // The employee's order is here, but the AIMessage with call_test is gone (e.g. summarized).
+        state: { messages: [new HumanMessage(ORDER)] },
+      } as never,
+    );
+    expect(String((output as { content?: unknown }).content ?? output)).toBe(
+      "REFUND_EXECUTED remaining=20000",
+    );
     expect((await refunds())[0]?.approvedBy).toBe("human");
   });
 
