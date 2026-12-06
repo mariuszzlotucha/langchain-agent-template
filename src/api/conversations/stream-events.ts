@@ -1,5 +1,6 @@
 import { AIMessage, AIMessageChunk, ToolMessage } from "@langchain/core/messages";
 import { z } from "zod";
+import { type RawInterrupts, toPendingApprovals } from "../../agents/support/approvals.js";
 import type { SupportStreamChunk } from "../../agents/support/stream.js";
 import { SUPPORT_ANSWER_TOOL } from "../../agents/support/support.schema.js";
 import type { SseEvent } from "../common/sse/sse-event.js";
@@ -9,18 +10,6 @@ const progressSchema = z.object({
   stage: z.string().max(40),
   detail: z.string().max(200).optional(),
 });
-
-const interruptsSchema = z.array(
-  z.object({
-    id: z.string(),
-    value: z.object({
-      actionRequests: z.array(z.object({ name: z.string() })),
-      reviewConfigs: z.array(
-        z.object({ actionName: z.string(), allowedDecisions: z.array(z.string()) }),
-      ),
-    }),
-  }),
-);
 
 const NONE: SseEvent[] = [];
 
@@ -60,25 +49,17 @@ function mapUpdates(data: unknown): SseEvent[] {
   return events;
 }
 
+/**
+ * `per_call` HITL interrupts (`toPendingApprovals`) to `approval_required`, without `args` and
+ * `description`: they carry model text. Other interrupt values map to `[]`.
+ */
 function mapInterrupts(update: unknown): SseEvent[] {
-  const parsed = interruptsSchema.safeParse(update);
-  if (!parsed.success) return NONE;
-  const events: SseEvent[] = [];
-  for (const { id, value } of parsed.data) {
-    for (const action of value.actionRequests) {
-      const config = value.reviewConfigs.find((review) => review.actionName === action.name);
-      if (!config) continue;
-      events.push({
-        type: "approval_required",
-        data: {
-          interruptId: id,
-          toolName: action.name,
-          allowedDecisions: config.allowedDecisions,
-        },
-      });
-    }
-  }
-  return events;
+  if (!Array.isArray(update)) return NONE;
+  const interrupts = update.filter(isRecord) as RawInterrupts;
+  return toPendingApprovals(interrupts).map(({ interruptId, toolName, allowedDecisions }) => ({
+    type: "approval_required",
+    data: { interruptId, toolName, allowedDecisions },
+  }));
 }
 
 /**

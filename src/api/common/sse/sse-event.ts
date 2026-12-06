@@ -1,12 +1,15 @@
+import type { PendingApproval } from "../../../agents/support/approvals.js";
 import type { FinalAnswer } from "../../../agents/support/finalize.js";
 import type { AppErrorCode } from "../../../errors/app-error.js";
 
-/** A tool call that waits for a human decision. Task 5.4 replaces it with `PendingApproval`. */
-export interface ApprovalRequired {
-  interruptId: string;
-  toolName: string;
-  allowedDecisions: string[];
-}
+/**
+ * A tool call that waits for a human decision: `PendingApproval` without `args` and
+ * `description`, which carry model text. The client reads them from the conversation `GET`.
+ */
+export type ApprovalRequired = Pick<
+  PendingApproval,
+  "interruptId" | "toolName" | "allowedDecisions"
+>;
 
 /**
  * `token` events carry raw model text before the answer is validated; `final` replaces them with

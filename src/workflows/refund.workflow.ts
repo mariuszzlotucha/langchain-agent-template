@@ -1,11 +1,19 @@
 import { entrypoint, type RetryPolicy, task } from "@langchain/langgraph";
-import { evaluateRefund, type RefundPolicy, type RefundRejectionReason } from "../domain/refund.js";
+import {
+  evaluateRefund,
+  matchStoredRefund,
+  type RefundPolicy,
+  type RefundRejectionReason,
+} from "../domain/refund.js";
 import { type Refund, remainingRefundableMinor, type Ticket } from "../domain/ticket.js";
 import type { AuditEntry, AuditLog } from "../ports/audit-log.js";
 import type { Clock } from "../ports/clock.js";
 import type { TicketRepository } from "../ports/ticket-repository.js";
 
-/** One refund the tool asks for; `refundId` is the tool call id, so a retry has the same id. */
+/**
+ * One refund the tool asks for. `refundId` comes from the thread and the tool call id
+ * (`refundIdFor`), so a retry of the same call has the same id.
+ */
 export interface RefundRequest {
   tenantId: string;
   ticketId: string;
@@ -36,6 +44,14 @@ export interface RefundWorkflowDeps {
   policy: RefundPolicy;
   /** Retry of `load_ticket` and `audit_refund`; `DEFAULT_REFUND_RETRY` when unset. */
   retry?: RetryPolicy;
+  /**
+   * A replay's `refund.executed` entry failed after its retries. The refund is real, so the
+   * outcome stays `executed`; the core logs this at `error` level.
+   */
+  onAuditError: (
+    error: unknown,
+    info: { tenantId: string; ticketId: string; refundId: string },
+  ) => void;
 }
 
 /** Retry of the tasks that only read or append: never of `execute_refund`. */
@@ -47,10 +63,15 @@ export const DEFAULT_REFUND_RETRY: RetryPolicy = {
 
 /**
  * Refund workflow in the Functional API (tasks 5.1, 10.2, 11.25), without a checkpointer.
- * `load_ticket` → a refund with the same `refundId` already on the ticket is a replay: audited
- * with `replay: true` and returned as executed, without `evaluateRefund` → else `evaluateRefund`
- * as an early check → `execute_refund` (`recordRefund`, whose result decides) → `audit_refund`.
- * It does not check approval: the HITL middleware does that before the tool runs.
+ * `load_ticket` → a refund with the same `refundId` and amount already on the ticket is a replay:
+ * audited with `replay: true` and returned as executed, without `evaluateRefund`; the same id with
+ * another amount is `REFUND_ID_CONFLICT` → else `evaluateRefund` as an early check →
+ * `execute_refund` (`recordRefund`, whose result decides). A new refund and its `refund.executed`
+ * entry are written by `recordRefund` together (one transaction), so a refund never exists
+ * without its entry. Rejections are audited by `audit_refund` and replays by
+ * `audit_refund_replay`, whose failure is reported to `onAuditError` and does not change the
+ * outcome. It does not check approval: the
+ * HITL middleware does that before the tool runs.
  */
 export function createRefundWorkflow(deps: RefundWorkflowDeps) {
   const retry = deps.retry ?? DEFAULT_REFUND_RETRY;
@@ -64,32 +85,55 @@ export function createRefundWorkflow(deps: RefundWorkflowDeps) {
   // because `recordRefund` returns the stored refund for the same id.
   const executeRefund = task(
     { name: "execute_refund" },
-    (input: { tenantId: string; ticketId: string; refund: Refund }) =>
-      deps.tickets.recordRefund(input.tenantId, input.ticketId, input.refund, deps.policy),
+    (input: { request: RefundRequest; refund: Refund }) =>
+      deps.tickets.recordRefund(
+        input.request.tenantId,
+        input.request.ticketId,
+        input.refund,
+        deps.policy,
+        (recorded) => executedEntry(deps.clock, input.request, recorded, input.refund, false),
+      ),
   );
   const auditRefund = task({ name: "audit_refund", retry }, (entry: AuditEntry) =>
     deps.audit.append(entry),
   );
+  // The entry of a replay: the refund is already recorded, so this task never fails. A task error
+  // fails the whole workflow even when the entrypoint catches it, so the retry runs inside the
+  // task (same policy) and the last error goes to `onAuditError`.
+  const auditReplay = task(
+    { name: "audit_refund_replay" },
+    async (input: { entry: AuditEntry; refundId: string }): Promise<void> => {
+      try {
+        await appendWithRetry(deps.audit, input.entry, retry);
+      } catch (error: unknown) {
+        deps.onAuditError(error, {
+          tenantId: input.entry.tenantId,
+          ticketId: input.entry.subjectId,
+          refundId: input.refundId,
+        });
+      }
+    },
+  );
 
-  const executed = async (
+  const executed = (ticket: Ticket, refund: Refund, replay: boolean): RefundOutcome => ({
+    status: "executed",
+    ticketId: ticket.id,
+    refundId: refund.id,
+    remainingMinor: remainingRefundableMinor(ticket),
+    replay,
+  });
+
+  /** A replay: the refund is already recorded, so a failed entry is reported, not thrown. */
+  const replayed = async (
     request: RefundRequest,
     ticket: Ticket,
     refund: Refund,
-    replay: boolean,
   ): Promise<RefundOutcome> => {
-    const remainingMinor = remainingRefundableMinor(ticket);
-    await auditRefund(
-      entry(deps.clock, request, "refund.executed", {
-        refundId: refund.id,
-        ticketId: ticket.id,
-        amountMinor: refund.amountMinor,
-        approvedBy: refund.approvedBy,
-        reason: refund.reason,
-        remainingMinor,
-        replay,
-      }),
-    );
-    return { status: "executed", ticketId: ticket.id, refundId: refund.id, remainingMinor, replay };
+    await auditReplay({
+      entry: executedEntry(deps.clock, request, ticket, refund, true),
+      refundId: refund.id,
+    });
+    return executed(ticket, refund, true);
   };
 
   const rejected = async (
@@ -112,13 +156,13 @@ export function createRefundWorkflow(deps: RefundWorkflowDeps) {
     async (request: RefundRequest): Promise<RefundOutcome> => {
       const ticket = await loadTicket({ tenantId: request.tenantId, ticketId: request.ticketId });
       if (ticket === null) return rejected(request, "TICKET_NOT_FOUND");
-      const stored = ticket.refunds.find((refund) => refund.id === request.refundId);
-      if (stored !== undefined) return executed(request, ticket, stored, true);
+      const match = matchStoredRefund(ticket, request.refundId, request.amountMinor);
+      if (match.kind === "replay") return replayed(request, ticket, match.stored);
+      if (match.kind === "conflict") return rejected(request, "REFUND_ID_CONFLICT");
       const evaluation = evaluateRefund(ticket, request.amountMinor, deps.policy);
       if (!evaluation.ok) return rejected(request, evaluation.reason);
       const result = await executeRefund({
-        tenantId: request.tenantId,
-        ticketId: request.ticketId,
+        request,
         refund: {
           id: request.refundId,
           amountMinor: request.amountMinor,
@@ -129,16 +173,56 @@ export function createRefundWorkflow(deps: RefundWorkflowDeps) {
       });
       if (result.status === "not_found") return rejected(request, "TICKET_NOT_FOUND");
       if (result.status === "rejected") return rejected(request, result.reason);
-      // `alreadyRecorded`: another run with the same id wrote it after `load_ticket`.
       const recorded = result.ticket.refunds.find((refund) => refund.id === request.refundId);
       if (recorded === undefined)
         throw new Error("recordRefund returned a ticket without the refund");
-      return executed(request, result.ticket, recorded, result.alreadyRecorded);
+      // `alreadyRecorded`: another run with the same id wrote it after `load_ticket`.
+      if (result.alreadyRecorded) return replayed(request, result.ticket, recorded);
+      // A new refund: `recordRefund` wrote its `refund.executed` entry in the same transaction.
+      return executed(result.ticket, recorded, false);
     },
   );
 }
 
 export type RefundWorkflow = ReturnType<typeof createRefundWorkflow>;
+
+/**
+ * `audit.append` with the attempts and backoff of `retry` (no jitter), for a task that must not
+ * fail. Throws the last error.
+ */
+async function appendWithRetry(audit: AuditLog, entry: AuditEntry, retry: RetryPolicy) {
+  const attempts = Math.max(1, retry.maxAttempts ?? 3);
+  let interval = retry.initialInterval ?? 500;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await audit.append(entry);
+      return;
+    } catch (error: unknown) {
+      if (attempt >= attempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, interval));
+      interval = Math.min(interval * (retry.backoffFactor ?? 2), retry.maxInterval ?? 128_000);
+    }
+  }
+}
+
+/** `refund.executed` of `refund` on `ticket`, the ticket with that refund applied. */
+function executedEntry(
+  clock: Clock,
+  request: RefundRequest,
+  ticket: Ticket,
+  refund: Refund,
+  replay: boolean,
+): AuditEntry {
+  return entry(clock, request, "refund.executed", {
+    refundId: refund.id,
+    ticketId: ticket.id,
+    amountMinor: refund.amountMinor,
+    approvedBy: refund.approvedBy,
+    reason: refund.reason,
+    remainingMinor: remainingRefundableMinor(ticket),
+    replay,
+  });
+}
 
 function entry(
   clock: Clock,

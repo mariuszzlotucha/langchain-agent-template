@@ -11,6 +11,8 @@ export interface RunToolOptions {
   userMessage?: string;
   signal?: AbortSignal;
   callbacks?: BaseCallbackHandler[];
+  /** `configurable.thread_id` of the run; none by default, as in a run without a checkpointer. */
+  threadId?: string;
 }
 
 /**
@@ -33,6 +35,7 @@ export async function runToolViaAgent(
       context,
       ...(options.signal === undefined ? {} : { signal: options.signal }),
       ...(options.callbacks === undefined ? {} : { callbacks: options.callbacks }),
+      ...(options.threadId === undefined ? {} : { configurable: { thread_id: options.threadId } }),
     },
   );
   const message = result.messages.find(

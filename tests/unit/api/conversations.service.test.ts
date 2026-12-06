@@ -51,11 +51,13 @@ class FakeTarget extends EventEmitter implements SseTarget {
 
 /**
  * Agent stand-in: `stream` yields one `get_ticket` result, then waits for the run signal and
- * throws its reason, like a stream that races the signal.
+ * throws its reason, like a stream that races the signal. Its checkpoint never waits on an
+ * approval (`graph.getState` has no interrupts).
  */
 function waitingAgent() {
   const signals: AbortSignal[] = [];
   const agent = {
+    graph: { getState: async () => ({ tasks: [] }) },
     async stream(_input: unknown, config: { signal: AbortSignal }) {
       const { signal } = config;
       signals.push(signal);

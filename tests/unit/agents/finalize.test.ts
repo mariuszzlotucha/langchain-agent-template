@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   FALLBACK_ANSWER_TEXT,
   finalizeSupportAnswer,
+  REFUND_CLAIM_REGEX,
+  TOOL_LIMIT_ANSWER_TEXT,
 } from "../../../src/agents/support/finalize.js";
 import {
   SUPPORT_ANSWER_MAX_CHARS,
@@ -218,6 +220,296 @@ describe("finalizeSupportAnswer", () => {
       needsHuman: false,
       warnings: ["NO_STRUCTURED_RESPONSE"],
     }));
+});
+
+const refundCall = (id: string) =>
+  new AIMessage({
+    content: "",
+    tool_calls: [
+      {
+        name: TOOL_NAMES.requestRefund,
+        args: { ticketId: "T-1001", amountMinor: 25000, reason: "Uszkodzony towar" },
+        id,
+        type: "tool_call",
+      },
+    ],
+  });
+const refundResult = (id: string, content: string, status: "success" | "error" = "success") =>
+  new ToolMessage({ content, tool_call_id: id, name: TOOL_NAMES.requestRefund, status });
+const ticketCall = (id: string) =>
+  new AIMessage({
+    content: "",
+    tool_calls: [
+      { name: TOOL_NAMES.getTicket, args: { ticketId: "T-1001" }, id, type: "tool_call" },
+    ],
+  });
+const answer = (text: string) => ({ answer: text, citations: [], needsHuman: false });
+
+describe("finalizeSupportAnswer: tool call limit (task 11.24)", () => {
+  const limitAnswer = {
+    answer: TOOL_LIMIT_ANSWER_TEXT,
+    citations: [],
+    needsHuman: true,
+    warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"],
+  };
+
+  it("gives the fixed text when the turn ends on a failed tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult("r2", "Tool call limit exceeded.", "error"),
+        ],
+      }),
+    ).toEqual(limitAnswer));
+
+  it("gives the fixed text with TOOL_ERROR when the turn ends on another failed tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult("r2", "TOOL_ERROR: the tool failed", "error"),
+        ],
+      }),
+    ).toEqual({ ...limitAnswer, warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_ERROR"] }));
+
+  it("gives TOOL_CALL_LIMIT for the limit message that names the tool", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult(
+            "r2",
+            "Tool call limit exceeded. Do not call 'request_refund' again.",
+            "error",
+          ),
+        ],
+      }),
+    ).toEqual(limitAnswer));
+
+  it("skips an empty model reply after the failed tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult("r2", "Tool call limit exceeded.", "error"),
+          new AIMessage(""),
+        ],
+      }),
+    ).toEqual(limitAnswer));
+
+  it("keeps the fallback text after a successful last tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 50 zł za T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_EXECUTED remaining=20000"),
+        ],
+      }),
+    ).toEqual({
+      answer: FALLBACK_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE"],
+    }));
+
+  it("uses the model text after a failed tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult("r2", "Tool call limit exceeded.", "error"),
+          new AIMessage("Sprawa wymaga ręcznej weryfikacji."),
+        ],
+      }).warnings,
+    ).toEqual(["NO_STRUCTURED_RESPONSE"]));
+
+  it("keeps the structured response after a failed tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult("r2", "Tool call limit exceeded.", "error"),
+        ],
+        structuredResponse: answer("Sprawa wymaga ręcznej weryfikacji."),
+      }),
+    ).toEqual({
+      answer: "Sprawa wymaga ręcznej weryfikacji.",
+      citations: [],
+      needsHuman: false,
+      warnings: [],
+    }));
+});
+
+describe("finalizeSupportAnswer: get_ticket without a result (T26)", () => {
+  it("requires a human when a get_ticket call of the turn has no result", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [new HumanMessage("Status T-1001?"), ticketCall("c1")],
+        structuredResponse: answer("T-1001 jest otwarty"),
+      }),
+    ).toEqual({
+      answer: "T-1001 jest otwarty",
+      citations: [],
+      needsHuman: true,
+      warnings: ["ANSWER_WITHOUT_TOOL_RESULT"],
+    }));
+
+  it("adds the warning after NO_STRUCTURED_RESPONSE", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [new HumanMessage("Status T-1001?"), ticketCall("c1"), new AIMessage("Otwarty")],
+      }),
+    ).toEqual({
+      answer: "Otwarty",
+      citations: [],
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "ANSWER_WITHOUT_TOOL_RESULT"],
+    }));
+
+  it("gives no warning when get_ticket has its result", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Status T-1001?"),
+          ticketCall("c1"),
+          new ToolMessage({ content: "{}", tool_call_id: "c1", name: TOOL_NAMES.getTicket }),
+        ],
+        structuredResponse: answer("T-1001 jest otwarty"),
+      }).warnings,
+    ).toEqual([]));
+
+  it("looks only at the current turn", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Status T-1001?"),
+          ticketCall("c1"),
+          new HumanMessage("Dzięki"),
+        ],
+        structuredResponse: answer("Proszę."),
+      }).warnings,
+    ).toEqual([]));
+});
+
+describe("finalizeSupportAnswer: refund claim (task 11.26)", () => {
+  it("requires a human for a refund claim after REFUND_REJECTED", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_REJECTED reason=EXCEEDS_REMAINING"),
+        ],
+        structuredResponse: answer("Zwrot został wykonany."),
+      }),
+    ).toEqual({
+      answer: "Zwrot został wykonany.",
+      citations: [],
+      needsHuman: true,
+      warnings: ["UNBACKED_REFUND_CLAIM"],
+    }));
+
+  it("accepts a refund claim after REFUND_EXECUTED in the turn", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 50 zł za T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_EXECUTED remaining=20000"),
+        ],
+        structuredResponse: answer("Zwrot został wykonany."),
+      }),
+    ).toEqual({
+      answer: "Zwrot został wykonany.",
+      citations: [],
+      needsHuman: false,
+      warnings: [],
+    }));
+
+  it("accepts REFUND_EXECUTED after the edit notice of HITL", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 50 zł za T-1001"),
+          refundCall("r1"),
+          refundResult(
+            "r1",
+            "Note: a human reviewer replaced this tool call before it ran. Executed instead: request_refund with arguments {}.\n\nTool response:\nREFUND_EXECUTED remaining=20000",
+          ),
+        ],
+        structuredResponse: answer("Zwrot został wykonany."),
+      }).warnings,
+    ).toEqual([]));
+
+  it("does not take REFUND_EXECUTED inside a line as a result", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 50 zł za T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_REJECTED reason=FORBIDDEN REFUND_EXECUTED"),
+        ],
+        structuredResponse: answer("Zwrot został wykonany."),
+      }).warnings,
+    ).toEqual(["UNBACKED_REFUND_CLAIM"]));
+
+  it("does not count REFUND_EXECUTED from an earlier turn", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 50 zł za T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_EXECUTED remaining=20000"),
+          new AIMessage("Zrobione"),
+          new HumanMessage("A drugi?"),
+        ],
+        structuredResponse: answer("Zwróciłem pieniądze."),
+      }).warnings,
+    ).toEqual(["UNBACKED_REFUND_CLAIM"]));
+
+  it("treats a summary as part of the turn, not as an employee message", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 50 zł za T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_EXECUTED remaining=20000"),
+          new HumanMessage({
+            content: "Podsumowanie rozmowy",
+            additional_kwargs: { lc_source: "summarization" },
+          }),
+        ],
+        structuredResponse: answer("Zwrot został wykonany."),
+      }).warnings,
+    ).toEqual([]));
+
+  it("gives no warning for an answer that claims no refund", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [new HumanMessage("Zwróć 250 zł dla T-1001")],
+        structuredResponse: answer("Zwrot czeka na zatwierdzenie."),
+      }).warnings,
+    ).toEqual([]));
+
+  it.each([
+    ["Zwrot został wykonany.", true],
+    ["Zwrot zrealizowany", true],
+    ["Zwróciłem 50 zł", true],
+    ["Zwrócono 50 zł", true],
+    ["Pieniądze zostały zwrócone", true],
+    ["Zwrot czeka na zatwierdzenie.", false],
+    ["Zwrot nie został wykonany.", false],
+  ])("REFUND_CLAIM_REGEX on %s is %s", (text, claims) =>
+    expect(REFUND_CLAIM_REGEX.test(text)).toBe(claims),
+  );
 });
 
 describe("SupportAnswerSchema", () => {

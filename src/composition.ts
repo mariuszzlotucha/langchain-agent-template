@@ -125,7 +125,10 @@ export interface Core {
    * `configurable.thread_id` and throws without it (ustalenie 70).
    */
   readonly supportAgent: SupportAgent;
-  /** Agent of the conversation stream: the same model, tools and middleware, with the checkpointer. */
+  /**
+   * Agent of the conversation stream: the same model, tools and middleware, with the checkpointer,
+   * plus `request_refund` behind `humanInTheLoopMiddleware` (ADR 0004).
+   */
   readonly conversationAgent: SupportAgent;
   /**
    * Ticket triage graph on `models.utility` (classification and draft), the retriever, the audit
@@ -320,11 +323,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   };
   const { ports, persistence, owned } = await createPersistence(env, overrides, logger);
   // With PERSISTENCE=postgres tickets come from the `tickets` table (`npm run db:seed`); in memory
-  // they are the seed of SEED_TENANT_ID, lost on restart.
+  // they are the seed of SEED_TENANT_ID, lost on restart. A new refund's `refund.executed` entry is
+  // written by the repository with the refund: in Postgres to `audit_events` in the same
+  // transaction, in memory to `ports.audit` in the same critical section.
   const tickets =
     overrides.tickets ??
     (persistence.pool === null
-      ? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID))
+      ? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID), ports.audit)
       : new PgTicketRepository(persistence.pool));
   const refundPolicy = refundPolicyFrom(env);
   const refundWorkflow = createRefundWorkflow({
@@ -332,6 +337,10 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     audit: ports.audit,
     clock: ports.clock,
     policy: refundPolicy,
+    onAuditError: (error, info) => {
+      const { stack: _stack, ...fields } = describeErrorForLog(error);
+      logger.error({ ...info, ...fields }, "refund audit append failed");
+    },
   });
   let vectorIndex: VectorIndex;
   let indexVersions: IndexVersions | null;
@@ -366,6 +375,14 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       tickets,
       retriever,
       checkpointer: persistence.checkpointer,
+      // MCP tools do not exist yet (task 11.15), so no tool output is untrusted.
+      refund: {
+        refundWorkflow,
+        policy: refundPolicy,
+        untrustedToolNames: new Set(),
+        callbacks: tracing.callbacks,
+        recursionLimit: env.RECURSION_LIMIT,
+      },
     });
     triageGraph = createTicketTriageGraph({
       tickets,
