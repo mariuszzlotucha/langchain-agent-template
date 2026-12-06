@@ -387,8 +387,8 @@ Jeden przebieg to 13 tur agenta (kilka wywołań modelu każda, plus warianty za
 
 #### Automated
 
-- [x] 3.1 Składnia workflow jest poprawna: `npx --yes js-yaml .github/workflows/ci.yml > /dev/null`
-- [x] 3.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Składnia workflow jest poprawna: `npx --yes js-yaml .github/workflows/ci.yml > /dev/null` — 27b4a92
+- [x] 3.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — 27b4a92
 
 #### Manual
 
