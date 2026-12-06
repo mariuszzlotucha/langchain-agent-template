@@ -213,7 +213,7 @@ Bez migracji. Zatwierdzenia czekające dłużej niż 168 h w chwili wdrożenia w
 
 #### Manual
 
-- [ ] 1.4 `APPROVAL_TTL_HOURS=1` z prawdziwym modelem: `expiresAt` w `GET`, 409 `APPROVAL_EXPIRED` po terminie, rozmowa odblokowana
+- [x] 1.4 `APPROVAL_TTL_HOURS=1` z prawdziwym modelem: `expiresAt` w `GET`, 409 `APPROVAL_EXPIRED` po terminie, rozmowa odblokowana — ręcznie 2026-12-06, `reviews/manual-checks.md`
 
 ### Phase 2: Dokumenty
 
@@ -223,4 +223,4 @@ Bez migracji. Zatwierdzenia czekające dłużej niż 168 h w chwili wdrożenia w
 
 #### Manual
 
-- [ ] 2.2 Nazwy env, kodów błędów i pól z README istnieją w kodzie
+- [x] 2.2 Nazwy env, kodów błędów i pól z README istnieją w kodzie — ręcznie 2026-12-06, `reviews/manual-checks.md`
