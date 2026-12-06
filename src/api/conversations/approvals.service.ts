@@ -8,7 +8,9 @@ import {
   canDecide,
   defaultRejectMessage,
 } from "../../agents/support/approval-policy.js";
+import { EXPIRED_REJECT_MESSAGE, isApprovalExpired } from "../../agents/support/approval-ttl.js";
 import {
+  getPendingApprovalState,
   getPendingApprovals,
   type PendingApproval,
   redactApprovalForView,
@@ -23,7 +25,9 @@ import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog, redactText } from "../../observability/redact.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
 import type { AuditDetails, JsonValue } from "../../ports/audit-log.js";
+import { refundIdFor } from "../../tools/request-refund.tool.js";
 import { toolContextFor } from "../../tools/tool-context.js";
+import { TOOL_NAMES } from "../../tools/tool-names.js";
 import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
 import { CORE } from "../tokens.js";
@@ -40,10 +44,12 @@ type HitlDecision =
 
 /**
  * `outcome` of `approval.decided`: the resume ran (`applied`), HITL or the policy refused the
- * decision (`invalid`), or the resume ended with another error, e.g. `RUN_TIMEOUT` (`failed`,
- * with `errorCode`).
+ * decision (`invalid`), the resume ended with another error, e.g. `RUN_TIMEOUT` (`failed`, with
+ * `errorCode`), or the approval was older than `APPROVAL_TTL_HOURS` and the resume rejected the
+ * call whatever the decision (`expired`, with `errorCode` when that resume failed). A `request_refund`
+ * resume that ended with an error after its refund was recorded is `applied` with `errorCode`.
  */
-type DecisionOutcome = "applied" | "invalid" | "failed";
+type DecisionOutcome = "applied" | "invalid" | "failed" | "expired";
 
 /** What `approval.decided` carries next to the decision, depending on its outcome. */
 interface DecisionAuditExtra {
@@ -113,10 +119,19 @@ export class ApprovalsService {
    * the resume with the run limit and `ActiveRuns`. Edited arguments the tool's schema refuses
    * are `INVALID_DECISION` and the approval keeps waiting.
    *
+   * An approval whose checkpoint is older than `APPROVAL_TTL_HOURS` (`isApprovalExpired`, checked
+   * right after `NO_PENDING_APPROVAL`) is checked by `canDecide` as a `reject`, whatever the
+   * decision, and skips `editableArgs`: the forced rejection bypasses no permission. It goes through the
+   * same lease, check under the lease and resume, with `EXPIRED_REJECT_MESSAGE` as a rejection
+   * whatever the decision, then answers `APPROVAL_EXPIRED` (409). When that resume fails, the
+   * response is the run error.
+   *
    * Every decision that reached the resume, and an edit refused by `editableArgs`, gets one
    * `approval.decided` entry: `applied`, `invalid` (only the names of the refused arguments, never
-   * the edited values) or `failed` with `errorCode`. `NO_PENDING_APPROVAL`, `FORBIDDEN`,
-   * `THREAD_BUSY` and a body the DTO refuses (400) get none.
+   * the edited values), `expired` (with `errorCode` when the resume failed), or after another
+   * resume error `applied` with `errorCode` when the `request_refund` call's refund
+   * (`refundIdFor`) is on the ticket and `failed` with `errorCode` otherwise. `NO_PENDING_APPROVAL`,
+   * `FORBIDDEN`, `THREAD_BUSY` and a body the DTO refuses (400) get none.
    */
   async decide(
     identity: Identity,
@@ -130,20 +145,24 @@ export class ApprovalsService {
     const threadId = threadIds.conversation(identity, conversationId);
     const stateConfig = { configurable: { thread_id: threadId } };
 
-    const approval = findApproval(
-      await getPendingApprovals(conversationAgent, stateConfig),
-      interruptId,
-    );
+    const pendingState = await getPendingApprovalState(conversationAgent, stateConfig);
+    const approval = findApproval(pendingState.approvals, interruptId);
     if (approval === undefined) {
       throw new AppError("NO_PENDING_APPROVAL", "No pending approval with this interruptId");
     }
-    if (!canDecide(identity, approval.toolName, body.type)) {
+    const expired = isApprovalExpired(
+      pendingState.proposedAt,
+      ports.clock.now(),
+      env.APPROVAL_TTL_HOURS,
+    );
+    if (!canDecide(identity, approval.toolName, expired ? "reject" : body.type)) {
       throw new AppError("FORBIDDEN", "Forbidden");
     }
-    const editedArgs = body.type === "edit" ? { ...approval.args, ...body.args } : undefined;
+    const editedArgs =
+      !expired && body.type === "edit" ? { ...approval.args, ...body.args } : undefined;
     const audit = (outcome: DecisionOutcome, pending: PendingApproval, extra: DecisionAuditExtra) =>
       this.auditDecision(identity, conversationId, pending, body, outcome, extra);
-    if (body.type === "edit") {
+    if (!expired && body.type === "edit") {
       const locked = lockedArgsChanged(approval, body.args);
       if (locked.length > 0) {
         await audit("invalid", approval, { rejectedArgs: locked });
@@ -168,7 +187,7 @@ export class ApprovalsService {
     );
     const signal = AbortSignal.any([controller.signal, timeout.signal]);
     let resumed: PendingApproval | undefined;
-    let auditOutcome: DecisionOutcome = "applied";
+    let auditOutcome: DecisionOutcome = expired ? "expired" : "applied";
     let auditExtra: DecisionAuditExtra = editedArgs === undefined ? {} : { editedArgs };
     let outcome = "unknown";
     try {
@@ -179,8 +198,9 @@ export class ApprovalsService {
       if (resumed === undefined) {
         throw new AppError("NO_PENDING_APPROVAL", "No pending approval with this interruptId");
       }
-      const decision: HitlDecision =
-        body.type === "edit"
+      const decision: HitlDecision = expired
+        ? { type: "reject", message: EXPIRED_REJECT_MESSAGE }
+        : body.type === "edit"
           ? { type: "edit", edited_action: { name: resumed.toolName, args: editedArgs ?? {} } }
           : body.type === "reject"
             ? { type: "reject", message: body.message ?? defaultRejectMessage(resumed.toolName) }
@@ -207,6 +227,9 @@ export class ApprovalsService {
         }
         throw runTimeoutError(signal, error);
       }
+      if (expired) {
+        throw new AppError("APPROVAL_EXPIRED", "Approval expired; the call was rejected");
+      }
       const waiting = toPendingApprovals(result.__interrupt__ ?? []);
       const response: ApprovalResult =
         waiting.length > 0
@@ -217,9 +240,14 @@ export class ApprovalsService {
     } catch (error: unknown) {
       const { code } = toAppError(error);
       outcome = code;
-      if (code !== "INVALID_DECISION") {
-        auditOutcome = "failed";
+      // `APPROVAL_EXPIRED` comes after a resume that ran: the entry stays `expired` without a code.
+      if (code !== "INVALID_DECISION" && code !== "APPROVAL_EXPIRED") {
         auditExtra = { ...auditExtra, errorCode: code };
+        if (!expired && resumed !== undefined) {
+          auditOutcome = (await this.refundRecorded(identity, threadId, resumed, requestId))
+            ? "applied"
+            : "failed";
+        }
       }
       throw error;
     } finally {
@@ -253,6 +281,37 @@ export class ApprovalsService {
           "approval decision",
         );
       }
+    }
+  }
+
+  /**
+   * Whether the `request_refund` call of `approval` recorded its refund before the resume failed:
+   * the ticket holds a refund with `refundIdFor(threadId, toolCallId)`. Any other tool, a missing
+   * `ticketId`, `toolCallId` or ticket, and a failed read give `false`; the read error is logged,
+   * so the response keeps the resume's own error. Known limits: when the read fails, a refund
+   * recorded before the error is still audited `failed` (its `refund.executed` entry stays the
+   * proof), and the read has no timeout of its own while the lease is held.
+   */
+  private async refundRecorded(
+    identity: Identity,
+    threadId: string,
+    approval: PendingApproval,
+    requestId: string,
+  ): Promise<boolean> {
+    const ticketId = approval.args.ticketId;
+    if (approval.toolName !== TOOL_NAMES.requestRefund) return false;
+    if (typeof ticketId !== "string" || approval.toolCallId === "") return false;
+    try {
+      const ticket = await this.core.tickets.findById(identity.tenantId, ticketId);
+      const refundId = refundIdFor(threadId, approval.toolCallId);
+      return ticket?.refunds.some((refund) => refund.id === refundId) ?? false;
+    } catch (error: unknown) {
+      const { stack: _stack, ...fields } = describeErrorForLog(error);
+      this.core.logger.warn(
+        { requestId, interruptId: approval.interruptId, ...fields },
+        "refund check after a failed resume failed",
+      );
+      return false;
     }
   }
 

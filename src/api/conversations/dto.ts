@@ -60,5 +60,11 @@ export interface TicketNow {
 export interface ConversationView {
   conversationId: string;
   messages: TranscriptEntry[];
-  pendingApprovals: Array<PendingApproval & { ticketNow: TicketNow | null }>;
+  /**
+   * `expiresAt`: ISO 8601 deadline (`createdAt` of the checkpoint plus `APPROVAL_TTL_HOURS`), `null`
+   * without a checkpoint time. `expired`: a decision now would get `APPROVAL_EXPIRED`.
+   */
+  pendingApprovals: Array<
+    PendingApproval & { ticketNow: TicketNow | null; expiresAt: string | null; expired: boolean }
+  >;
 }

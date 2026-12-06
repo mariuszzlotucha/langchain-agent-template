@@ -6,6 +6,8 @@ import type { SupportAgent } from "./support.agent.js";
 /** One tool call that waits for a human decision, from a `per_call` HITL interrupt. */
 export interface PendingApproval {
   interruptId: string;
+  /** `tool_call_id` of the waiting call: with the thread id it gives the call's `refundIdFor`. */
+  toolCallId: string;
   toolName: string;
   /** The arguments the model proposed; model text, never shown without redaction rules. */
   args: Record<string, unknown>;
@@ -30,9 +32,10 @@ export function toPendingApprovals(interrupts: RawInterrupts): PendingApproval[]
     if (typeof id !== "string") continue;
     const interrupt: Interrupt = { id, value };
     if (!isToolApprovalInterrupt(interrupt)) continue;
-    const { name, args, description } = interrupt.value;
+    const { tool_call_id: toolCallId, name, args, description } = interrupt.value;
     approvals.push({
       interruptId: id,
+      toolCallId,
       toolName: name,
       args,
       description,
@@ -53,13 +56,36 @@ export function redactApprovalForView(approval: PendingApproval): PendingApprova
 }
 
 /**
- * Approvals the conversation thread waits on now, from its checkpoint. The one source for the
- * conversation `GET`, the decision endpoint and `APPROVAL_PENDING`. `[]` when nothing waits.
+ * Approvals the conversation thread waits on now, from its checkpoint, without the proposal time:
+ * for `APPROVAL_PENDING` and the check under the decision lease. `[]` when nothing waits.
  */
 export async function getPendingApprovals(
   agent: Pick<SupportAgent, "graph">,
   config: { configurable: { thread_id: string } & Record<string, unknown> },
 ): Promise<PendingApproval[]> {
+  return (await getPendingApprovalState(agent, config)).approvals;
+}
+
+/**
+ * The pending approvals and the moment they were proposed: `snapshot.createdAt`, the time of the
+ * checkpoint before the `tools` step, written right after the model's answer (system time, not
+ * `Clock`). `null` when the thread has no checkpoint or LangGraph gives no time. The decision
+ * endpoint reads it first; the conversation `GET` reads the snapshot itself.
+ */
+export async function getPendingApprovalState(
+  agent: Pick<SupportAgent, "graph">,
+  config: { configurable: { thread_id: string } & Record<string, unknown> },
+): Promise<{ approvals: PendingApproval[]; proposedAt: Date | null }> {
   const snapshot = await agent.graph.getState({ configurable: config.configurable });
-  return toPendingApprovals(snapshot.tasks.flatMap((task) => task.interrupts));
+  return {
+    approvals: toPendingApprovals(snapshot.tasks.flatMap((task) => task.interrupts)),
+    proposedAt: proposedAtOf(snapshot.createdAt),
+  };
+}
+
+/** `snapshot.createdAt` as a `Date`; `null` when missing or not a valid time. */
+export function proposedAtOf(createdAt: string | undefined): Date | null {
+  if (createdAt === undefined) return null;
+  const proposedAt = new Date(createdAt);
+  return Number.isNaN(proposedAt.getTime()) ? null : proposedAt;
 }

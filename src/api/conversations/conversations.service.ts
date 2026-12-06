@@ -1,7 +1,9 @@
 import type { BaseMessage } from "@langchain/core/messages";
 import { Inject, Injectable } from "@nestjs/common";
+import { approvalExpiresAt, isApprovalExpired } from "../../agents/support/approval-ttl.js";
 import {
   getPendingApprovals,
+  proposedAtOf,
   redactApprovalForView,
   toPendingApprovals,
 } from "../../agents/support/approvals.js";
@@ -166,12 +168,14 @@ export class ConversationsService {
 
   /**
    * The conversation of the caller (task 7.5): its transcript and the approvals it waits on, each
-   * with the ticket's state now next to the description written at the proposal (task 11.26).
-   * Read from the checkpoint without the lease. A thread without a checkpoint is `NOT_FOUND`.
+   * with the ticket's state now next to the description written at the proposal (task 11.26),
+   * and its deadline: `expiresAt` is `snapshot.createdAt` plus `APPROVAL_TTL_HOURS` (`null` without
+   * a valid `createdAt`), `expired` as `decide` sees it now. Read from the checkpoint without the
+   * lease. A thread without a checkpoint is `NOT_FOUND`.
    */
   async getConversation(identity: Identity, conversationId: string): Promise<ConversationView> {
     assertRole(identity, ROLES.supportAgent);
-    const { conversationAgent, tickets } = this.core;
+    const { conversationAgent, tickets, env, ports } = this.core;
     const threadId = threadIds.conversation(identity, conversationId);
     const snapshot = await conversationAgent.graph.getState({
       configurable: { thread_id: threadId },
@@ -181,6 +185,12 @@ export class ConversationsService {
     }
     const messages = (snapshot.values as { messages?: BaseMessage[] }).messages ?? [];
     const approvals = toPendingApprovals(snapshot.tasks.flatMap((task) => task.interrupts));
+    const proposedAt = proposedAtOf(snapshot.createdAt);
+    const expiresAt =
+      proposedAt === null
+        ? null
+        : approvalExpiresAt(proposedAt, env.APPROVAL_TTL_HOURS).toISOString();
+    const expired = isApprovalExpired(proposedAt, ports.clock.now(), env.APPROVAL_TTL_HOURS);
     const pendingApprovals = await Promise.all(
       approvals.map(async (approval) => {
         const ticketId = approval.args.ticketId;
@@ -191,7 +201,7 @@ export class ConversationsService {
             ticketNow = { status: ticket.status, remainingMinor: remainingRefundableMinor(ticket) };
           }
         }
-        return { ...redactApprovalForView(approval), ticketNow };
+        return { ...redactApprovalForView(approval), ticketNow, expiresAt, expired };
       }),
     );
     return { conversationId, messages: toTranscript(messages), pendingApprovals };

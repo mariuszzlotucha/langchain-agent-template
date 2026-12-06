@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { approvalExpiresAt, isApprovalExpired } from "../../../src/agents/support/approval-ttl.js";
 import {
+  getPendingApprovalState,
   getPendingApprovals,
   type PendingApproval,
   redactApprovalForView,
@@ -22,6 +24,7 @@ describe("toPendingApprovals", () => {
     expect(toPendingApprovals([refundInterrupt("i1")])).toEqual([
       {
         interruptId: "i1",
+        toolCallId: "call_i1",
         toolName: "request_refund",
         args: { ticketId: "T-1001", amountMinor: 25000, reason: "Uszkodzony towar" },
         description: "Zwrot 250,00 zł dla T-1001.",
@@ -70,9 +73,53 @@ describe("getPendingApprovals", () => {
   });
 });
 
+describe("getPendingApprovalState", () => {
+  const stateWith = (createdAt: string | undefined) => ({
+    graph: {
+      getState: async () => ({ createdAt, tasks: [{ interrupts: [refundInterrupt("i1")] }] }),
+    },
+  });
+  const read = (createdAt: string | undefined) =>
+    getPendingApprovalState(
+      stateWith(createdAt) as unknown as Parameters<typeof getPendingApprovalState>[0],
+      { configurable: { thread_id: "c1" } },
+    );
+
+  it("gives the approvals and the checkpoint's createdAt as proposedAt", async () => {
+    const state = await read("2026-12-01T10:00:00.000Z");
+    expect(state.approvals.map((approval) => approval.toolCallId)).toEqual(["call_i1"]);
+    expect(state.proposedAt).toEqual(new Date("2026-12-01T10:00:00.000Z"));
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["not a time", "soon"],
+  ])("gives proposedAt null when createdAt is %s", async (_case, createdAt) =>
+    expect((await read(createdAt)).proposedAt).toBeNull(),
+  );
+});
+
+describe("approval expiry", () => {
+  const proposedAt = new Date("2026-12-01T10:00:00.000Z");
+  const HOUR = 60 * 60 * 1000;
+  const at = (ms: number) => new Date(proposedAt.getTime() + ms);
+
+  it("puts the deadline ttlHours after proposedAt", () =>
+    expect(approvalExpiresAt(proposedAt, 168)).toEqual(at(168 * HOUR)));
+
+  it("does not expire exactly at 168 h and expires 1 ms later", () => {
+    expect(isApprovalExpired(proposedAt, at(168 * HOUR), 168)).toBe(false);
+    expect(isApprovalExpired(proposedAt, at(168 * HOUR + 1), 168)).toBe(true);
+  });
+
+  it("never expires without proposedAt", () =>
+    expect(isApprovalExpired(null, at(10_000 * HOUR), 1)).toBe(false));
+});
+
 describe("redactApprovalForView", () => {
   const approval = (args: Record<string, unknown>): PendingApproval => ({
     interruptId: "i1",
+    toolCallId: "call_i1",
     toolName: "request_refund",
     args,
     description: "Zwrot 250,00 zł dla T-1001.",
