@@ -1,10 +1,10 @@
 ---
 change_id: approval-ttl
 title: Wygasanie czekającego zatwierdzenia zwrotu i poprawny outcome po błędzie biegu
-status: impl_reviewed
+status: archived
 created: 2026-12-06
 updated: 2026-12-06
-archived_at: null
+archived_at: 2026-12-06T18:09:34Z
 ---
 
 ## Notes
