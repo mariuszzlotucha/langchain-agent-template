@@ -374,8 +374,8 @@ Jeden przebieg to 13 tur agenta (kilka wywołań modelu każda, plus warianty za
 
 #### Automated
 
-- [x] 2.1 Testy targetu, datasetu, synchronizacji i raportu przechodzą: `npm test -- tests/unit/evals`
-- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy targetu, datasetu, synchronizacji i raportu przechodzą: `npm test -- tests/unit/evals` — e6ee524
+- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — e6ee524
 
 #### Manual
 
@@ -387,8 +387,8 @@ Jeden przebieg to 13 tur agenta (kilka wywołań modelu każda, plus warianty za
 
 #### Automated
 
-- [ ] 3.1 Składnia workflow jest poprawna: `npx --yes js-yaml .github/workflows/ci.yml > /dev/null`
-- [ ] 3.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Składnia workflow jest poprawna: `npx --yes js-yaml .github/workflows/ci.yml > /dev/null`
+- [x] 3.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 

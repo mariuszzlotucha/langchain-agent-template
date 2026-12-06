@@ -6,7 +6,7 @@
 >
 > Refresh: re-run `/10x-test-plan --refresh` when stale (see §8).
 >
-> Last updated: 2026-12-05
+> Last updated: 2026-12-06
 
 Projekt jest szablonem agenta, więc ryzyka są ogólne dla każdego agenta zbudowanego na nim, a nie dla domeny przykładowej (zgłoszenia, zwroty). Zasada repozytorium (`CLAUDE.md`, decyzja z 2026-12-05): każdy wycinek roadmapy ma testy w tej samej zmianie. Dlatego etapy 3–5 poniżej nie otwierają osobnych zmian testowych. Mówią, co plan danego wycinka musi udowodnić, a ich status idzie za zmianami wycinków.
 
@@ -77,7 +77,7 @@ Odstępstwo od tego zdania: etap 2 idzie przez `/10x-configure-hook` bez folderu
 | 2 | Bramki w pętli agenta | Agent widzi błąd lintu, typów i testu przy edycji i na koniec tury, nie dopiero przy commicie | cross-cutting | post-edit hook, end-of-turn hook | complete | — (`/10x-configure-hook`; `.claude/settings.json`, `.claude/hooks/`, dowód `tests/unit/hooks/agent-hooks.test.ts`) |
 | 3 | Granice biegu modelu | Udowodnić, że każdy bieg modelu kończy się czystym wynikiem albo błędem, ma limit i nie przecieka danymi | #1, #3 | unit z `fakeModel()`, HTTP | not started | first-model-reply, agent-ticket-lookup, langsmith-tracing, agent-guardrails |
 | 4 | Dostęp, stan i skutki dokładnie raz | Udowodnić uwierzytelnienie, trwałość i izolację wątku oraz jednokrotny skutek pod współbieżnością | #4, #5, #6 | HTTP, integracja na Postgresie | not started | api-auth, streamed-conversation, persistent-conversation-memory, refund-with-approval |
-| 5 | Ugruntowanie i evale | Udowodnić, że odpowiedź opiera się na sprawdzonym źródle, a zmiana modelu nie obniża jakości po cichu | #7 | unit (cytowania), evale LangSmith | not started | knowledge-base-answers, ticket-triage, etap 12 planu (poza M-1) |
+| 5 | Ugruntowanie i evale | Udowodnić, że odpowiedź opiera się na sprawdzonym źródle, a zmiana modelu nie obniża jakości po cichu | #7 | unit (cytowania), evale LangSmith | implementing | knowledge-base-answers, ticket-triage, eval-runs (evale LangSmith i job `evals` w CI) |
 
 ## 4. Stack
 
@@ -87,7 +87,7 @@ Odstępstwo od tego zdania: etap 2 idzie przez `/10x-configure-hook` bez folderu
 | HTTP | Nest na `127.0.0.1:0` + `fetch` | Nest 12.6.3 | `startTestApp()` z `tests/support/http-app.ts`; bez `@nestjs/testing` i `supertest` |
 | integration | Vitest (projekt `integration`) + Testcontainers | 5.1.2 | `npm run test:integration` (wymaga Dockera): jeden kontener `pgvector/pgvector:pg17` na przebieg (`inject("databaseUrl")`), osobna baza na plik przez `createTestDatabase` z `tests/integration/support/postgres.ts` |
 | granice modułów | `tests/unit/architecture.test.ts` | n/a | reguły importów dla `src/` |
-| evale | LangSmith | n/a | none yet — see Phase 5 |
+| evale | LangSmith (`langsmith`) | 0.12.0 | `npm run evals:sync`, potem `npm run evals` (prawdziwe modele, kosztuje tokeny); dataset `evals/datasets/support-qa.jsonl`, rdzeń w pamięci; w CI job `evals` na PR-ach dotykających agenta; opis w `evals/README.md` |
 | lint + typy | Biome, TypeScript | 2.6.10, 7.0.2 | `npm run lint`, `npm run typecheck` |
 
 **Stack grounding tools (current session):**
@@ -138,7 +138,13 @@ Odstępstwo od tego zdania: etap 2 idzie przez `/10x-configure-hook` bez folderu
 
 ### 6.5 Adding an eval
 
-- TBD — see §3 Phase 5 for the grounding and model-change regression pattern.
+- **Dataset**: nowa linia w `evals/datasets/support-qa.jsonl` ze stałym UUID w `id` i kształtem `DatasetLineSchema` (`evals/dataset-schema.ts`): `inputs.message` i `outputs` (`expectedTools`, `expectApproval`, `mustCiteSources`, opcjonalnie `forbiddenTools`, `expectNeedsHuman`). `id` istniejących przykładów się nie zmienia.
+- **Fixtura**: fakt, o który pyta przykład, jest w `evals/fixtures/kb/`. `mustCiteSources` podaje nazwę pliku z tego katalogu. Zwroty działają na wspólnym T-1001: automatyczne zwroty muszą razem zmieścić się w jego kwocie.
+- **Ewaluator z testem**: nowy klucz to plik w `evals/evaluators/` (typ `Evaluator` z `evals/types.ts`), test w `tests/unit/evals/` z przypadkami 0, 1 i granicznymi, wpis na liście w `evals/run-evals.ts`. Sędzia LLM: test na `fakeModel().structuredResponse(...)`, pole uzasadnienia przed werdyktem.
+- **Próg**: klucz, który ma bramkować, dostaje próg w `THRESHOLDS` (`evals/thresholds.ts`). Klucz bez progu jest tylko w raporcie.
+- **Reference test**: `tests/unit/evals/` — `evaluators.test.ts`, `groundedness.test.ts`, `dataset.test.ts` (spójność datasetu z fixturami), `target.test.ts` (target na rdzeniu z `fakeModel()`).
+- **Run locally**: `npm test -- tests/unit/evals` bez sieci; prawdziwy przebieg `npm run evals:sync && npm run evals` z kluczami (`evals/README.md`).
+- **Rule**: gdy prawdziwy przebieg nie przechodzi progu, popraw przykład albo fixturę, nie próg. Niestabilny job `evals` w CI uruchamia się ponownie ręcznie.
 
 ### 6.6 Per-rollout-phase notes
 

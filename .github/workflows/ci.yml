@@ -19,10 +19,13 @@ jobs:
   # a path filter reports nothing, so a required check stays pending, while a job skipped by `if:` reports `skipped`,
   # which satisfies it. The `if:` below fails safe: the jobs run unless this job answers `false`.
   # Documentation = `context/`, `docs/` and `*.md` at any depth.
+  # `agent` gates the paid `evals` job: `false` only when the list is non-empty and no file is agent code (`src/`,
+  # `evals/`, `scripts/`), a lockfile or package.json, or this workflow. Same fail-safe rule as `code`.
   changes:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      agent: ${{ steps.diff.outputs.agent }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,6 +39,7 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           code=true
+          agent=true
           if [ "$EVENT" = "pull_request" ]; then
             git diff --name-only "origin/$BASE_REF...HEAD" > changed-files.txt
           elif [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
@@ -45,7 +49,9 @@ jobs:
           fi
           cat changed-files.txt
           if [ -s changed-files.txt ] && ! grep -qvE '^(context|docs)/|\.md$' changed-files.txt; then code=false; fi
+          if [ -s changed-files.txt ] && ! grep -qE '^(src|evals|scripts)/|^package(-lock)?\.json$|^\.github/workflows/ci\.yml$' changed-files.txt; then agent=false; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "agent=$agent" >> "$GITHUB_OUTPUT"
 
   # The pre-commit gate from CLAUDE.md, in the same order: typecheck, lint, unit tests (plus build and audit), then the
   # reviewer package's own gate (tools/code-reviewer: own lockfile, outside the root typecheck and tests).
@@ -100,10 +106,56 @@ jobs:
       - run: npm ci
       - run: npm run test:integration
 
-  # Placeholder kept from the current workflow; task 8.3 of the plan replaces it with the gated eval run.
+  # The `support-qa` experiment in LangSmith with its threshold gate (task 8.3, evals/README.md). Pull requests only,
+  # after a green `check`, when the diff touches the agent (`changes.outputs.agent`). It calls real models, so it
+  # costs tokens. The core runs in memory (PERSISTENCE=memory): no Postgres service, the integration job covers it.
+  # Missing secrets or variables fail the job instead of skipping it: a skipped required check would pass silently.
+  # Dependabot PRs see only the Dependabot secret store, so the same keys must be there too. A flaky red run is
+  # re-run by hand; nothing retries it.
   evals:
-    needs: check
-    if: github.event_name == 'pull_request'
+    needs: [changes, check]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.check.result == 'success' && needs.changes.outputs.agent != 'false' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+      MODEL: ${{ vars.MODEL }}
+      JUDGE_MODEL: ${{ vars.JUDGE_MODEL }}
+      EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
+      EMBEDDING_DIMENSIONS: ${{ vars.EMBEDDING_DIMENSIONS }}
+      LANGSMITH_TRACING: "true"
+      PERSISTENCE: "memory"
+      INDEX_VERSION: "eval"
     steps:
-      - run: echo "Brak ewaluacji – evals/run-evals.ts jeszcze nie istnieje (zadanie 8.3)"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The provider key of MODEL, JUDGE_MODEL and EMBEDDING_MODEL is checked by loadEnv in `npm run evals`.
+      - name: Check eval secrets and variables
+        run: |
+          missing=0
+          for name in LANGSMITH_API_KEY MODEL JUDGE_MODEL EMBEDDING_MODEL EMBEDDING_DIMENSIONS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set: add it to the repository secrets (keys) or variables (models), see evals/README.md"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+      # loadEnv requires both; the eval run uses REDACTION_HMAC_SECRET for the eval user's hash and never serves HTTP.
+      - name: Generate one-off API_KEY and REDACTION_HMAC_SECRET
+        run: |
+          for name in API_KEY REDACTION_HMAC_SECRET; do
+            value=$(openssl rand -hex 32)
+            echo "::add-mask::$value"
+            echo "$name=$value" >> "$GITHUB_ENV"
+          done
+      - run: npm run evals:sync
+      - run: npm run evals
