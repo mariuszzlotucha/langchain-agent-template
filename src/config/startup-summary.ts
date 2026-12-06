@@ -31,6 +31,9 @@ export function buildStartupSummary(env: Env): Record<string, string | number | 
       summary[key] = value === undefined ? "missing" : "set";
     } else if (key === "DATABASE_URL") {
       summary[key] = env.DATABASE_URL === undefined ? "none" : redactDatabaseUrl(env.DATABASE_URL);
+    } else if (Array.isArray(value)) {
+      // List variables (TRIAGE_ESCALATE_*) print as they are written in .env.
+      summary[key] = value.join(",");
     } else {
       summary[key] = value ?? "none";
     }

@@ -19,6 +19,8 @@ export interface IdempotencyStore {
   complete(tenantId: string, key: string, statusCode: number, response: unknown): Promise<void>;
   /** Deletes only an `in_progress` entry: a completed response stays. */
   abandon(tenantId: string, key: string): Promise<void>;
+  /** Deletes every entry older than `IDEMPOTENCY_TTL_MS` and returns how many it deleted. */
+  purgeExpired(): Promise<number>;
 }
 
 /** Lifetime of an idempotency entry: 24 hours. */

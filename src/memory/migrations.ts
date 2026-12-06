@@ -63,7 +63,15 @@ CREATE TABLE IF NOT EXISTS kb_index_versions (
   },
 };
 
-export const MIGRATIONS: readonly Migration[] = [appTables, indexVersions];
+/** Index for `PgIdempotencyStore.purgeExpired`, which deletes by age (task 7.3). */
+const idempotencyCreatedAt: Migration = {
+  id: "003_idempotency_created_at",
+  up() {
+    return "CREATE INDEX IF NOT EXISTS idempotency_keys_created_at ON idempotency_keys (created_at);";
+  },
+};
+
+export const MIGRATIONS: readonly Migration[] = [appTables, indexVersions, idempotencyCreatedAt];
 
 /**
  * Applies the migrations missing from `schema_migrations`, in one transaction, and returns

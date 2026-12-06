@@ -85,6 +85,59 @@ describe("loadEnv", () => {
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),
     ).toThrow(/REFUND_AUTO_APPROVE_LIMIT_MINOR/));
 
+  describe("triage escalation", () => {
+    it("defaults to refund and high,urgent", () => {
+      const env = loadEnv(base);
+      expect(env.TRIAGE_ESCALATE_CATEGORIES).toEqual(["refund"]);
+      expect(env.TRIAGE_ESCALATE_PRIORITIES).toEqual(["high", "urgent"]);
+    });
+
+    it("takes the default for an empty string", () =>
+      expect(
+        loadEnv({ ...base, TRIAGE_ESCALATE_CATEGORIES: "" }).TRIAGE_ESCALATE_CATEGORIES,
+      ).toEqual(["refund"]));
+
+    it("turns escalation by category or priority off with none", () => {
+      const env = loadEnv({
+        ...base,
+        TRIAGE_ESCALATE_CATEGORIES: "none",
+        TRIAGE_ESCALATE_PRIORITIES: " none ",
+      });
+      expect(env.TRIAGE_ESCALATE_CATEGORIES).toEqual([]);
+      expect(env.TRIAGE_ESCALATE_PRIORITIES).toEqual([]);
+    });
+
+    it("rejects none mixed with values", () =>
+      expect(() => loadEnv({ ...base, TRIAGE_ESCALATE_CATEGORIES: "none,refund" })).toThrow(
+        /TRIAGE_ESCALATE_CATEGORIES/,
+      ));
+
+    it("parses a list, trims items and drops repeats", () =>
+      expect(
+        loadEnv({ ...base, TRIAGE_ESCALATE_CATEGORIES: "refund, billing,refund" })
+          .TRIAGE_ESCALATE_CATEGORIES,
+      ).toEqual(["refund", "billing"]));
+
+    it("rejects an unknown category without echoing it", () => {
+      let error: unknown;
+      try {
+        loadEnv({ ...base, TRIAGE_ESCALATE_CATEGORIES: "refund,secret_value" });
+      } catch (caught: unknown) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).issues).toEqual([
+        "TRIAGE_ESCALATE_CATEGORIES: must be none or a comma-separated list of billing, technical, refund, other",
+      ]);
+      expect((error as ConfigError).message).not.toContain("secret_value");
+    });
+
+    it("rejects an unknown priority", () =>
+      expect(() => loadEnv({ ...base, TRIAGE_ESCALATE_PRIORITIES: "high,critical" })).toThrow(
+        /TRIAGE_ESCALATE_PRIORITIES/,
+      ));
+  });
+
   describe("persistence", () => {
     it("defaults to postgres with a 15000 ms statement timeout", () => {
       const env = loadEnv({ ...base, PERSISTENCE: undefined });
@@ -231,6 +284,9 @@ describe("buildStartupSummary", () => {
     expect(s.DATABASE_URL).toBe("postgresql://***@localhost:5432/agent");
     expect(JSON.stringify(s)).not.toContain(base.API_KEY);
   });
+
+  it("prints list variables comma-separated", () =>
+    expect(buildStartupSummary(loadEnv(base)).TRIAGE_ESCALATE_PRIORITIES).toBe("high,urgent"));
 
   it("drops a query that carries a password", () => {
     const url = "postgresql://localhost:5432/agent?sslmode=require";

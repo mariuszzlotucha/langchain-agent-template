@@ -8,6 +8,7 @@ import {
 } from "@langchain/langgraph";
 import type pg from "pg";
 import type { Logger } from "pino";
+import { InMemoryAuditLog } from "./adapters/in-memory-audit-log.js";
 import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
@@ -23,6 +24,7 @@ import {
   type SupportAgentDeps,
 } from "./agents/support/support.agent.js";
 import type { Env } from "./config/env.js";
+import { createTicketTriageGraph, type TriageGraph } from "./graphs/ticket-triage/graph.js";
 import {
   createPgPool,
   createPostgresCheckpointer,
@@ -37,6 +39,8 @@ import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
+import type { AuditLog } from "./ports/audit-log.js";
+import { type Clock, systemClock } from "./ports/clock.js";
 import type { IdempotencyStore } from "./ports/idempotency-store.js";
 import type { IndexVersions } from "./ports/index-versions.js";
 import type { Retriever } from "./ports/retriever.js";
@@ -63,6 +67,13 @@ export interface CorePorts {
   readonly threadLease: ThreadLease;
   /** `Idempotency-Key` entries: `PgIdempotencyStore` with `PERSISTENCE=postgres`. */
   readonly idempotency: IdempotencyStore;
+  /**
+   * Audit entries of human decisions: `InMemoryAuditLog` with both `PERSISTENCE` values until
+   * S-06 adds a Postgres adapter, so entries are lost on restart for now.
+   */
+  readonly audit: AuditLog;
+  /** Time of audit entries: `systemClock` unless overridden. */
+  readonly clock: Clock;
 }
 
 /**
@@ -111,6 +122,11 @@ export interface Core {
   readonly supportAgent: SupportAgent;
   /** Agent of the conversation stream: the same model, tools and middleware, with the checkpointer. */
   readonly conversationAgent: SupportAgent;
+  /**
+   * Ticket triage graph on `models.utility` (classification and draft), the retriever, the audit
+   * log and the checkpointer; thread `triage:<tenantId>:<ticketId>`.
+   */
+  readonly triageGraph: TriageGraph;
   readonly persistence: CorePersistence;
   close(): Promise<void>;
 }
@@ -123,6 +139,8 @@ export interface CoreOverrides {
   tickets?: TicketRepository;
   threadLease?: ThreadLease;
   idempotency?: IdempotencyStore;
+  audit?: AuditLog;
+  clock?: Clock;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
   vectorIndex?: VectorIndex;
@@ -210,6 +228,8 @@ async function createPersistence(
       ports: {
         threadLease: overrides.threadLease ?? new InMemoryThreadLease(),
         idempotency: overrides.idempotency ?? new InMemoryIdempotencyStore(),
+        audit: overrides.audit ?? new InMemoryAuditLog(),
+        clock: overrides.clock ?? systemClock,
       },
       persistence: {
         pool: null,
@@ -252,6 +272,9 @@ async function createPersistence(
     ports: {
       threadLease: overrides.threadLease ?? new PgThreadLease(pool),
       idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
+      // In memory until S-06 adds a Postgres audit adapter.
+      audit: overrides.audit ?? new InMemoryAuditLog(),
+      clock: overrides.clock ?? systemClock,
     },
     persistence: {
       pool,
@@ -266,7 +289,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const logger = overrides.logger ?? createLogger(env);
   // Models and embeddings may throw (provider SDKs check keys), so they come first. Tracing only
   // buffers runs and needs no release. The pool and store open late, in createPersistence; the
-  // steps after it (vector index, retriever, both agents) close them again when they throw.
+  // steps after it (vector index, retriever, both agents, triage graph) close them again when they throw.
   const models = await createModels(env, overrides.models);
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const tracing = overrides.tracing ?? createTracing(env);
@@ -296,8 +319,9 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   let retriever: Retriever;
   let supportAgent: SupportAgent;
   let conversationAgent: SupportAgent;
+  let triageGraph: TriageGraph;
   try {
-    // The pool exists only now, so the index, the retriever and both agents come after it.
+    // The pool exists only now, so the index, the retriever, both agents and the triage graph come after it.
     vectorIndex =
       overrides.vectorIndex ??
       (persistence.pool === null
@@ -321,6 +345,19 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     conversationAgent = createSupportAgent({
       ...agentDeps,
       retriever,
+      checkpointer: persistence.checkpointer,
+    });
+    triageGraph = createTicketTriageGraph({
+      tickets,
+      retriever,
+      classifyModel: models.utility,
+      draftModel: models.utility,
+      audit: ports.audit,
+      clock: ports.clock,
+      rule: {
+        categories: env.TRIAGE_ESCALATE_CATEGORIES,
+        priorities: env.TRIAGE_ESCALATE_PRIORITIES,
+      },
       checkpointer: persistence.checkpointer,
     });
   } catch (error: unknown) {
@@ -347,6 +384,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     ports,
     supportAgent,
     conversationAgent,
+    triageGraph,
     persistence,
     async close() {
       if (closed) return;

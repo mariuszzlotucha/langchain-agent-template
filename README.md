@@ -176,6 +176,30 @@ Obciążenie bazy: każde wyszukiwanie w bazie wiedzy zajmuje połączenie z pul
 
 Baza z danymi sprzed migracji `002_index_versions` (S-04): migracja nadaje istniejącym fragmentom wersję `v1`, ale nie zapisuje manifestu, więc `/v1/ready` zwraca `503`. Jeśli fragmenty powstały z obecnymi ustawieniami env, zapisz manifest: `npm run index-versions -- record --version v1`. W przeciwnym razie zaindeksuj bazę wiedzy ponownie.
 
+### 1.3. Triage ticketu
+
+`POST /v1/tickets/:ticketId/triage` (rola `support:agent`) klasyfikuje ticket i albo zwraca szkic odpowiedzi z bazy wiedzy z `sources`, albo zatrzymuje się na eskalacji i czeka na osobę z rolą `support:lead`:
+
+```
+curl -s -X POST localhost:3000/v1/tickets/T-1001/triage \
+  -H "authorization: Bearer $API_KEY" -H "x-tenant-id: t1" -H "x-user-id: agent-1" \
+  -H "x-user-roles: support:agent"
+```
+
+Wynik to `{ "status": "completed", "outcome": "auto_replied", "category", "priority", "draftReply", "sources" }` albo `{ "status": "awaiting_input", "interruptId": "<32 znaki hex>", "request": { "type": "escalation", "ticketId", "category", "priority", "reason" } }`. Kategorie i priorytety, które kończą się eskalacją, ustawiają `TRIAGE_ESCALATE_CATEGORIES` i `TRIAGE_ESCALATE_PRIORITIES`. Ponowny triage czekającego ticketu zwraca to samo `interruptId` bez wywołania modelu. Ticket `closed` albo `resolved` daje `outcome: "skipped"`, nieznany ticket `outcome: "not_found"`. Drugie żądanie na ten sam ticket w trakcie biegu dostaje `409 THREAD_BUSY`.
+
+Wznowienie wymaga roli `support:lead` i nagłówka `idempotency-key` (8–128 znaków `[A-Za-z0-9_-]`). Powtórzenie z tym samym kluczem zwraca tę samą odpowiedź, a nowy klucz po zakończonej eskalacji albo inne `interruptId` dają `409 NO_PENDING_APPROVAL`:
+
+```
+curl -s -X POST localhost:3000/v1/tickets/T-1001/triage/resume \
+  -H "authorization: Bearer $API_KEY" -H "x-tenant-id: t1" -H "x-user-id: lead-1" \
+  -H "x-user-roles: support:lead" -H "idempotency-key: resume-T-1001-0001" \
+  -H "content-type: application/json" \
+  -d '{"interruptId":"<interruptId z odpowiedzi triage>","assignee":"lead_1"}'
+```
+
+Wynik: `{ "status": "completed", "outcome": "escalated", "assignee": "lead_1", "category", "priority" }`. Decyzja trafia do audytu jako `triage.escalated` z hashem identyfikatora leada. Do S-06 audyt jest tylko w pamięci i nie przetrwa restartu.
+
 ---
 
 ## 2. Zasady

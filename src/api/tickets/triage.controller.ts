@@ -1,0 +1,48 @@
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Param,
+  Post,
+  Req,
+  UseInterceptors,
+} from "@nestjs/common";
+import type { Request } from "express";
+import type { Identity } from "../../domain/identity.js";
+import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
+import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
+import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
+import { type ResumeBody, resumeBodySchema, type TriageResult, ticketIdSchema } from "./dto.js";
+import { TriageService } from "./triage.service.js";
+
+@Controller("tickets")
+export class TriageController {
+  constructor(@Inject(TriageService) private readonly triageService: TriageService) {}
+
+  /** Triage of one ticket: a draft reply, an escalation waiting for a lead, or `skipped`/`not_found`. */
+  @Post(":ticketId/triage")
+  @HttpCode(HttpStatus.OK)
+  async triage(
+    @Param("ticketId", new ZodValidationPipe(ticketIdSchema)) ticketId: string,
+    @Req() req: Request,
+    @CurrentIdentity() identity: Identity,
+  ): Promise<TriageResult> {
+    // pino-http sets `req.id` through `resolveRequestId`, which always returns a string.
+    return this.triageService.triage(identity, ticketId, String(req.id));
+  }
+
+  /** A lead assigns an escalated ticket; required `idempotency-key`, a repeat gets the same response. */
+  @Post(":ticketId/triage/resume")
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
+  async resume(
+    @Param("ticketId", new ZodValidationPipe(ticketIdSchema)) ticketId: string,
+    @Body(new ZodValidationPipe(resumeBodySchema)) body: ResumeBody,
+    @Req() req: Request,
+    @CurrentIdentity() identity: Identity,
+  ): Promise<TriageResult> {
+    return this.triageService.resume(identity, ticketId, body, String(req.id));
+  }
+}

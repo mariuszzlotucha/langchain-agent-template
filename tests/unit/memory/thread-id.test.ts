@@ -25,3 +25,21 @@ describe("threadIds.conversation", () => {
     );
   });
 });
+
+describe("threadIds.triage", () => {
+  it("builds triage ids", () => {
+    expect(threadIds.triage("t1", "T-1001")).toBe("triage:t1:T-1001");
+  });
+
+  it.each(["a:b", "", "a b"])("rejects ticketId %j", (bad) => {
+    expect(() => threadIds.triage("t1", bad)).toThrow(
+      expect.objectContaining({ code: "VALIDATION_FAILED", details: { field: "ticketId" } }),
+    );
+  });
+
+  it("rejects a tenantId that is not an id segment", () => {
+    expect(() => threadIds.triage("t:1", "T-1")).toThrow(
+      expect.objectContaining({ code: "VALIDATION_FAILED", details: { field: "tenantId" } }),
+    );
+  });
+});
