@@ -207,9 +207,9 @@ Bez migracji. Zatwierdzenia czekające dłużej niż 168 h w chwili wdrożenia w
 
 #### Automated
 
-- [x] 1.1 Testy env, `approvals`, wygaśnięcia i API przechodzą: `npm test`
-- [x] 1.2 Typy i lint: `npm run typecheck && npm run lint`
-- [x] 1.3 Testy integracyjne bez regresji: `npm run test:integration`
+- [x] 1.1 Testy env, `approvals`, wygaśnięcia i API przechodzą: `npm test` — 995296b
+- [x] 1.2 Typy i lint: `npm run typecheck && npm run lint` — 995296b
+- [x] 1.3 Testy integracyjne bez regresji: `npm run test:integration` — 995296b
 
 #### Manual
 
@@ -219,7 +219,7 @@ Bez migracji. Zatwierdzenia czekające dłużej niż 168 h w chwili wdrożenia w
 
 #### Automated
 
-- [ ] 2.1 Lint przechodzi: `npm run lint`
+- [x] 2.1 Lint przechodzi: `npm run lint`
 
 #### Manual
 

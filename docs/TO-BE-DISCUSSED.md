@@ -40,13 +40,13 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T20 | Przykłady w opisach narzędzi | Dodać tylko, gdy eval z 11.18 pokaże błędy wyboru | Po pierwszym przebiegu 11.18 | Zespół |
 | T21 | Prompt podsumowania rozmowy | Własny `summaryPrompt`, który przepisuje ticket, kwoty i decyzje dosłownie | Przyjęte, zadanie 11.23 | Zespół |
 | T22 | Evaluator-optimizer dla szkicu w triage | Tylko po pomiarze: eval szkiców, najwyżej 2 rundy | Po evalu szkiców triage | Zespół |
-| T23 | Czas życia czekającego zatwierdzenia | 7 dni, potem odrzucenie z audytem; audyt także przy usuwaniu rozmowy | Przed zadaniem 11.17 | Właściciel produktu |
+| T23 | Czas życia czekającego zatwierdzenia | Rozstrzygnięte 2026-12-06: opcja 2, zrealizowana w `approval-ttl`. 7 dni (`APPROVAL_TTL_HOURS`), potem odrzucenie z audytem `expired`; audyt przy usuwaniu rozmowy w zadaniu 11.17 | Rozstrzygnięte; audyt przy usuwaniu przed zadaniem 11.17 | Właściciel produktu |
 | T24 | Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji | Rozstrzygnięte 2026-12-06: opcja 1, zrealizowane w S-06. Bez unieważniania: reguły przy zapisie (11.25) i stan ticketu w pakiecie decyzji (11.26) | Wrócić po pierwszym przypadku zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwych płatności | Właściciel produktu |
 | T25 | Wymagana bramka `ai-review` z własnym agentem-recenzentem | Rozstrzygnięte 2026-12-05: opcja 3, zadanie 11.28; doradczy przegląd Claude'a zostaje obok | Rozstrzygnięte | Właściciel repozytorium |
 | T26 | Odpowiedź bez wyniku `get_ticket` | Rozstrzygnięte 2026-12-06: opcja 2, zrealizowana w `refund-with-approval`. Ostrzeżenie i `needsHuman: true`, gdy w turze jest `get_ticket` bez wyniku | Rozstrzygnięte | Właściciel produktu |
 | T27 | Limity recenzenta `ai-review` przy dużych PR | Rozstrzygnięte 2026-12-06: opcja 2, 810 s i 65 536 tokenów (#25) | Rozstrzygnięte | Właściciel repozytorium |
 
-Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeba rozstrzygnąć przed zadaniem 11.17, bo usuwanie rozmów kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
+Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest rozstrzygnięte, a zadanie 11.17 musi dodać audyt `expired` przy usuwaniu rozmów, bo usuwanie kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
 ---
 
@@ -480,7 +480,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   2. Limit `APPROVAL_TTL_HOURS`. Decyzja dla starszego przerwania wznawia bieg z odrzuceniem „Zatwierdzenie wygasło” i zwraca `409 APPROVAL_EXPIRED`. Audyt `approval.decided` dostaje `outcome: "expired"`.
   3. Tylko widoczność: metryka wieku najstarszego czekającego zatwierdzenia i alert, bez wygaszania.
 - **Rekomendacja:**
-  - **Wybór:** opcja 2 z limitem 168 godzin (7 dni). Dodatkowo skrypt usuwania z zadania 11.17 zapisuje `approval.decided` z `outcome: "expired"` dla każdej usuwanej rozmowy z czekającym zatwierdzeniem.
+  - **Wybór:** opcja 2 z limitem 168 godzin (7 dni). Zrealizowana w zmianie `approval-ttl` (2026-12-06): `APPROVAL_TTL_HOURS`, wymuszone odrzucenie `EXPIRED_REJECT_MESSAGE`, `409 APPROVAL_EXPIRED`, audyt `approval.decided` z `outcome: "expired"` oraz `expiresAt` i `expired` w `GET /v1/conversations/:conversationId`. Wiek przerwania liczy się od `createdAt` checkpointu (ustalenie 85). Dodatkowo skrypt usuwania z zadania 11.17 zapisuje `approval.decided` z `outcome: "expired"` dla każdej usuwanej rozmowy z czekającym zatwierdzeniem. Ta część czeka na zadanie 11.17.
   - **Dlaczego:** decyzja po tygodniu opiera się na obrazie sprawy sprzed tygodnia. 7 dni obejmuje weekend i krótki urlop osoby zatwierdzającej. Audyt przy usuwaniu zamyka lukę, w której zwrot znika bez śladu. Opcja 3 wymaga zapytania po wszystkich wątkach, a nic nie rozstrzyga.
   - **Zmiana w planie:**
     - `APPROVAL_TTL_HOURS` (int 1–8760, domyślnie `168`) w `envSchema`, `.env.example` i `buildStartupSummary`;
@@ -589,7 +589,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 | T20 | 5.2 | Przykłady w opisach narzędzi po wyniku 11.18 | Czeka na pomiar |
 | T21 | 5.3, 11.5, 11.19 | `PROMPTS.summary` i eval po podsumowaniu | W planie: zadanie 11.23 |
 | T22 | 6.1, 11.5 | Eval szkiców triage, potem ewaluator bez pętli | Czeka na eval |
-| T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Czeka na decyzję |
+| T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Wybrana opcja 2, zrealizowane (2026-12-06) w zmianie `approval-ttl`: env, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide`, `expiresAt` i `expired` w `GET` rozmowy, ADR 0004. Audyt przy usuwaniu rozmów czeka na zadanie 11.17 |
 | T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Wybrana opcja 1, zrealizowane w S-06 (`refund-with-approval`): bez unieważniania, `ticketNow` w `GET` rozmowy, ADR 0004. Opcja 3 czeka na warunek z **Wrócić, gdy** |
 | T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review`: osobny pakiet `tools/code-reviewer/` na AI SDK 7, bez `createAgent` | Zrealizowane (2026-12-05) w zmianie `zadanie-11-28-ai-review`. Ruleset `main` ustawia właściciel |
 | T26 | 5.4 | Ostrzeżenie `ANSWER_WITHOUT_TOOL_RESULT` i `needsHuman: true` w `finalizeSupportAnswer` | Zrealizowane (2026-12-06) w zmianie `refund-with-approval`: opcja 2 |
