@@ -44,7 +44,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T24 | Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji | Rozstrzygnięte 2026-12-06: opcja 1, zrealizowane w S-06. Bez unieważniania: reguły przy zapisie (11.25) i stan ticketu w pakiecie decyzji (11.26) | Wrócić po pierwszym przypadku zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwych płatności | Właściciel produktu |
 | T25 | Wymagana bramka `ai-review` z własnym agentem-recenzentem | Rozstrzygnięte 2026-12-05: opcja 3, zadanie 11.28; doradczy przegląd Claude'a zostaje obok | Rozstrzygnięte | Właściciel repozytorium |
 | T26 | Odpowiedź bez wyniku `get_ticket` | Rozstrzygnięte 2026-12-06: opcja 2, zrealizowana w `refund-with-approval`. Ostrzeżenie i `needsHuman: true`, gdy w turze jest `get_ticket` bez wyniku | Rozstrzygnięte | Właściciel produktu |
-| T27 | Limity recenzenta `ai-review` przy dużych PR | Zwiększyć `DEFAULT_REVIEW_TIMEOUT_MS` i `DEFAULT_MAX_OUTPUT_TOKENS` (opcja 2) | Przed następnym PR ponad 60 000 znaków diffu | Właściciel repozytorium |
+| T27 | Limity recenzenta `ai-review` przy dużych PR | Rozstrzygnięte 2026-12-06: opcja 2, 810 s i 65 536 tokenów (#25) | Rozstrzygnięte | Właściciel repozytorium |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeba rozstrzygnąć przed zadaniem 11.17, bo usuwanie rozmów kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -564,7 +564,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   2. Zwiększyć `DEFAULT_REVIEW_TIMEOUT_MS` (np. do 840 000, w granicy 15 minut joba) i `DEFAULT_MAX_OUTPUT_TOKENS` (np. do 65 536), po sprawdzeniu limitu odpowiedzi modelu w OpenRouterze.
   3. Opcja 2 i dodatkowo zmniejszyć rozumowanie modelu na dużych diffach (niższy `reasoning effort` powyżej `MAX_DIFF_CHARS_FOR_TOOLS`).
 - **Rekomendacja:**
-  - **Wybór:** opcja 2. Właściciel zlecił zapisanie potrzeby zwiększenia limitu (2026-12-06), wartości do potwierdzenia pomiarem.
+  - **Wybór:** opcja 2 (decyzja właściciela z 2026-12-06). `DEFAULT_REVIEW_TIMEOUT_MS = 810_000` (job `timeout-minutes: 15`, test pilnuje co najmniej 60 s zapasu) i `DEFAULT_MAX_OUTPUT_TOKENS = 65_536` (GLM-5.1 na OpenRouterze przyjmuje do 131 072). Zrealizowane w #25.
   - **Dlaczego:** oba błędy wynikają z wielkości diffu, a nie z treści PR. Komentarz przy `DEFAULT_MAX_OUTPUT_TOKENS` już opisuje wzrost rozumowania z diffem. Limit 200 000 znaków obiecuje przegląd diffów, których przy obecnym czasie i budżecie odpowiedzi recenzent nie kończy.
   - **Zmiana w planie:** zadanie 11.28: nowe wartości w `tools/code-reviewer/config.ts` z komentarzem o pomiarze z S-06, eval albo test na diffie około 100 000 znaków, `npm run review:check`. Zmiana idzie najpierw na `main` osobnym PR (README, sekcja 5.2), bo `ai-review` czyta recenzenta z commita bazowego.
   - **Wrócić, gdy:** po zmianie przegląd diffu około 100 000 znaków nadal nie kończy się w limicie albo koszt jednego przeglądu przekroczy budżet. Wtedy opcja 3 albo niższy `DEFAULT_MAX_DIFF_CHARS`.
@@ -593,6 +593,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 | T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Wybrana opcja 1, zrealizowane w S-06 (`refund-with-approval`): bez unieważniania, `ticketNow` w `GET` rozmowy, ADR 0004. Opcja 3 czeka na warunek z **Wrócić, gdy** |
 | T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review`: osobny pakiet `tools/code-reviewer/` na AI SDK 7, bez `createAgent` | Zrealizowane (2026-12-05) w zmianie `zadanie-11-28-ai-review`. Ruleset `main` ustawia właściciel |
 | T26 | 5.4 | Ostrzeżenie `ANSWER_WITHOUT_TOOL_RESULT` i `needsHuman: true` w `finalizeSupportAnswer` | Zrealizowane (2026-12-06) w zmianie `refund-with-approval`: opcja 2 |
-| T27 | 11.28 | Wyższe `DEFAULT_REVIEW_TIMEOUT_MS` i `DEFAULT_MAX_OUTPUT_TOKENS` w `tools/code-reviewer/config.ts`, z pomiarem na diffie około 100 000 znaków | Czeka na decyzję |
+| T27 | 11.28 | Wyższe `DEFAULT_REVIEW_TIMEOUT_MS` i `DEFAULT_MAX_OUTPUT_TOKENS` w `tools/code-reviewer/config.ts` | Zrealizowane (2026-12-06) w #25. Pomiar na dużym diffie: pierwszy przegląd #22 |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
