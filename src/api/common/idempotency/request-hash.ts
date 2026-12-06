@@ -21,9 +21,18 @@ export function stableStringify(value: unknown): string {
   );
 }
 
-/** Fingerprint of one request for `IdempotencyStore.begin`: same key, other request → mismatch. */
-export function requestHash(method: string, path: string, body: unknown): string {
+/**
+ * Fingerprint of one request for `IdempotencyStore.begin`: same key, other request → mismatch.
+ * `actorUserIdHash` scopes the key to one user: interceptors run before the role check in the
+ * service, so another user of the tenant who knows the key gets 422, not the stored response.
+ */
+export function requestHash(
+  method: string,
+  path: string,
+  body: unknown,
+  actorUserIdHash: string,
+): string {
   return createHash("sha256")
-    .update(`${method} ${path}\n${stableStringify(body)}`)
+    .update(`${actorUserIdHash}\n${method} ${path}\n${stableStringify(body)}`)
     .digest("hex");
 }

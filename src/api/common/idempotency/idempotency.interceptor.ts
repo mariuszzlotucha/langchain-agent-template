@@ -6,7 +6,7 @@ import {
   type NestInterceptor,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { catchError, finalize, mergeMap, type Observable, of } from "rxjs";
+import { catchError, mergeMap, type Observable, of } from "rxjs";
 import type { Core } from "../../../composition.js";
 import { AppError } from "../../../errors/app-error.js";
 import { CORE } from "../../tokens.js";
@@ -17,7 +17,7 @@ import "../auth/request-identity.js";
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,128}$/;
 
 /**
- * Runs a write once per `(tenantId, idempotency-key)` (task 7.3). Use it with
+ * Runs a write once per `(tenantId, idempotency-key)` and user (task 7.3). Use it with
  * `@UseInterceptors(IdempotencyInterceptor)` on a route behind the global guard, which sets
  * `request.identity` before interceptors run. A repeat with the same key and request gets the
  * stored response without the handler. The route's own status (`@HttpCode` or the method's
@@ -36,14 +36,15 @@ export class IdempotencyInterceptor implements NestInterceptor {
     if (key === undefined || !IDEMPOTENCY_KEY.test(key)) {
       throw new AppError("VALIDATION_FAILED", "Invalid input", { header: "idempotency-key" });
     }
-    const tenantId = request.identity?.tenantId;
-    if (tenantId === undefined) {
+    const identity = request.identity;
+    if (identity === undefined) {
       // A `@Public()` route has no identity: a wiring error, not a client error.
       throw new Error("IdempotencyInterceptor needs request.identity from the guard");
     }
 
+    const { tenantId, userIdHash } = identity;
     const store = this.core.ports.idempotency;
-    const hash = requestHash(request.method, request.originalUrl, request.body);
+    const hash = requestHash(request.method, request.originalUrl, request.body, userIdHash);
     const begun = await store.begin(tenantId, key, hash);
     switch (begun.kind) {
       case "in_progress":
@@ -60,8 +61,9 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
   /**
    * The handler's result goes to `complete`. An error frees the key with `abandon` before it
-   * goes on, so a retry after the error response runs the handler again. An unsubscribe before
-   * any result (client gone) frees the key too, without waiting.
+   * goes on, so a retry after the error response runs the handler again. A bare unsubscribe
+   * does not free the key: Nest does not cut a Promise handler when the client goes away, and an
+   * Observable handler may still be running its side effect. Such a key waits for its TTL.
    */
   private runOnce(
     next: CallHandler,
@@ -70,20 +72,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
     response: Response,
   ): Observable<unknown> {
     const store = this.core.ports.idempotency;
-    let settled = false;
     return next.handle().pipe(
       mergeMap(async (body: unknown) => {
         await store.complete(tenantId, key, response.statusCode, body);
-        settled = true;
         return body;
       }),
       catchError(async (error: unknown) => {
-        settled = true;
         await this.abandon(tenantId, key);
         throw error;
-      }),
-      finalize(() => {
-        if (!settled) void this.abandon(tenantId, key);
       }),
     );
   }

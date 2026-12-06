@@ -107,7 +107,7 @@ describe("IdempotencyInterceptor on POST /v1/test/echo", () => {
     await app.core.ports.idempotency.begin(
       TEST_IDENTITY.tenantId,
       "key-progress-1",
-      requestHash("POST", "/v1/test/echo", body),
+      requestHash("POST", "/v1/test/echo", body, TEST_IDENTITY.userIdHash),
     );
 
     const res = await post("echo", body, withKey("key-progress-1"));
@@ -125,6 +125,14 @@ describe("IdempotencyInterceptor on POST /v1/test/echo", () => {
     expect(retry.status).toBe(201);
     expect(await retry.json()).toEqual({ body: { a: 1 }, call: 2 });
     expect(calls).toBe(2);
+  });
+
+  it("gives 422 to another user of the tenant who reuses the key", async () => {
+    await post("echo", { a: 1 }, withKey("key-user-1"));
+    const other = await post("echo", { a: 1 }, withKey("key-user-1", { userId: "u2" }));
+    expect(other.status).toBe(422);
+    expect(((await other.json()) as ErrorBody).error.code).toBe("IDEMPOTENCY_KEY_REUSED");
+    expect(calls).toBe(1);
   });
 
   it("keeps keys of tenants apart", async () => {
@@ -159,23 +167,26 @@ describe("requestHash", () => {
     expect(stableStringify({ b: 1, a: { d: [2, 1], c: null } })).toBe(
       '{"a":{"c":null,"d":[2,1]},"b":1}',
     );
-    expect(requestHash("POST", "/v1/x", { b: 1, a: 2 })).toBe(
-      requestHash("POST", "/v1/x", { a: 2, b: 1 }),
+    expect(requestHash("POST", "/v1/x", { b: 1, a: 2 }, "actor-1")).toBe(
+      requestHash("POST", "/v1/x", { a: 2, b: 1 }, "actor-1"),
     );
   });
 
-  it("differs by method, path and body", () => {
-    const base = requestHash("POST", "/v1/x", { a: 1 });
-    expect(requestHash("PUT", "/v1/x", { a: 1 })).not.toBe(base);
-    expect(requestHash("POST", "/v1/y", { a: 1 })).not.toBe(base);
-    expect(requestHash("POST", "/v1/x", { a: 2 })).not.toBe(base);
-    expect(requestHash("POST", "/v1/x", [1, 2])).not.toBe(requestHash("POST", "/v1/x", [2, 1]));
+  it("differs by method, path, body and actor", () => {
+    const base = requestHash("POST", "/v1/x", { a: 1 }, "actor-1");
+    expect(requestHash("PUT", "/v1/x", { a: 1 }, "actor-1")).not.toBe(base);
+    expect(requestHash("POST", "/v1/y", { a: 1 }, "actor-1")).not.toBe(base);
+    expect(requestHash("POST", "/v1/x", { a: 2 }, "actor-1")).not.toBe(base);
+    expect(requestHash("POST", "/v1/x", [1, 2], "actor-1")).not.toBe(
+      requestHash("POST", "/v1/x", [2, 1], "actor-1"),
+    );
+    expect(requestHash("POST", "/v1/x", { a: 1 }, "actor-2")).not.toBe(base);
   });
 
-  it("is sha256 of method, path and stable JSON", async () => {
+  it("is sha256 of actor, method, path and stable JSON", async () => {
     const { createHash } = await import("node:crypto");
-    expect(requestHash("POST", "/v1/x", { b: 1, a: 2 })).toBe(
-      createHash("sha256").update('POST /v1/x\n{"a":2,"b":1}').digest("hex"),
+    expect(requestHash("POST", "/v1/x", { b: 1, a: 2 }, "actor-1")).toBe(
+      createHash("sha256").update('actor-1\nPOST /v1/x\n{"a":2,"b":1}').digest("hex"),
     );
   });
 });

@@ -3,7 +3,7 @@ import { Command, END, type LangGraphRunnableConfig } from "@langchain/langgraph
 import type { Retriever } from "../../../ports/retriever.js";
 import type { SourceRef } from "../../../tools/search-knowledge-base.tool.js";
 import { buildDraftMessages } from "../prompts.js";
-import { TriageDraftSchema } from "../schemas.js";
+import { isStructuredOutputParseError, type TriageDraft, TriageDraftSchema } from "../schemas.js";
 import type { TriageStateValue } from "../state.js";
 
 /**
@@ -23,10 +23,14 @@ export function verifyDraftCitations(
   return sources;
 }
 
+const unverified = () =>
+  new Command({ goto: "escalate", update: { escalationReason: "unverified_citations" } });
+
 /**
  * `draft_reply`: knowledge base fragments for the ticket subject, ids `S1…Sn`, and a draft from
  * the model's structured output. No fragments → `escalate` with `no_relevant_context`; no valid
- * citation → `escalate` with `unverified_citations`; otherwise `auto_replied`. Registered with
+ * citation, or a draft that does not fit the schema (too long, bad ids) → `escalate` with
+ * `unverified_citations`; otherwise `auto_replied`. Registered with
  * `ends: ["escalate", END]`.
  */
 export function createDraftReplyNode(deps: { model: BaseChatModel; retriever: Retriever }) {
@@ -51,17 +55,18 @@ export function createDraftReplyNode(deps: { model: BaseChatModel; retriever: Re
       };
       return { id, title: chunk.title, text: chunk.text, source };
     });
-    const raw = await deps.model
-      .withStructuredOutput(TriageDraftSchema)
-      .invoke(buildDraftMessages(ticket, documents), config);
-    const draft = TriageDraftSchema.parse(raw);
-    const sources = verifyDraftCitations(draft.citedSourceIds, documents);
-    if (sources.length === 0) {
-      return new Command({
-        goto: "escalate",
-        update: { escalationReason: "unverified_citations" },
-      });
+    let draft: TriageDraft;
+    try {
+      const raw = await deps.model
+        .withStructuredOutput(TriageDraftSchema)
+        .invoke(buildDraftMessages(ticket, documents), config);
+      draft = TriageDraftSchema.parse(raw);
+    } catch (error) {
+      if (!isStructuredOutputParseError(error)) throw error;
+      return unverified();
     }
+    const sources = verifyDraftCitations(draft.citedSourceIds, documents);
+    if (sources.length === 0) return unverified();
     return new Command({
       goto: END,
       update: { draftReply: draft.draftReply, sources, outcome: "auto_replied", notes: "drafted" },

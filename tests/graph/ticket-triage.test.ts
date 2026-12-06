@@ -56,6 +56,21 @@ const input = (ticketId = "T-1001") => ({ tenantId: "t1", ticketId });
 type Interrupted = { __interrupt__?: Array<{ id?: string; value?: unknown }> };
 const interruptValue = (result: unknown) => (result as Interrupted).__interrupt__?.[0]?.value;
 
+/**
+ * Model whose structured output gives the `replies` in order; an `Error` reply is thrown.
+ * `fakeModel` gives one fixed value, so the retry tests need their own sequence.
+ */
+function sequencedModel(replies: unknown[]) {
+  const model = fakeModel();
+  const invoke = vi.fn(async () => {
+    const reply = replies.shift();
+    if (reply instanceof Error) throw reply;
+    return reply;
+  });
+  vi.spyOn(model, "withStructuredOutput").mockReturnValue({ invoke } as never);
+  return { model, invoke };
+}
+
 const noContext: Retriever = {
   retrieve: async () => ({ status: "no_relevant_context", chunks: [] }),
 };
@@ -241,5 +256,50 @@ describe("ticket triage graph", () => {
       .catch((error: unknown) => error);
     expect(result).not.toBeInstanceOf(GraphRecursionError);
     expect(interruptValue(result)).toMatchObject({ type: "escalation" });
+  });
+
+  it("asks classify again after a reply that does not fit the schema", async () => {
+    const { model, invoke } = sequencedModel([
+      { category: "bogus", priority: "normal", rationale: "x" },
+      { category: "billing", priority: "normal", rationale: "x" },
+    ]);
+    const { graph } = setup({ classifyModel: model });
+    const result = await graph.invoke(input(), config());
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ category: "billing", outcome: "auto_replied" });
+  });
+
+  it("does not retry classify on an error other than parsing", async () => {
+    const { model, invoke } = sequencedModel([
+      new Error("upstream down"),
+      { category: "billing", priority: "normal", rationale: "x" },
+    ]);
+    const { graph } = setup({ classifyModel: model });
+    await expect(graph.invoke(input(), config())).rejects.toThrow("upstream down");
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a long rationale, which the node does not use", async () => {
+    const classifyModel = fakeModel().structuredResponse({
+      category: "billing",
+      priority: "normal",
+      rationale: "r".repeat(1000),
+    });
+    const { graph } = setup({ classifyModel });
+    const result = await graph.invoke(input(), config());
+    expect(result.outcome).toBe("auto_replied");
+  });
+
+  it.each([
+    ["a draft longer than the limit", { draftReply: "x".repeat(2001), citedSourceIds: ["S1"] }],
+    ["a cited id outside S1…S99", { draftReply: "Odpowiedź [S1]", citedSourceIds: ["doc-1"] }],
+  ])("escalates with unverified_citations for %s", async (_case, reply) => {
+    const { graph } = setup({ draftModel: fakeModel().structuredResponse(reply) });
+    const result = await graph.invoke(input(), config());
+    expect(interruptValue(result)).toMatchObject({
+      reason: "unverified_citations" as EscalationReason,
+    });
+    const { values } = await graph.getState(config());
+    expect(values.draftReply).toBeUndefined();
   });
 });

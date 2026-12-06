@@ -77,6 +77,16 @@ Decyzje z planowania (2026-12-06):
 - **`fakeModel` w testach (przegląd F1).** `fakeModel().structuredResponse(v)` zwraca zawsze tę samą `v`, ignoruje schemat i config, a ścieżka structured nie zwiększa `callCount`. Każdy węzeł dostaje więc własny `fakeModel`, a test „zero wywołań modelu” owija `withStructuredOutput` w `vi.spyOn`.
 - **Kto wznawia.** `decidedBy` (`userIdHash` leada) dokłada serwis do wartości wznowienia; klient go nie podaje. Body ma tylko `interruptId` i `assignee`.
 
+### Addendum po przeglądzie implementacji (2026-12-06)
+
+Zmiany po `/10x-impl-review` (`reviews/impl-review.md`):
+
+- **Koszt biegu (F9).** Serwis liczy koszt istniejącym `RunUsageCollector` (`src/observability/run-usage.ts`). `costUsd` jest `null`, gdy żadne wywołanie nie miało `usage_metadata` albo gdy któreś wywołanie nie ma ceny w tabeli cen. Tak samo liczą rozmowy.
+- **Bez timeoutu węzła `classify` (F3).** LangGraph stosuje `timeout` węzła do każdej próby, a 30 s jest krótsze niż `MODEL_TIMEOUT_MS` (60 s), więc wolne, poprawne wywołanie byłoby ucinane i kończyło się 500. Limit czasu daje `RUN_TIMEOUT_MS` biegu i `MODEL_TIMEOUT_MS` modelu.
+- **Uszkodzony szkic (F1).** Szkic, który nie pasuje do `TriageDraftSchema` (za długi, złe id cytowania), eskaluje z `unverified_citations` zamiast kończyć bieg błędem.
+- **`rationale` bez limitu długości (F4).** Węzeł nie używa tego pola, więc nie może ono zepsuć klasyfikacji.
+- **Klucz idempotencji w zakresie użytkownika (F2).** `requestHash(method, path, body, actorUserIdHash)`: interceptor działa przed sprawdzeniem roli w serwisie, więc inny użytkownik tenanta z tym samym kluczem dostaje 422 zamiast zapisanej odpowiedzi.
+
 ## Phase 1: Porty, wątek triage i konfiguracja
 
 ### Overview

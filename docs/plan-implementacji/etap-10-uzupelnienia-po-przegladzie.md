@@ -132,6 +132,7 @@ Zmiany:
 - **`createCore`:** `audit = pool ? new PgAuditLog(pool) : new LoggerAuditLog(logger)`. `createTestCore` dalej podaje `RecordingAuditLog`.
 - **Task `audit_refund`** dostaje tę samą politykę ponawiania co `load_ticket`: `deps.retry`, domyślnie `{ maxAttempts: 3, initialInterval: 200, backoffFactor: 2 }`. Zwrot jest idempotentny po `refundId`, więc ponowienie audytu nie wykonuje zwrotu drugi raz.
 - **Ręczny krok z zadania 4.1** (`npm run db:setup` na pustej bazie) zwraca teraz `applied: ["001_app_tables", "002_audit_events"]`.
+- **Eskalacja triage bez podwójnego wpisu** (przegląd implementacji `ticket-triage`, F7): węzeł `escalate` zapisuje `triage.escalated` przed checkpointem. Gdy bieg wznowienia przerwie timeout albo błąd zapisu checkpointu, klucz idempotencji zostaje zwolniony, a ponowienie dopisuje drugi wpis. `PgAuditLog` zapisuje więc wpis `triage.escalated` idempotentnie po `(tenant_id, subject_id, details.interruptId)`: węzeł dokłada `interruptId` do `details`, a tabela ma indeks unikalny częściowy dla tego typu i `INSERT … ON CONFLICT DO NOTHING`. Test kontraktowy: dwa `append` z tym samym `interruptId` dają jeden wpis.
 
 - [ ] **Step 1: Napisz testy kontraktowe.** Uruchom je na dwóch implementacjach:
   - `RecordingAuditLog` w `tests/unit/adapters/fakes-contract.test.ts`, gdzie `read` filtruje `events`;

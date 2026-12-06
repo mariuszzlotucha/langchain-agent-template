@@ -1,4 +1,5 @@
-import { z } from "zod";
+import { OutputParserException } from "@langchain/core/output_parsers";
+import { ZodError, z } from "zod";
 import {
   type EscalationReason,
   TRIAGE_CATEGORIES,
@@ -16,11 +17,17 @@ export const TriageClassificationSchema = z
   .object({
     category: z.enum(TRIAGE_CATEGORIES),
     priority: z.enum(TRIAGE_PRIORITIES),
-    rationale: z.string().max(300),
+    // No length limit: the node drops `rationale`, so a long one must not fail the run.
+    rationale: z.string().describe("One or two sentences"),
   })
   .meta({ title: "triage_classification", description: "Category and priority of the ticket" });
 
 export type TriageClassification = z.infer<typeof TriageClassificationSchema>;
+
+/** A structured output reply that does not fit its schema. */
+export function isStructuredOutputParseError(error: unknown): boolean {
+  return error instanceof OutputParserException || error instanceof ZodError;
+}
 
 /** Structured output of `draft_reply`: the reply and the ids of the fragments it uses. */
 export const TriageDraftSchema = z
