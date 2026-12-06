@@ -43,9 +43,9 @@ export const REFUND_CLAIM_REGEX =
 /**
  * Not preceded by the word "nie" and at most two words of the same clause, so true sentences such
  * as "nic nie czeka na decyzję" or "wniosek nie został przekazany do zatwierdzenia" do not match.
- * A comma or a full stop ends the clause.
+ * Punctuation (also a dash) or a line break ends the clause.
  */
-const NOT_NEGATED = String.raw`(?<!(?<!\p{L})nie\s+(?:[^\s.,;:!?]+\s+){0,2})`;
+const NOT_NEGATED = String.raw`(?<!(?<!\p{L})nie[^\S\n]+(?:[^\s.,;:!?\-–—]+[^\S\n]+){0,2})`;
 
 /**
  * An answer that says a refund request was sent, waits or still has to be approved. After a
