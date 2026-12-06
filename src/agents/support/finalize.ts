@@ -18,7 +18,8 @@ export type AnswerWarning =
   | "TOOL_CALL_LIMIT"
   | "TOOL_ERROR"
   | "ANSWER_WITHOUT_TOOL_RESULT"
-  | "UNBACKED_REFUND_CLAIM";
+  | "UNBACKED_REFUND_CLAIM"
+  | "PENDING_REFUND_CLAIM";
 
 export interface FinalAnswer {
   answer: string;
@@ -38,6 +39,31 @@ export const TOOL_LIMIT_ANSWER_TEXT =
 /** An answer that says a refund was made (task 11.26); it needs `REFUND_EXECUTED` in the turn. */
 export const REFUND_CLAIM_REGEX =
   /zwrot\s+(został\s+)?(wykonany|zrealizowany)|zwróciłem|zwrócono|pieniądze\s+(zostały\s+)?zwrócone/i;
+
+/**
+ * Not preceded by the word "nie" and at most two words of the same clause, so true sentences such
+ * as "nic nie czeka na decyzję" or "wniosek nie został przekazany do zatwierdzenia" do not match.
+ * Punctuation (also a dash) or a line break ends the clause.
+ */
+const NOT_NEGATED = String.raw`(?<!(?<!\p{L})nie[^\S\n]+(?:[^\s.,;:!?\-–—]+[^\S\n]+){0,2})`;
+
+/**
+ * An answer that says a refund request was sent, waits or still has to be approved. After a
+ * rejected `request_refund` this is never true: the final answer exists only when nothing waits.
+ */
+export const PENDING_REFUND_CLAIM_REGEX = new RegExp(
+  [
+    String.raw`(?:wysłał|przekazał|przesłał)(?:em|am)\s+(?:prośbę|wniosek)`,
+    String.raw`(?:wysłano|przekazano|przesłano)\s+(?:prośbę|wniosek)`,
+    String.raw`(?:prośba|wniosek)\s+(?:została?\s+)?(?:wysłan|przekazan|przesłan)`,
+    String.raw`(?:czeka|oczekuje)\s+na\s+(?:zatwierdzenie|akceptację|decyzję)`,
+    String.raw`musi\s+(?:(?:go|ją|to)\s+)?zatwierdzić`,
+    String.raw`do\s+zatwierdzenia`,
+  ]
+    .map((claim) => `${NOT_NEGATED}(?:${claim})`)
+    .join("|"),
+  "iu",
+);
 
 /** Messages of the current turn: after the last employee message (a summary is not one). */
 function currentTurn(messages: readonly BaseMessage[]): readonly BaseMessage[] {
@@ -92,6 +118,9 @@ function ticketCallWithoutResult(turn: readonly BaseMessage[]): boolean {
  */
 const REFUND_EXECUTED_LINE = /^REFUND_EXECUTED/m;
 
+/** A line that starts with `REFUND_REJECTED`, also after the edit notice of HITL. */
+const REFUND_REJECTED_LINE = /^REFUND_REJECTED/m;
+
 /** The answer claims a refund, but no `request_refund` result of the turn is `REFUND_EXECUTED`. */
 function unbackedRefundClaim(answer: string, turn: readonly BaseMessage[]): boolean {
   if (!REFUND_CLAIM_REGEX.test(answer)) return false;
@@ -104,14 +133,33 @@ function unbackedRefundClaim(answer: string, turn: readonly BaseMessage[]): bool
 }
 
 /**
+ * The answer says the refund request was sent or waits for approval, but the turn has a rejected
+ * `request_refund` (an error result: a rejection by the employee or after the approval expired,
+ * or `REFUND_REJECTED`) and no `REFUND_EXECUTED`.
+ */
+function pendingRefundClaim(answer: string, turn: readonly BaseMessage[]): boolean {
+  if (!PENDING_REFUND_CLAIM_REGEX.test(answer)) return false;
+  const results = turn.filter(
+    (message): message is ToolMessage =>
+      ToolMessage.isInstance(message) && message.name === TOOL_NAMES.requestRefund,
+  );
+  const rejected = results.some(
+    (message) => message.status === "error" || REFUND_REJECTED_LINE.test(message.text),
+  );
+  return rejected && !results.some((message) => REFUND_EXECUTED_LINE.test(message.text));
+}
+
+/**
  * Checks of the answer against the turn that set `needsHuman`: a `get_ticket` call without a
- * result (`ANSWER_WITHOUT_TOOL_RESULT`) and a refund claim without `REFUND_EXECUTED`
- * (`UNBACKED_REFUND_CLAIM`).
+ * result (`ANSWER_WITHOUT_TOOL_RESULT`), a refund claim without `REFUND_EXECUTED`
+ * (`UNBACKED_REFUND_CLAIM`) and a claim that a rejected refund was sent or waits
+ * (`PENDING_REFUND_CLAIM`).
  */
 function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): FinalAnswer {
   const extra: AnswerWarning[] = [];
   if (ticketCallWithoutResult(turn)) extra.push("ANSWER_WITHOUT_TOOL_RESULT");
   if (unbackedRefundClaim(answer.answer, turn)) extra.push("UNBACKED_REFUND_CLAIM");
+  if (pendingRefundClaim(answer.answer, turn)) extra.push("PENDING_REFUND_CLAIM");
   if (extra.length === 0) return answer;
   return { ...answer, needsHuman: true, warnings: [...answer.warnings, ...extra] };
 }
@@ -127,7 +175,8 @@ function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): Fina
  * ended on a failed tool call gives `TOOL_LIMIT_ANSWER_TEXT` instead, with `TOOL_CALL_LIMIT` when
  * the tool call limit blocked the call and `TOOL_ERROR` for any other failed call.
  * Either answer then gets the checks of the current turn (after the last employee message):
- * `ANSWER_WITHOUT_TOOL_RESULT` and `UNBACKED_REFUND_CLAIM`, both with `needsHuman: true`.
+ * `ANSWER_WITHOUT_TOOL_RESULT`, `UNBACKED_REFUND_CLAIM` and `PENDING_REFUND_CLAIM`, each with
+ * `needsHuman: true`.
  */
 export function finalizeSupportAnswer(state: {
   messages: readonly BaseMessage[];

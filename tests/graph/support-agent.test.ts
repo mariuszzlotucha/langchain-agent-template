@@ -13,6 +13,7 @@ import { z } from "zod";
 import { InMemoryAuditLog } from "../../src/adapters/in-memory-audit-log.js";
 import { InMemoryTicketRepository } from "../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../src/adapters/seed-tickets.js";
+import { defaultRejectMessage } from "../../src/agents/support/approval-policy.js";
 import { getPendingApprovals } from "../../src/agents/support/approvals.js";
 import { finalizeSupportAnswer } from "../../src/agents/support/finalize.js";
 import { streamSupportAgent } from "../../src/agents/support/stream.js";
@@ -766,6 +767,31 @@ describe("support agent with request_refund behind HITL", () => {
 
     expect(next.__interrupt__).toHaveLength(1);
     expect((await onlyPending(pending)).args).toMatchObject({ amountMinor: 25000 });
+  });
+
+  it("flags an answer that says a rejected refund was sent and waits for approval", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 25000)])
+      .respondWithTools([
+        answerWith("Wysłałem prośbę o zwrot 250 zł dla T-1001; musi go zatwierdzić pracownik.", []),
+      ]);
+    const { agent, config, refunds, pending, resume } = refundSetup(model);
+    await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+    const approval = await onlyPending(pending);
+    const message = defaultRejectMessage(TOOL_NAMES.requestRefund);
+
+    const result = await resume(approval.interruptId, { type: "reject", message });
+
+    const rejected = result.messages.find(
+      (m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(rejected?.text).toBe(message);
+    expect(rejected?.status).toBe("error");
+    expect(await refunds()).toEqual([]);
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      needsHuman: true,
+      warnings: ["PENDING_REFUND_CLAIM"],
+    });
   });
 
   it("flags an answer that claims a refund after REFUND_REJECTED", async () => {
