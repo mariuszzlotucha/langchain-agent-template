@@ -186,7 +186,7 @@ Bez migracji. Nowy tekst odrzucenia dotyczy tylko decyzji wysłanych po wdrożen
 
 #### Manual
 
-- [ ] 1.4 Z `gpt-4.1-mini`: po wygaśnięciu i po zwykłym `reject` odpowiedź mówi, że zwrotu nie wykonano, bez „wysłałem prośbę” ani „czeka na zatwierdzenie”
+- [x] 1.4 Z `gpt-4.1-mini`: po wygaśnięciu i po zwykłym `reject` odpowiedź mówi, że zwrotu nie wykonano, bez „wysłałem prośbę” ani „czeka na zatwierdzenie” — wyniki: `reviews/manual-checks.md`
 
 ### Phase 2: Dokumenty
 
@@ -196,4 +196,4 @@ Bez migracji. Nowy tekst odrzucenia dotyczy tylko decyzji wysłanych po wdrożen
 
 #### Manual
 
-- [ ] 2.2 Teksty wiadomości i nazwa ostrzeżenia w README i ADR zgadzają się z kodem
+- [x] 2.2 Teksty wiadomości i nazwa ostrzeżenia w README i ADR zgadzają się z kodem — wyniki: `reviews/manual-checks.md`
