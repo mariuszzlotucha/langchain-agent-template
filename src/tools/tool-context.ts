@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Identity } from "../domain/identity.js";
+import { type Identity, MAX_ROLES } from "../domain/identity.js";
 import { ID_SEGMENT } from "../memory/thread-id.js";
 import { REQUEST_ID_PATTERN } from "../observability/request-id.js";
 
@@ -14,7 +14,7 @@ export const ToolContextSchema = z.object({
    */
   roles: z
     .array(z.string().regex(/^[a-z]+:[a-z]+$/))
-    .max(20)
+    .max(MAX_ROLES)
     .default([]),
 });
 
