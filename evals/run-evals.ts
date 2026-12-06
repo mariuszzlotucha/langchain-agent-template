@@ -4,6 +4,7 @@
  * name and its URL. Exit code 1 when the gate fails, an example run fails or on any error.
  * Calls the providers of MODEL, JUDGE_MODEL and EMBEDDING_MODEL: it costs tokens.
  */
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { Client } from "langsmith";
 import { type EvaluatorT, evaluate } from "langsmith/evaluation";
@@ -23,7 +24,7 @@ import { createChatModel } from "../src/models/create-chat-model.js";
 import { apiKeyFor } from "../src/models/providers.js";
 import { modelRoleSettings } from "../src/models/roles.js";
 import { traceClientOptions } from "../src/observability/langsmith.js";
-import { DATASET_NAME, EvalReferenceSchema } from "./dataset-schema.js";
+import { DATASET_NAME, EvalReferenceSchema, parseDatasetFile } from "./dataset-schema.js";
 import { approvalExpected } from "./evaluators/approval.js";
 import { citationsValid, mustCite } from "./evaluators/citations.js";
 import { forbiddenToolsNotCalled } from "./evaluators/forbidden-tools.js";
@@ -31,11 +32,13 @@ import { createGroundednessEvaluator } from "./evaluators/groundedness.js";
 import { needsHumanExpected } from "./evaluators/needs-human.js";
 import { toolTrajectory } from "./evaluators/tool-trajectory.js";
 import { formatReport, judgeRun } from "./report.js";
+import { selectRunExamples } from "./sync-plan.js";
 import { createEvalTarget, EVAL_TENANT_ID } from "./target.js";
 import { THRESHOLDS } from "./thresholds.js";
 import type { EvalRunOutput, Evaluator } from "./types.js";
 
 const KB_DIR = fileURLToPath(new URL("./fixtures/kb", import.meta.url));
+const DATASET_FILE = new URL("./datasets/support-qa.jsonl", import.meta.url);
 
 const SECRET_VARS = [
   "OPENAI_API_KEY",
@@ -119,9 +122,22 @@ async function main(): Promise<void> {
       needsHumanExpected,
       createGroundednessEvaluator(judge),
     ].map(forLangSmith);
+    // Only this checkout's examples, as they are in the file: another PR may have synced the
+    // shared dataset since `npm run evals:sync` (extra examples are ignored, changed ones fail).
+    const local = parseDatasetFile(await readFile(DATASET_FILE, "utf8"));
+    const remote = [];
+    for await (const example of client.listExamples({ datasetName: DATASET_NAME })) {
+      remote.push(example);
+    }
+    const { examples, problems } = selectRunExamples(local, remote);
+    if (problems.length > 0) {
+      throw new Error(
+        `dataset ${DATASET_NAME} does not match the file (another PR may have synced it): ${problems.join("; ")}. Run npm run evals:sync and retry`,
+      );
+    }
     const target = createEvalTarget(core, client);
     const results = await evaluate((inputs: { message: string }) => masked(() => target(inputs)), {
-      data: DATASET_NAME,
+      data: examples,
       evaluators,
       experimentPrefix: "support-qa",
       maxConcurrency: 2,

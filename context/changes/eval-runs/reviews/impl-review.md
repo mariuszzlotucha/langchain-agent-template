@@ -86,7 +86,7 @@ Dodatki spoza planu (uzasadnione, bez osobnego ustalenia): `failed example runs:
   - Tradeoff: Więcej kodu i nowe API langsmith spoza planu; wymaga sprawdzenia typów.
   - Confidence: MED — nie sprawdzono, czy `evaluate` w 0.12 przyjmuje wersję datasetu.
   - Blind spot: Sync drugiego PR nadal nadpisuje „najnowszą” wersję dla innych.
-- **Decision**: FIXED via Fix A — grupa `concurrency` `evals-support-qa` bez przerywania
+- **Decision**: FIXED differently — Fix A (grupa `concurrency` `evals-support-qa`) cofnięty po review PR #39: GitHub trzyma w grupie jeden oczekujący job i anuluje pozostałe, więc wymagany check środkowego PR byłby anulowany. Zamiast tego `selectRunExamples` w `evals/sync-plan.ts`: runner ocenia tylko przykłady z własnego pliku, pomija cudze i kończy się błędem, gdy inny sync zmienił albo usunął przykład
 
 ### F6 — langsmith wypisuje surowe błędy targetu i ewaluatora z pominięciem `redactKeys`
 

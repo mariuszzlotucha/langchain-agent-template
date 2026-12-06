@@ -111,17 +111,14 @@ jobs:
   # costs tokens. The core runs in memory (PERSISTENCE=memory): no Postgres service, the integration job covers it.
   # Missing secrets or variables fail the job instead of skipping it: a skipped required check would pass silently.
   # Dependabot PRs see only the Dependabot secret store, so the same keys must be there too. A flaky red run is
-  # re-run by hand; nothing retries it.
+  # re-run by hand; nothing retries it. PRs share one dataset, so `npm run evals` takes only the examples of its own
+  # file and fails if another PR's sync changed them in between (no repo-wide concurrency group: GitHub keeps one
+  # pending job per group and would cancel the others).
   evals:
     needs: [changes, check]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.check.result == 'success' && needs.changes.outputs.agent != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # One `evals` run at a time across all PRs: each run syncs the one shared dataset and then evaluates it, so
-    # two PRs interleaving sync, sync, evaluate would score one PR's code on the other PR's examples.
-    concurrency:
-      group: evals-support-qa
-      cancel-in-progress: false
     # The keys are not here but on the steps that need them: `npm ci` runs the dependencies' install scripts, and
     # Dependabot PRs that bump them run this job with the same keys.
     env:

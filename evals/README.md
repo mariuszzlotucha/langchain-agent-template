@@ -14,7 +14,7 @@ Repozytorium jest źródłem prawdy. Dataset w LangSmith to kopia pliku `dataset
 | `target.ts` | jeden przykład = jedna tura pracownika w nowej rozmowie `conversationAgent`, tenant `eval` |
 | `evaluators/` | ewaluatory: pięć deterministycznych i sędzia LLM `groundedness` |
 | `thresholds.ts` | progi i bramka `checkThresholds` (z liczbą przykładów: brak wyniku to porażka) |
-| `sync-plan.ts` | różnica między plikiem a datasetem w LangSmith i żądania `createExamples`/`updateExamples` |
+| `sync-plan.ts` | różnica między plikiem a datasetem w LangSmith, żądania `createExamples`/`updateExamples` i wybór przykładów przebiegu (`selectRunExamples`) |
 | `report.ts` | zbieranie wyników, werdykt przebiegu (`judgeRun`) i tabela |
 | `run-evals.ts` | runner: rdzeń w pamięci, ingestion fixtur, `evaluate`, bramka |
 
@@ -101,7 +101,7 @@ Job jest w `.github/workflows/ci.yml` i uruchamia te same dwa skrypty.
 - **Zmienne repozytorium** (Settings → Secrets and variables → Actions → Variables): `MODEL`, `JUDGE_MODEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`.
 - **Brak sekretu albo zmiennej to błąd, nie pominięcie.** Krok „Check eval secrets and variables” wypisuje `::error::` z nazwą brakującej wartości i kończy job. Brak klucza dostawcy zgłasza `loadEnv` w `npm run evals`. Pominięty wymagany check przeszedłby po cichu.
 - **Klucze tylko w krokach, które ich potrzebują.** `npm ci` uruchamia skrypty instalacyjne zależności, a PR-y Dependabota podbijają te zależności. Dlatego sekrety są w `env` kroków sprawdzenia, `evals:sync` i `evals`, nie w `env` joba.
-- **Jeden przebieg naraz.** Job ma grupę `concurrency` `evals-support-qa` bez przerywania. Dwa PR-y nie przeplatają synchronizacji i oceny wspólnego datasetu, tylko czekają w kolejce.
+- **Wspólny dataset, własne przykłady.** PR-y synchronizują jeden dataset `support-qa`. `npm run evals` ocenia tylko przykłady z pliku swojego checkoutu i sprawdza, że w LangSmith są takie same jak w pliku. Dodatkowe przykłady innego PR są pomijane. Gdy inny PR zmienił albo usunął przykład między `evals:sync` a `evals`, runner kończy się błędem z `id` przykładu: uruchom job ponownie. Job nie ma wspólnej grupy `concurrency`, bo GitHub trzyma w grupie tylko jeden oczekujący job i anulowałby pozostałe.
 - **`API_KEY` i `REDACTION_HMAC_SECRET`** job losuje przy każdym przebiegu (`openssl rand -hex 32`) i maskuje w logach. Nie trzeba ich ustawiać.
 - **PR z forka** nie dostaje sekretów, więc jego job `evals` jest czerwony.
 - **Niestabilny wynik.** Model nie zawsze odpowiada tak samo. Czerwony job, którego przyczyną nie jest zmiana w PR, uruchom ponownie ręcznie (Re-run failed jobs). Nic nie ponawia go automatycznie. Gdy wynik pada często, popraw przykład albo fixturę, nie próg.

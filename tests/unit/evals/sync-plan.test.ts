@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { DatasetLine } from "../../../evals/dataset-schema.js";
-import { planSync, toCreateRequests, toUpdateRequests } from "../../../evals/sync-plan.js";
+import {
+  planSync,
+  selectRunExamples,
+  toCreateRequests,
+  toUpdateRequests,
+} from "../../../evals/sync-plan.js";
 
 const line = (id: string, message: string): DatasetLine => ({
   id,
@@ -80,5 +85,23 @@ describe("sync requests", () => {
     expect(toUpdateRequests([a], "ds-1")).toEqual([
       { id: ID_A, inputs: a.inputs, outputs: a.outputs, dataset_id: "ds-1" },
     ]);
+  });
+});
+
+describe("selectRunExamples", () => {
+  const a = line(ID_A, "Ile mam dni na zwrot?");
+  const b = line(ID_B, "Ile kosztuje dostawa?");
+
+  it("takes the file's examples in file order and ignores extra remote ones", () => {
+    const extra = remoteOf(line(ID_C, "Przykład innego PR"));
+    const { examples, problems } = selectRunExamples([b, a], [remoteOf(a), extra, remoteOf(b)]);
+    expect(examples.map((example) => example.id)).toEqual([ID_B, ID_A]);
+    expect(problems).toEqual([]);
+  });
+
+  it("reports an example missing remotely or changed by another sync", () => {
+    const changed = { ...remoteOf(b), inputs: { message: "Inna treść" } };
+    const { problems } = selectRunExamples([a, b], [changed]);
+    expect(problems).toEqual([`${ID_A}: missing in the dataset`, `${ID_B}: differs from the file`]);
   });
 });

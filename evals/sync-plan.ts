@@ -67,3 +67,28 @@ export function toUpdateRequests(lines: readonly DatasetLine[], datasetId: strin
     dataset_id: datasetId,
   }));
 }
+
+/**
+ * The remote examples this run evaluates: exactly the lines of the local file, in file order.
+ * Other PRs sync the same shared dataset, so the remote copy can have extra examples (ignored)
+ * or differ from this file (a problem: the run would score this code on another PR's examples).
+ * A problem names the example id; the caller fails the run instead of evaluating.
+ */
+export function selectRunExamples<
+  T extends { id: string; inputs: unknown; outputs?: unknown | undefined },
+>(local: readonly DatasetLine[], remote: readonly T[]): { examples: T[]; problems: string[] } {
+  const remoteById = new Map(remote.map((example) => [example.id, example]));
+  const examples: T[] = [];
+  const problems: string[] = [];
+  for (const line of local) {
+    const existing = remoteById.get(line.id);
+    if (existing === undefined) problems.push(`${line.id}: missing in the dataset`);
+    else if (
+      !isDeepStrictEqual(existing.inputs, line.inputs) ||
+      !isDeepStrictEqual(existing.outputs, line.outputs)
+    ) {
+      problems.push(`${line.id}: differs from the file`);
+    } else examples.push(existing);
+  }
+  return { examples, problems };
+}
