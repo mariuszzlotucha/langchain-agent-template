@@ -367,15 +367,15 @@ Jeden przebieg to 13 tur agenta (kilka wywołań modelu każda, plus warianty za
 
 #### Automated
 
-- [x] 1.1 Testy ewaluatorów, sędziego, progów i schematu przechodzą: `npm test -- tests/unit/evals`
-- [x] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy ewaluatorów, sędziego, progów i schematu przechodzą: `npm test -- tests/unit/evals` — 22e52e9
+- [x] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — 22e52e9
 
 ### Phase 2: Dataset, target, synchronizacja i runner
 
 #### Automated
 
-- [ ] 2.1 Testy targetu, datasetu, synchronizacji i raportu przechodzą: `npm test -- tests/unit/evals`
-- [ ] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy targetu, datasetu, synchronizacji i raportu przechodzą: `npm test -- tests/unit/evals`
+- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 
