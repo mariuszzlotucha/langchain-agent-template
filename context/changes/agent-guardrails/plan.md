@@ -454,8 +454,8 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Automated
 
-- [x] 4.1 Ścieżki zabezpieczeń w THREAT-MODEL istnieją
-- [x] 4.2 Bramka typecheck, lint i test
+- [x] 4.1 Ścieżki zabezpieczeń w THREAT-MODEL istnieją — 715607e
+- [x] 4.2 Bramka typecheck, lint i test — 715607e
 
 #### Manual
 

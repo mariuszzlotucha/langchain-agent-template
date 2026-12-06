@@ -1,7 +1,7 @@
 ---
 change_id: agent-guardrails
 title: Odporność agenta na awarie modelu, ochrona PII i limit żądań
-status: implementing
+status: implemented
 created: 2026-12-06
 updated: 2026-12-06
 archived_at: null
