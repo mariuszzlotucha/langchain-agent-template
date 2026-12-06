@@ -617,7 +617,7 @@ Użytkownik przyjął te zmiany po implementacji i przeglądzie (`reviews/impl-r
 
 #### Manual
 
-- [ ] 1.4 `db:setup` i `db:seed` na pustej bazie: `004_tickets_refunds`, 3 tickety, drugi seed bez duplikatów
+- [x] 1.4 `db:setup` i `db:seed` na pustej bazie: `004_tickets_refunds`, 3 tickety, drugi seed bez duplikatów — ręcznie 2026-12-06, `reviews/manual-checks.md`
 
 ### Phase 2: Trwały audyt
 
@@ -629,7 +629,7 @@ Użytkownik przyjął te zmiany po implementacji i przeglądzie (`reviews/impl-r
 
 #### Manual
 
-- [ ] 2.4 `\d audit_events` pokazuje kolumny, indeksy i indeks unikalny częściowy
+- [x] 2.4 `\d audit_events` pokazuje kolumny, indeksy i indeks unikalny częściowy — ręcznie 2026-12-06, `reviews/manual-checks.md`
 
 ### Phase 3: Workflow i narzędzie `request_refund`
 
@@ -667,4 +667,4 @@ Użytkownik przyjął te zmiany po implementacji i przeglądzie (`reviews/impl-r
 
 #### Manual
 
-- [ ] 6.2 Ścieżki i nazwy z README i ADR 0004 istnieją w repozytorium
+- [x] 6.2 Ścieżki i nazwy z README i ADR 0004 istnieją w repozytorium — ręcznie 2026-12-06, `reviews/manual-checks.md`
