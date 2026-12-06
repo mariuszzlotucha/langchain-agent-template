@@ -26,6 +26,8 @@ import {
   type SupportAgentDeps,
 } from "./agents/support/support.agent.js";
 import type { Env } from "./config/env.js";
+import { refundPolicyFrom } from "./config/refund-policy.js";
+import type { RefundPolicy } from "./domain/refund.js";
 import { createTicketTriageGraph, type TriageGraph } from "./graphs/ticket-triage/graph.js";
 import {
   createPgPool,
@@ -51,6 +53,7 @@ import type { TicketRepository } from "./ports/ticket-repository.js";
 import type { VectorIndex } from "./ports/vector-index.js";
 import { createMultiQueryTransform } from "./retrieval/query-transforms.js";
 import { createRetriever } from "./retrieval/retriever.js";
+import { createRefundWorkflow, type RefundWorkflow } from "./workflows/refund.workflow.js";
 
 /**
  * Chat models built from env. `agent` and `fallback` have no retries of their own: the
@@ -129,6 +132,10 @@ export interface Core {
    * log and the checkpointer; thread `triage:<tenantId>:<ticketId>`.
    */
   readonly triageGraph: TriageGraph;
+  /** Refund limits from `REFUND_AUTO_APPROVE_LIMIT_MINOR` and `REFUND_MAX_AMOUNT_MINOR`. */
+  readonly refundPolicy: RefundPolicy;
+  /** Refund workflow on `tickets`, `ports.audit` and `ports.clock`; the only writer of refunds. */
+  readonly refundWorkflow: RefundWorkflow;
   readonly persistence: CorePersistence;
   close(): Promise<void>;
 }
@@ -319,6 +326,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     (persistence.pool === null
       ? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID))
       : new PgTicketRepository(persistence.pool));
+  const refundPolicy = refundPolicyFrom(env);
+  const refundWorkflow = createRefundWorkflow({
+    tickets,
+    audit: ports.audit,
+    clock: ports.clock,
+    policy: refundPolicy,
+  });
   let vectorIndex: VectorIndex;
   let indexVersions: IndexVersions | null;
   let retriever: Retriever;
@@ -391,6 +405,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     supportAgent,
     conversationAgent,
     triageGraph,
+    refundPolicy,
+    refundWorkflow,
     persistence,
     async close() {
       if (closed) return;
