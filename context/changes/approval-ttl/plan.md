@@ -219,7 +219,7 @@ Bez migracji. Zatwierdzenia czekające dłużej niż 168 h w chwili wdrożenia w
 
 #### Automated
 
-- [x] 2.1 Lint przechodzi: `npm run lint`
+- [x] 2.1 Lint przechodzi: `npm run lint` — f94a33e
 
 #### Manual
 
