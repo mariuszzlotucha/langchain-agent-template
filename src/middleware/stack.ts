@@ -1,20 +1,32 @@
+import { getRetryable } from "@langchain/core/errors";
+import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
+import { ToolInputParsingException } from "@langchain/core/tools";
 import {
   type AnyAgentMiddleware,
   type HumanInTheLoopMiddlewareConfig,
   humanInTheLoopMiddleware,
   type InterruptOnConfig,
   type ModelCallLimitMiddlewareConfig,
+  type ModelRetryMiddlewareConfig,
   modelCallLimitMiddleware,
+  modelFallbackMiddleware,
+  modelRetryMiddleware,
   type ToolCallLimitConfig,
+  ToolInvocationError,
+  type ToolRetryMiddlewareConfig,
   toolCallLimitMiddleware,
+  toolRetryMiddleware,
   type WhenPredicate,
 } from "langchain";
 import { createRefundApprovalDescription } from "../agents/support/approval-description.js";
 import { APPROVAL_POLICY } from "../agents/support/approval-policy.js";
 import { refundNeedsApproval } from "../agents/support/refund-approval.js";
+import { MODEL_RETRY } from "../config/model-retry.js";
 import type { RefundPolicy } from "../domain/refund.js";
+import { AppError } from "../errors/app-error.js";
 import type { TicketRepository } from "../ports/ticket-repository.js";
 import { TOOL_NAMES } from "../tools/tool-names.js";
+import { modelAttemptResetMiddleware } from "./model-attempt-reset.js";
 import { runLimitResetMiddleware } from "./run-limit-reset.js";
 import { type OnToolError, toolErrorSanitizerMiddleware } from "./tool-error-sanitizer.js";
 
@@ -70,18 +82,66 @@ function refundApprovalMiddleware(deps: RefundApprovalDeps) {
   return humanInTheLoopMiddleware(config as HumanInTheLoopMiddlewareConfig);
 }
 
+/** Waits between retries of the model and of the tools; tests pass a few ms. */
+export interface RetryDelays {
+  initialDelayMs: number;
+  maxDelayMs: number;
+}
+
 /**
- * Middleware of the support agent, in order. Target order: the table in task 5.3
- * (`docs/plan-implementacji/etap-05-agent.md`) with `RunLimitReset` first (task 11.1). Later
- * slices add their middleware here in that order. `ToolErrorSanitizer` is not in the table: it
- * goes after `humanInTheLoopMiddleware` (#12) and before `toolRetryMiddleware` (#13), so retries
- * see the raw error and only the final failure reaches the model as a fixed text.
+ * HTTP statuses a model call is not retried on: the same list as `STATUS_NO_RETRY` of
+ * `AsyncCaller` in `@langchain/core` (bad request, auth, not found, conflict, too large).
+ */
+const NO_RETRY_STATUS: ReadonlySet<number> = new Set([
+  400, 401, 402, 403, 404, 405, 406, 407, 409, 413,
+]);
+
+/**
+ * `retryOn` of `modelRetryMiddleware`. The retryable marker comes only from `AsyncCaller`; an SDK
+ * that does not go through it (or `fakeModel()`) leaves it unset, so the status decides then:
+ * `status` (OpenAI, Anthropic) or `statusCode` (OpenRouter). An error without a status is retried.
+ */
+export function isRetryableModelError(error: Error): boolean {
+  const marked = getRetryable(error);
+  if (marked !== undefined) return marked;
+  const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
+  const code = status ?? statusCode;
+  return !(typeof code === "number" && NO_RETRY_STATUS.has(code));
+}
+
+/**
+ * `retryOn` of `toolRetryMiddleware`: an `AppError` is a decision of the app (not found, forbidden,
+ * invalid input) and invalid arguments fail the same way again, so neither is retried.
+ */
+function isRetryableToolError(error: Error): boolean {
+  return !(
+    error instanceof AppError ||
+    ToolInvocationError.isInstance(error) ||
+    error instanceof ToolInputParsingException
+  );
+}
+
+/**
+ * Middleware of the support agent, in order. With `refund` and `fallbackModel`:
+ * `RunLimitReset`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`,
+ * `ToolCallLimitMiddleware[request_refund]`, `HumanInTheLoopMiddleware`, `modelFallbackMiddleware`,
+ * `modelRetryMiddleware`, `ModelAttemptReset`, `ToolErrorSanitizer`, `toolRetryMiddleware`.
+ * Without `fallbackModel` there is no `modelFallbackMiddleware`; without `refund` no refund limit
+ * and no HITL. `RunLimitReset` goes first (task 11.1).
+ *
+ * In `wrapModelCall` and `wrapToolCall` the first middleware in the array is the outermost
+ * (ustalenia 1 and 2). Fallback wraps retry, so the main model gets 3 attempts and then the
+ * fallback model gets 3; retry before fallback would give the main model a single attempt.
+ * Retry uses `onFailure: "error"`: with `"continue"` it returns a "Model call failed" message and
+ * the fallback never runs. `ModelAttemptReset` sits inside retry and sees every failed attempt.
  *
  * With `refund`, the refund limit (`ToolCallLimitMiddleware[request_refund]`) and HITL come after
  * the general tool limit. The limits act in `afterModel` and HITL in `per_call` mode only in
  * `wrapToolCall`, so a refund call is counted before it waits, and the count survives the resume.
- * HITL goes before `ToolErrorSanitizer`: in `wrapToolCall` the first middleware is the outermost,
- * so the sanitizer never sees the interrupt.
+ * In `wrapToolCall` the order is HITL, `ToolErrorSanitizer`, `toolRetryMiddleware`: the sanitizer
+ * never sees the interrupt, retries see the raw error, and only the final failure reaches the model
+ * as a fixed text. Tool retry rethrows (`onFailure: "error"`) and covers only the read tools:
+ * `request_refund` is never retried.
  */
 export function createSupportMiddlewareStack(deps: {
   limits?: Partial<SupportLimits> | undefined;
@@ -89,8 +149,16 @@ export function createSupportMiddlewareStack(deps: {
   onToolError?: OnToolError | undefined;
   /** Gates `request_refund`; leave it out for an agent without the tool or a checkpointer. */
   refund?: RefundApprovalDeps | undefined;
+  /** Answers after the main model's last failed attempt; `null` or unset: no fallback. */
+  fallbackModel?: BaseChatModel | null | undefined;
+  /** Default: `MODEL_RETRY`. */
+  retryDelays?: RetryDelays | undefined;
 }): readonly AnyAgentMiddleware[] {
   const limits: SupportLimits = { ...SUPPORT_LIMITS, ...deps.limits };
+  const delays: RetryDelays = deps.retryDelays ?? {
+    initialDelayMs: MODEL_RETRY.initialDelayMs,
+    maxDelayMs: MODEL_RETRY.maxDelayMs,
+  };
   // "error", not "end": the client gets RUN_LIMIT_EXCEEDED, not the English limit text (ustalenie 31).
   const modelLimits: { runLimit: number; threadLimit: number; exitBehavior: "error" } = {
     runLimit: limits.modelRunLimit,
@@ -106,9 +174,40 @@ export function createSupportMiddlewareStack(deps: {
     runLimit: limits.refundRunLimit,
     exitBehavior: "continue",
   };
-  // The built-in limits are typed from zod/v3 schemas. Under exactOptionalPropertyTypes their config
-  // types collapse to `never` and the middleware is not assignable to AnyAgentMiddleware
-  // (ustalenie 55), so the checked objects above and the stack are cast. Runtime is unaffected.
+  const modelRetry: {
+    maxRetries: number;
+    backoffFactor: number;
+    initialDelayMs: number;
+    maxDelayMs: number;
+    onFailure: "error";
+    retryOn: (error: Error) => boolean;
+  } = {
+    maxRetries: MODEL_RETRY.maxRetries,
+    backoffFactor: MODEL_RETRY.backoffFactor,
+    ...delays,
+    onFailure: "error",
+    retryOn: isRetryableModelError,
+  };
+  const toolRetry: {
+    maxRetries: number;
+    tools: string[];
+    backoffFactor: number;
+    initialDelayMs: number;
+    maxDelayMs: number;
+    onFailure: "error";
+    retryOn: (error: Error) => boolean;
+  } = {
+    maxRetries: 2,
+    tools: [TOOL_NAMES.searchKnowledgeBase, TOOL_NAMES.getTicket],
+    backoffFactor: MODEL_RETRY.backoffFactor,
+    ...delays,
+    onFailure: "error",
+    retryOn: isRetryableToolError,
+  };
+  // The built-in limits and retries are typed from zod/v3 schemas. Under exactOptionalPropertyTypes
+  // their config types collapse to `never` and the middleware is not assignable to
+  // AnyAgentMiddleware (ustalenie 55), so the checked objects above and the stack are cast.
+  // Runtime is unaffected.
   return [
     runLimitResetMiddleware(),
     modelCallLimitMiddleware(modelLimits as ModelCallLimitMiddlewareConfig),
@@ -119,6 +218,10 @@ export function createSupportMiddlewareStack(deps: {
           toolCallLimitMiddleware(refundLimits as ToolCallLimitConfig),
           refundApprovalMiddleware(deps.refund),
         ]),
+    ...(deps.fallbackModel == null ? [] : [modelFallbackMiddleware(deps.fallbackModel)]),
+    modelRetryMiddleware(modelRetry as ModelRetryMiddlewareConfig),
+    modelAttemptResetMiddleware(),
     toolErrorSanitizerMiddleware({ onToolError: deps.onToolError }),
+    toolRetryMiddleware(toolRetry as ToolRetryMiddlewareConfig),
   ] as unknown as readonly AnyAgentMiddleware[];
 }

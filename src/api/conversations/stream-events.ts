@@ -11,18 +11,23 @@ const progressSchema = z.object({
   detail: z.string().max(200).optional(),
 });
 
+/** `ModelAttemptReset` writes it after a failed model attempt (`MODEL_RETRY_MARKER`). */
+const modelRetrySchema = z.object({ type: z.literal("model_retry") });
+
 const NONE: SseEvent[] = [];
 
 /**
  * Decides what the client sees of a run. Raw tool results and the structured answer never pass:
  * `token` comes only from `AIMessageChunk` (with `toolStrategy` the `model_request` node also emits
  * a whole `AIMessage` "Returning structured response: …"), tool events carry only the tool name,
- * and `support_answer` is not a tool for the client. Unknown shapes and middleware nodes map to `[]`.
+ * and `support_answer` is not a tool for the client. A failed model attempt (`model_retry` in
+ * `custom`) maps to `retry`. Unknown shapes and middleware nodes map to `[]`.
  */
 export function mapStreamChunk(chunk: SupportStreamChunk): SseEvent[] {
   const [mode, data] = chunk;
   if (mode === "messages") return mapMessage(data);
   if (mode === "updates") return mapUpdates(data);
+  if (modelRetrySchema.safeParse(data).success) return [{ type: "retry", data: {} }];
   const progress = progressSchema.safeParse(data);
   if (!progress.success) return NONE;
   const { stage, detail } = progress.data;

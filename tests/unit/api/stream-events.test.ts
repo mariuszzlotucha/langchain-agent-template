@@ -182,6 +182,16 @@ describe("mapStreamChunk", () => {
     ]);
   });
 
+  it("maps a model_retry marker in custom to retry", () =>
+    expect(mapStreamChunk(["custom", { type: "model_retry" }])).toEqual([
+      { type: "retry", data: {} },
+    ]));
+
+  it("formats retry as an SSE frame with empty data", () =>
+    expect(formatSseEvent({ type: "retry", data: {} }, 2)).toBe(
+      "event: retry\nid: 2\ndata: {}\n\n",
+    ));
+
   it("maps a malformed custom payload to []", () => {
     expect(mapStreamChunk(["custom", { type: "progress", stage: "x".repeat(41) }])).toEqual([]);
     expect(mapStreamChunk(["custom", { type: "other", stage: "s" }])).toEqual([]);

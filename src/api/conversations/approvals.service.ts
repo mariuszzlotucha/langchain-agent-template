@@ -176,7 +176,13 @@ export class ApprovalsService {
     if (lease === null) throw new AppError("THREAD_BUSY", "Conversation is busy");
 
     const started = performance.now();
-    const collector = new RunUsageCollector({ usage, spec: env.MODEL, requestId, logger });
+    const collector = new RunUsageCollector({
+      usage,
+      spec: env.MODEL,
+      fallbackSpec: env.FALLBACK_MODEL ?? null,
+      requestId,
+      logger,
+    });
     const controller = new AbortController();
     const unregister = this.activeRuns.register(controller);
     // Own timer instead of `AbortSignal.timeout`, so `finally` can clear it when the run ends early.

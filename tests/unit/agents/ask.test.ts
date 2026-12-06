@@ -120,6 +120,7 @@ function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
     retriever: staticRetriever(),
+    retryDelays: { initialDelayMs: 1, maxDelayMs: 2 },
   });
   return { deps: { agent, spec: "openai:m", usage, callbacks: [], logger }, usage };
 }
@@ -420,7 +421,8 @@ describe("askSupportAgent", () => {
   it("keeps a provider error thrown before the run time limit", async () => {
     const controller = new AbortController();
     const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
-    const model = fakeModel().respond(rateLimit);
+    // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+    const model = fakeModel().respond(rateLimit).respond(rateLimit).respond(rateLimit);
     const { deps } = setup(model);
     const error = await askSupportAgent(deps, "Cześć", opts(controller.signal)).catch(
       (e: unknown) => e,
@@ -582,6 +584,9 @@ describe("askSupportAgent", () => {
       const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
       const model = fakeModel()
         .respond(askTicket("c1", { input: 1_000, output: 100 }))
+        // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+        .respond(rateLimit)
+        .respond(rateLimit)
         .respond(rateLimit);
       const { logger, lines } = memoryLogger();
       const { deps } = setup(model, recorder(), logger);
@@ -591,7 +596,8 @@ describe("askSupportAgent", () => {
         code: "UPSTREAM_UNAVAILABLE",
         usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
         costUsd: null,
-        modelCalls: 2,
+        // One answered call and 3 failed attempts: every attempt counts.
+        modelCalls: 4,
       });
     });
   });

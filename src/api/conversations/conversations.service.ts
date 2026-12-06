@@ -94,6 +94,7 @@ export class ConversationsService {
           {
             agent: conversationAgent,
             spec: env.MODEL,
+            fallbackSpec: env.FALLBACK_MODEL ?? null,
             usage,
             callbacks: tracing.callbacks,
             logger,

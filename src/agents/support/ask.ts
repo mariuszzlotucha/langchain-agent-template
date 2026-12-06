@@ -13,6 +13,8 @@ export interface AskSupportAgentDeps {
   agent: SupportAgent;
   /** Full model spec from env ("<provider>:<model>"): the price table key. */
   spec: string;
+  /** `FALLBACK_MODEL`: prices the calls the fallback model answered. `null` or unset: none. */
+  fallbackSpec?: string | null | undefined;
   usage: UsageRecorder;
   /** `core.tracing.callbacks`; empty when tracing is off. */
   callbacks: BaseCallbackHandler[];
@@ -51,6 +53,7 @@ export async function askSupportAgent(
   const collector = new RunUsageCollector({
     usage: deps.usage,
     spec: deps.spec,
+    fallbackSpec: deps.fallbackSpec,
     requestId,
     logger: deps.logger,
   });

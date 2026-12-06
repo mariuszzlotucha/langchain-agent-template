@@ -307,6 +307,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
   const agentDeps: Omit<SupportAgentDeps, "retriever" | "tickets"> = {
     model: models.agent,
+    // Both agents (`/v1/chat` and conversations) fall back to FALLBACK_MODEL after the retries.
+    fallbackModel: models.fallback,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
     // Invalid arguments log no message or stack: both quote the arguments, which may carry PII
     // that redactText does not know (names, addresses).

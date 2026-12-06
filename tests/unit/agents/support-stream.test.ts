@@ -95,6 +95,7 @@ function setup(
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
     retriever: staticRetriever(),
+    retryDelays: { initialDelayMs: 1, maxDelayMs: 2 },
     ...agentOptions,
   });
   const usage = createUsageRecorder({ logger: quietLogger, prices });
@@ -215,7 +216,8 @@ describe("streamSupportAgent", () => {
 
   it("passes a model error through and logs chat run failed with its code", async () => {
     const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
-    const model = fakeModel().respond(rateLimit);
+    // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+    const model = fakeModel().respond(rateLimit).respond(rateLimit).respond(rateLimit);
     const { logger, lines } = memoryLogger();
     const { options } = opts();
     const error = await streamSupportAgent(setup(model, logger), "Cześć", options).catch(
@@ -229,7 +231,8 @@ describe("streamSupportAgent", () => {
       requestId: TEST_REQUEST_ID,
       model: "openai:m",
       code: "UPSTREAM_UNAVAILABLE",
-      modelCalls: 1,
+      // Every one of the 3 failed attempts counts.
+      modelCalls: 3,
     });
   });
 

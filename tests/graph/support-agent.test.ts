@@ -22,7 +22,7 @@ import {
   SUPPORT_ANSWER_MAX_CHARS,
   SUPPORT_ANSWER_TOOL,
 } from "../../src/agents/support/support.schema.js";
-import { toAppError } from "../../src/errors/app-error.js";
+import { AppError, toAppError } from "../../src/errors/app-error.js";
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { createUsageRecorder } from "../../src/observability/model-usage.js";
@@ -810,5 +810,193 @@ describe("support agent with request_refund behind HITL", () => {
       needsHuman: true,
       warnings: ["UNBACKED_REFUND_CLAIM"],
     });
+  });
+});
+
+/** Retry waits of 1-2 ms instead of `MODEL_RETRY`, so the tests do not sleep. */
+const FAST_RETRY = { initialDelayMs: 1, maxDelayMs: 2 };
+const unavailable = () => Object.assign(new Error("Service Unavailable"), { status: 503 });
+
+describe("support agent with model retry and fallback", () => {
+  const answered = (text: string) => fakeModel().respondWithTools([answerWith(text, [])]);
+
+  it("gives the main model 3 attempts on 503 and fails with UPSTREAM_UNAVAILABLE without a fallback", async () => {
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const agent = createSupportAgent({
+      model: primary,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const error = await agent.invoke(userSays("x"), { context: TEST_CONTEXT }).catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(primary.callCount).toBe(3);
+    expect(toAppError(error).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  it("answers from the fallback model after 3 failed attempts of the main model", async () => {
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const fallback = answered("Odpowiedź zapasowa");
+    const agent = createSupportAgent({
+      model: primary,
+      fallbackModel: fallback,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect([primary.callCount, fallback.callCount]).toEqual([3, 1]);
+  });
+
+  it("does not retry a 401 without the AsyncCaller marker and goes straight to the fallback", async () => {
+    const primary = fakeModel().alwaysThrow(Object.assign(new Error("401"), { status: 401 }));
+    const fallback = answered("Odpowiedź zapasowa");
+    const agent = createSupportAgent({
+      model: primary,
+      fallbackModel: fallback,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect([primary.callCount, fallback.callCount]).toEqual([1, 1]);
+  });
+
+  it("retries an error with statusCode 429 (OpenRouter)", async () => {
+    const primary = fakeModel()
+      .respond(Object.assign(new Error("Too many requests"), { statusCode: 429 }))
+      .respondWithTools([answerWith("Po ponowieniu", [])]);
+    const agent = createSupportAgent({
+      model: primary,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(primary.callCount).toBe(2);
+  });
+});
+
+describe("support agent with tool retry", () => {
+  const ticketTurn = () =>
+    fakeModel()
+      .respondWithTools([askTicket("c1")])
+      .respondWithTools([answerWith("Gotowe.", [])]);
+  const ticketMessage = (messages: BaseMessage[]) =>
+    messages.find((m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "c1");
+
+  it("retries get_ticket after a plain error and gives the model the result", async () => {
+    const repo = tickets();
+    let calls = 0;
+    const findById = vi.fn(async (tenantId: string, ticketId: string) => {
+      calls++;
+      if (calls === 1) throw new Error("connection reset");
+      return repo.findById(tenantId, ticketId);
+    });
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), { context: TEST_CONTEXT });
+
+    const message = ticketMessage(result.messages);
+    expect(message?.text).not.toContain("TOOL_ERROR");
+    expect(message?.text).toContain('"status":"open"');
+    expect(findById).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry get_ticket after an AppError and gives the model TOOL_ERROR", async () => {
+    const findById = vi.fn(async () => {
+      throw new AppError("NOT_FOUND", "Ticket not found");
+    });
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), { context: TEST_CONTEXT });
+
+    expect(ticketMessage(result.messages)?.text).toBe("TOOL_ERROR: get_ticket failed.");
+    expect(findById).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the model TOOL_ERROR after the last failed retry of get_ticket", async () => {
+    const findById = vi.fn(async () => {
+      throw new Error("connection reset");
+    });
+    const onToolError = vi.fn();
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      onToolError,
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), { context: TEST_CONTEXT });
+
+    expect(ticketMessage(result.messages)?.text).toBe("TOOL_ERROR: get_ticket failed.");
+    expect(findById).toHaveBeenCalledTimes(3);
+    expect(onToolError).toHaveBeenCalledTimes(1);
+  });
+
+  it("never retries request_refund", async () => {
+    const audit = new InMemoryAuditLog();
+    const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
+    const recordRefund = vi.fn(async () => {
+      throw new Error("connection reset");
+    });
+    const failingRepo = { findById: repo.findById.bind(repo), recordRefund };
+    const refundWorkflow = createRefundWorkflow({
+      tickets: failingRepo,
+      audit,
+      clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
+      policy: REFUND_POLICY,
+      onAuditError: () => {},
+    });
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 5000)])
+      .respondWithTools([answerWith("Nie udało się.", [])]);
+    const agent = createSupportAgent({
+      model,
+      tickets: failingRepo,
+      retriever: staticRetriever(),
+      checkpointer: new MemorySaver(),
+      retryDelays: FAST_RETRY,
+      refund: {
+        refundWorkflow,
+        policy: REFUND_POLICY,
+        untrustedToolNames: new Set(),
+        callbacks: [],
+        recursionLimit: 25,
+      },
+    });
+
+    const result = await agent.invoke(userSays("Zwróć 50 zł za T-1001"), {
+      configurable: { thread_id: "c1" },
+      context: TEST_CONTEXT,
+    });
+
+    const message = result.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(message?.text).toBe("TOOL_ERROR: request_refund failed.");
+    expect(recordRefund).toHaveBeenCalledTimes(1);
   });
 });

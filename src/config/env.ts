@@ -3,6 +3,7 @@ import { TRIAGE_CATEGORIES, TRIAGE_PRIORITIES } from "../domain/triage.js";
 import { ID_SEGMENT } from "../memory/thread-id.js";
 import { isModelProvider, MODEL_PROVIDERS, type ModelProvider } from "../models/providers.js";
 import { INDEX_VERSION_PATTERN } from "../retrieval/index-version.js";
+import { worstCaseModelCallMs } from "./model-retry.js";
 
 /**
  * `<provider>:<model>`, e.g. `openai:gpt-4.1-mini` or `openrouter:anthropic/claude-sonnet-4.5`.
@@ -87,7 +88,8 @@ export const envSchema = z
     FALLBACK_MODEL: variable(model().optional()),
     JUDGE_MODEL: variable(model().optional()),
     // MODEL_TIMEOUT_MS is the main role's timeout. Unset role timeouts take it in loadEnv.
-    MODEL_TIMEOUT_MS: variable(int(1000).default(60000)),
+    // 30000: three attempts of the agent's model fit in the default RUN_TIMEOUT_MS (superRefine).
+    MODEL_TIMEOUT_MS: variable(int(1000).default(30000)),
     SUMMARY_TIMEOUT_MS: variable(int(1000).optional()),
     FALLBACK_TIMEOUT_MS: variable(int(1000).optional()),
     JUDGE_TIMEOUT_MS: variable(int(1000).optional()),
@@ -209,6 +211,20 @@ export const envSchema = z
         code: "custom",
         path: ["PERSISTENCE"],
         message: "must be postgres in production: memory loses conversations on restart",
+      });
+    }
+    // The agent's model call with every retry and the fallback model must end before the run's
+    // time limit, or RUN_TIMEOUT cuts it and the fallback never answers. Numbers only: no input.
+    const worstCaseMs = worstCaseModelCallMs({
+      modelTimeoutMs: env.MODEL_TIMEOUT_MS,
+      fallbackTimeoutMs:
+        env.FALLBACK_MODEL === undefined ? null : (env.FALLBACK_TIMEOUT_MS ?? env.MODEL_TIMEOUT_MS),
+    });
+    if (worstCaseMs > env.RUN_TIMEOUT_MS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["MODEL_TIMEOUT_MS"],
+        message: `worst-case model call with retries and fallback takes ${Math.ceil(worstCaseMs)} ms, more than RUN_TIMEOUT_MS ${env.RUN_TIMEOUT_MS} ms; lower MODEL_TIMEOUT_MS or FALLBACK_TIMEOUT_MS, or raise RUN_TIMEOUT_MS`,
       });
     }
     if (env.REFUND_AUTO_APPROVE_LIMIT_MINOR > env.REFUND_MAX_AMOUNT_MINOR) {

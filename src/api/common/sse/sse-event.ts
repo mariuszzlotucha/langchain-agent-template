@@ -14,9 +14,12 @@ export type ApprovalRequired = Pick<
 /**
  * `token` events carry raw model text before the answer is validated; `final` replaces them with
  * the validated answer. A future output guardrail must sit before token streaming, not after it.
+ * `retry` means a model attempt failed: the client drops the text built from `token` so far,
+ * because the next attempt (a retry or the fallback model) streams its answer again.
  */
 export type SseEvent =
   | { type: "token"; data: { text: string } }
+  | { type: "retry"; data: Record<string, never> }
   | { type: "progress"; data: { stage: string; detail?: string } }
   | { type: "tool_call"; data: { name: string } }
   | { type: "tool_result"; data: { name: string; ok: boolean } }

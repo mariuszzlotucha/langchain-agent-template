@@ -2,7 +2,11 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { type AnyAgentMiddleware, createAgent, toolStrategy } from "langchain";
 import { danglingToolCallsMiddleware } from "../../middleware/dangling-tool-calls.js";
-import { createSupportMiddlewareStack, type SupportLimits } from "../../middleware/stack.js";
+import {
+  createSupportMiddlewareStack,
+  type RetryDelays,
+  type SupportLimits,
+} from "../../middleware/stack.js";
 import { structuredAnswerRetryMiddleware } from "../../middleware/structured-answer-retry.js";
 import type { OnToolError } from "../../middleware/tool-error-sanitizer.js";
 import type { Retriever } from "../../ports/retriever.js";
@@ -27,6 +31,10 @@ export interface SupportAgentDeps {
    * agent without one cannot wait for an approval, so `/v1/chat` gets no refunds.
    */
   refund?: RequestRefundToolDeps | undefined;
+  /** Answers after the main model's last failed attempt (`FALLBACK_MODEL`); `null`: none. */
+  fallbackModel?: BaseChatModel | null | undefined;
+  /** Waits between model and tool retries; default `MODEL_RETRY`. Tests pass a few ms. */
+  retryDelays?: RetryDelays | undefined;
 }
 
 /** The core builds it once; tests pass their own model and checkpointer. */
@@ -39,6 +47,8 @@ export function createSupportAgent(deps: SupportAgentDeps) {
     ...createSupportMiddlewareStack({
       limits: deps.limits,
       onToolError: deps.onToolError,
+      fallbackModel: deps.fallbackModel,
+      retryDelays: deps.retryDelays,
       refund:
         deps.refund === undefined
           ? undefined
