@@ -109,7 +109,8 @@ jobs:
   # The `support-qa` experiment in LangSmith with its threshold gate (task 8.3, evals/README.md). Pull requests only,
   # after a green `check`, when the diff touches the agent (`changes.outputs.agent`). It calls real models, so it
   # costs tokens. The core runs in memory (PERSISTENCE=memory): no Postgres service, the integration job covers it.
-  # Missing secrets or variables fail the job instead of skipping it: a skipped required check would pass silently.
+  # Off until the repository variable EVALS_ENABLED=true (green, with a warning). Once on, missing secrets or variables
+  # fail the job instead of skipping it: a skipped required check would pass silently.
   # Dependabot PRs see only the Dependabot secret store, so the same keys must be there too. A flaky red run is
   # re-run by hand; nothing retries it. PRs share one dataset, so `npm run evals` takes only the examples of its own
   # file and fails if another PR's sync changed them in between (no repo-wide concurrency group: GitHub keeps one
@@ -122,6 +123,7 @@ jobs:
     # The keys are not here but on the steps that need them: `npm ci` runs the dependencies' install scripts, and
     # Dependabot PRs that bump them run this job with the same keys.
     env:
+      EVALS_ENABLED: ${{ vars.EVALS_ENABLED }}
       MODEL: ${{ vars.MODEL }}
       JUDGE_MODEL: ${{ vars.JUDGE_MODEL }}
       EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
@@ -130,17 +132,32 @@ jobs:
       PERSISTENCE: "memory"
       INDEX_VERSION: "eval"
     steps:
+      # Switch: the repository variable EVALS_ENABLED=true turns the evals on. Until then (no secrets yet) the job
+      # stays green with a warning instead of running. Once it is on, a missing secret or variable fails the job.
+      - name: Evals switch
+        id: switch
+        run: |
+          if [ "$EVALS_ENABLED" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Evals are off: set the repository variable EVALS_ENABLED=true after adding the secrets and variables, see evals/README.md"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.switch.outputs.enabled == 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.switch.outputs.enabled == 'true'
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+        if: steps.switch.outputs.enabled == 'true'
       # Also the provider key of each model spec (`<provider>:<model>`), as src/models/providers.ts maps it: loadEnv
       # would catch a missing one too, but later and without naming the secret store.
       - name: Check eval secrets and variables
+        if: steps.switch.outputs.enabled == 'true'
         env:
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -171,6 +188,7 @@ jobs:
           if [ "$missing" -ne 0 ]; then exit 1; fi
       # loadEnv requires both; the eval run uses REDACTION_HMAC_SECRET for the eval user's hash and never serves HTTP.
       - name: Generate one-off API_KEY and REDACTION_HMAC_SECRET
+        if: steps.switch.outputs.enabled == 'true'
         run: |
           for name in API_KEY REDACTION_HMAC_SECRET; do
             value=$(openssl rand -hex 32)
@@ -178,9 +196,11 @@ jobs:
             echo "$name=$value" >> "$GITHUB_ENV"
           done
       - run: npm run evals:sync
+        if: steps.switch.outputs.enabled == 'true'
         env:
           LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       - run: npm run evals
+        if: steps.switch.outputs.enabled == 'true'
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

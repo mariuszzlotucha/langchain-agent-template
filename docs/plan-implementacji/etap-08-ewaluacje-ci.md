@@ -96,7 +96,7 @@ Joby:
 **Poprawka (eval-runs):** job `evals` różni się od opisu wyżej:
 - `needs: [changes, check]`, bez `integration`. Rdzeń działa w pamięci (`PERSISTENCE: "memory"`), więc bez usługi Postgresa i bez `npm run db:setup`. Ścieżkę Postgresa pokrywa job `integration`.
 - Działa tylko, gdy diff dotyka agenta. Job `changes` ma drugie wyjście `agent` (wzorzec `^(src|evals|scripts)/|^package(-lock)?\.json$|^\.github/workflows/ci\.yml$`). `false` tylko wtedy, gdy lista zmian jest niepusta i żaden plik nie pasuje.
-- Brak sekretów albo zmiennych to błąd, nie pominięcie. Krok sprawdza `LANGSMITH_API_KEY`, `MODEL`, `JUDGE_MODEL`, `EMBEDDING_MODEL` i `EMBEDDING_DIMENSIONS` i kończy job z `::error::`. Klucz dostawcy sprawdza `loadEnv`. Warunek `if` na każdym kroku pomijałby job po cichu, a wymagany check przechodziłby bez evali.
+- Brak sekretów albo zmiennych to błąd, nie pominięcie. Krok sprawdza `LANGSMITH_API_KEY`, `MODEL`, `JUDGE_MODEL`, `EMBEDDING_MODEL` i `EMBEDDING_DIMENSIONS` i kończy job z `::error::`. Klucz dostawcy sprawdza `loadEnv`. Warunek `if` na każdym kroku pomijałby job po cichu, a wymagany check przechodziłby bez evali. Wyjątek (decyzja z PR #39): zmienna repozytorium `EVALS_ENABLED` włącza job. Dopóki nie jest `true`, job jest zielony z ostrzeżeniem i nic nie uruchamia, bo sekretów jeszcze nie ma. Przełącznik trzeba włączyć przed dodaniem `evals` do wymaganych checków rulesetu `main`.
 - Klucze dostawców i `LANGSMITH_API_KEY` z `secrets`, modele z `vars`. `API_KEY` i `REDACTION_HMAC_SECRET` job losuje (`openssl rand -hex 32`, maskowane).
 - Sekrety Dependabota muszą mieć te same klucze: PR-y Dependabota z `package-lock.json` uruchamiają `evals`. Opis: `evals/README.md`.
 
