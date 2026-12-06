@@ -457,9 +457,9 @@ Migracja `003_idempotency_created_at` tylko dodaje indeks (`IF NOT EXISTS`). Now
 
 #### Automated
 
-- [x] 4.1 tests/unit/api/triage.test.ts przechodzi z wyścigiem i idempotencją
-- [x] 4.2 Istniejący test architektury obejmuje src/graphs i przechodzi
-- [x] 4.3 Bramka typecheck, lint, test, test:integration zielona
+- [x] 4.1 tests/unit/api/triage.test.ts przechodzi z wyścigiem i idempotencją — 56d3c61
+- [x] 4.2 Istniejący test architektury obejmuje src/graphs i przechodzi — 56d3c61
+- [x] 4.3 Bramka typecheck, lint, test, test:integration zielona — 56d3c61
 
 #### Manual
 

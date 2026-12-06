@@ -1,7 +1,7 @@
 ---
 change_id: ticket-triage
 title: Triage ticketu ze szkicem odpowiedzi z bazy wiedzy albo eskalacją
-status: implementing
+status: implemented
 created: 2026-12-06
 updated: 2026-12-06
 archived_at: null
