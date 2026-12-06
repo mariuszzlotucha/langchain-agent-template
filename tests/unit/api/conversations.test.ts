@@ -1,6 +1,7 @@
 import { AIMessage, HumanMessage, type StandardMessageStructure } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { TOOL_LIMIT_ANSWER_TEXT } from "../../../src/agents/support/finalize.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { threadIds } from "../../../src/memory/thread-id.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
@@ -214,6 +215,25 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     await (await post("c-shared", { message: "Kto tu był?" }, authHeaders(who))).text();
 
     expect(lastUserTexts(model)).toEqual(["Kto tu był?"]);
+  });
+
+  it("sends TOOL_CALL_LIMIT in final when the turn ends on a refund call the limit blocked", async () => {
+    const refund = (id: string) =>
+      callTool(
+        TOOL_NAMES.requestRefund,
+        { ticketId: "T-1001", amountMinor: 1000, reason: "Uszkodzony towar" },
+        id,
+      );
+    model.respond(refund("limit-r1")).respond(refund("limit-r2")).respond(new AIMessage(""));
+    const res = await post("c-limit", { message: "Zwróć 10 zł za T-1001" });
+    const events = parseSse(await res.text());
+
+    expect(events.find((e) => e.event === "final")?.data).toEqual({
+      answer: TOOL_LIMIT_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"],
+    });
   });
 
   it("answers POST /v1/chat twice in a row without a thread", async () => {

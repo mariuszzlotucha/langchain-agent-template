@@ -624,16 +624,16 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [x] 4.1 Testy grafu, polityki, opisu, `approvals`, `finalize`, stosu i zgodności fixture'ów przechodzą: `npm test`
-- [x] 4.2 Typy i lint: `npm run typecheck && npm run lint`
+- [x] 4.1 Testy grafu, polityki, opisu, `approvals`, `finalize`, stosu i zgodności fixture'ów przechodzą: `npm test` — e677f91
+- [x] 4.2 Typy i lint: `npm run typecheck && npm run lint` — e677f91
 
 ### Phase 5: API decyzji
 
 #### Automated
 
-- [ ] 5.1 Testy API (w tym RF2 i wyścig zatwierdzeń) przechodzą: `npm test`
-- [ ] 5.2 Test restartu na Postgresie przechodzi: `npm run test:integration`
-- [ ] 5.3 Pełna bramka: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 5.1 Testy API (w tym RF2 i wyścig zatwierdzeń) przechodzą: `npm test`
+- [x] 5.2 Test restartu na Postgresie przechodzi: `npm run test:integration`
+- [x] 5.3 Pełna bramka: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 #### Manual
 

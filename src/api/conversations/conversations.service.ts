@@ -1,8 +1,12 @@
+import type { BaseMessage } from "@langchain/core/messages";
 import { Inject, Injectable } from "@nestjs/common";
+import { getPendingApprovals, toPendingApprovals } from "../../agents/support/approvals.js";
 import type { SupportTurn } from "../../agents/support/ask.js";
 import { streamSupportAgent } from "../../agents/support/stream.js";
+import { toTranscript } from "../../agents/support/transcript.js";
 import type { Core } from "../../composition.js";
 import { type Identity, ROLES } from "../../domain/identity.js";
+import { remainingRefundableMinor } from "../../domain/ticket.js";
 import { AppError, toAppError } from "../../errors/app-error.js";
 import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog } from "../../observability/redact.js";
@@ -11,6 +15,7 @@ import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
 import { type SseTarget, SseWriter } from "../common/sse/sse-writer.js";
 import { CORE } from "../tokens.js";
+import type { ConversationView, TicketNow } from "./dto.js";
 import { mapStreamChunk } from "./stream-events.js";
 
 /** The lease outlives the run limit, so it cannot expire under a run that is still in time. */
@@ -24,9 +29,12 @@ export class ConversationsService {
   ) {}
 
   /**
-   * One agent turn of a conversation as SSE. Order: role, thread lease, then the stream. Every
-   * error with a status other than 200 (`FORBIDDEN`, `VALIDATION_FAILED`, `THREAD_BUSY`) is thrown
-   * before `writer.open()`: after the headers the exception filter can only end the response.
+   * One agent turn of a conversation as SSE. Order: role, thread lease, pending approvals, then
+   * the stream. Every error with a status other than 200 (`FORBIDDEN`, `VALIDATION_FAILED`,
+   * `THREAD_BUSY`, `APPROVAL_PENDING`) is thrown before `writer.open()`: after the headers the
+   * exception filter can only end the response. A thread that waits on a decision takes no new
+   * message: the check runs under the lease, so a decision cannot resume the thread meanwhile.
+   * A run that ends on an interrupt sends `approval_required` and `done`, without `final`.
    * From the stream on, a run error is an `error` event, then `done`. A client disconnect aborts
    * the run, also one before `writer.open()`. Every path after acquiring the lease releases it and
    * logs one `conversation turn`; the earlier 400, 403 and 409 are logged by the exception filter.
@@ -50,8 +58,15 @@ export class ConversationsService {
     let unregister: (() => void) | undefined;
     let runTimer: ReturnType<typeof setTimeout> | undefined;
     let outcome = "completed";
+    let interrupted = false;
     let turn: SupportTurn | undefined;
     try {
+      const pending = await getPendingApprovals(conversationAgent, {
+        configurable: { thread_id: threadId },
+      });
+      if (pending.length > 0) {
+        throw new AppError("APPROVAL_PENDING", "Conversation waits on an approval decision");
+      }
       writer.open();
       opened = true;
       const controller = new AbortController();
@@ -84,12 +99,16 @@ export class ConversationsService {
             recursionLimit: env.RECURSION_LIMIT,
             context: toolContextFor(identity, requestId),
             onChunk: (chunk) => {
+              const events = mapStreamChunk(chunk);
+              if (events.some((event) => event.type === "approval_required")) interrupted = true;
               if (writer.closed) return;
-              for (const event of mapStreamChunk(chunk)) writer.send(event);
+              for (const event of events) writer.send(event);
             },
           },
         );
-        writer.send({ type: "final", data: turn.answer });
+        // The run waits on a decision: its text is no answer yet (the decision route gives it).
+        if (interrupted) outcome = "awaiting_approval";
+        else writer.send({ type: "final", data: turn.answer });
       } catch (error: unknown) {
         const { code, message: errorMessage } = toAppError(error);
         outcome = code;
@@ -97,7 +116,8 @@ export class ConversationsService {
         writer.send({ type: "error", data: { code, message: errorMessage, requestId } });
       }
     } catch (error: unknown) {
-      // Only `writer.open()` and what precedes the run get here: the run's own errors are events.
+      // Only `writer.open()` and what precedes the run (`APPROVAL_PENDING`) get here: the run's own
+      // errors are events.
       outcome = toAppError(error).code;
       throw error;
     } finally {
@@ -138,5 +158,38 @@ export class ConversationsService {
         );
       }
     }
+  }
+
+  /**
+   * The conversation of the caller (task 7.5): its transcript and the approvals it waits on, each
+   * with the ticket's state now next to the description written at the proposal (task 11.26).
+   * Read from the checkpoint without the lease. A thread without a checkpoint is `NOT_FOUND`.
+   */
+  async getConversation(identity: Identity, conversationId: string): Promise<ConversationView> {
+    assertRole(identity, ROLES.supportAgent);
+    const { conversationAgent, tickets } = this.core;
+    const threadId = threadIds.conversation(identity, conversationId);
+    const snapshot = await conversationAgent.graph.getState({
+      configurable: { thread_id: threadId },
+    });
+    if (snapshot.createdAt === undefined) {
+      throw new AppError("NOT_FOUND", "Conversation not found");
+    }
+    const messages = (snapshot.values as { messages?: BaseMessage[] }).messages ?? [];
+    const approvals = toPendingApprovals(snapshot.tasks.flatMap((task) => task.interrupts));
+    const pendingApprovals = await Promise.all(
+      approvals.map(async (approval) => {
+        const ticketId = approval.args.ticketId;
+        let ticketNow: TicketNow | null = null;
+        if (typeof ticketId === "string") {
+          const ticket = await tickets.findById(identity.tenantId, ticketId);
+          if (ticket !== null) {
+            ticketNow = { status: ticket.status, remainingMinor: remainingRefundableMinor(ticket) };
+          }
+        }
+        return { ...approval, ticketNow };
+      }),
+    );
+    return { conversationId, messages: toTranscript(messages), pendingApprovals };
   }
 }
