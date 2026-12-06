@@ -192,7 +192,7 @@ Bez migracji. Nowy tekst odrzucenia dotyczy tylko decyzji wysłanych po wdrożen
 
 #### Automated
 
-- [x] 2.1 Lint przechodzi: `npm run lint`
+- [x] 2.1 Lint przechodzi: `npm run lint` — 4c0c113
 
 #### Manual
 
