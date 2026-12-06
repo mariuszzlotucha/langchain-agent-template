@@ -3,7 +3,7 @@ project: langchain-agent-template
 version: 2
 status: draft                    # draft | active | locked
 created: 2026-12-03
-updated: 2026-12-05
+updated: 2026-12-06
 prd_version: —
 main_goal: learn
 top_blocker: skills
@@ -63,9 +63,9 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-03 | streamed-conversation          | pracownik widzi odpowiedź na żywo, a zamknięcie karty przerywa bieg         | S-02, S-09    | MS-05        | done |
 | S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | done |
 | S-05 | knowledge-base-answers         | pracownik dostaje odpowiedź z bazy wiedzy z cytowanym, sprawdzonym źródłem  | S-04          | MS-07        | done |
-| S-06 | refund-with-approval           | osoba zatwierdzająca akceptuje albo odrzuca zwrot, a zwrot wykonuje się dokładnie raz | S-04, S-09 | MS-08   | proposed |
-| S-07 | ticket-triage                  | pracownik uruchamia triage i dostaje szkic odpowiedzi albo eskalację        | S-05          | MS-09        | proposed |
-| S-10 | agent-guardrails               | pracownik dostaje odpowiedź mimo chwilowej awarii modelu, bez wycieku PII   | S-02, F-02    | MS-10        | proposed |
+| S-06 | refund-with-approval           | osoba zatwierdzająca akceptuje albo odrzuca zwrot, a zwrot wykonuje się dokładnie raz | S-04, S-09 | MS-08   | ready |
+| S-07 | ticket-triage                  | pracownik uruchamia triage i dostaje szkic odpowiedzi albo eskalację        | S-05          | MS-09        | ready |
+| S-10 | agent-guardrails               | pracownik dostaje odpowiedź mimo chwilowej awarii modelu, bez wycieku PII   | S-02, F-02    | MS-10        | ready |
 
 ## Streams
 
@@ -82,17 +82,18 @@ Navigation aid — groups items that share a Prerequisites chain. Canonical orde
 
 ## Baseline
 
-What's already in place in the codebase as of `2026-12-05` (auto-researched + user-confirmed).
+What's already in place in the codebase as of `2026-12-06` (po S-05; sprawdzone w kodzie).
 Foundations below assume these are present and do NOT re-scaffold them.
 
 - **Frontend:** absent — poza zakresem, szablon udostępnia tylko API.
-- **Backend / API:** partial — NestJS w `src/api/` z `GET /v1/health`, `GET /v1/ready`, filtrem błędów, pipe walidacji i `x-request-id` (F-01).
-- **Data:** partial — `docker-compose.yml` z `pgvector/pgvector:pg17`, zależność `pg`; brak migracji, adapterów i `scripts/db-setup.ts`.
-- **Auth:** absent.
-- **Deploy / infra:** partial — `.github/workflows/ci.yml` (typecheck, build, lint, `npm test`; job `evals` to zaślepka); brak `Dockerfile`.
-- **Observability:** partial — logger `nestjs-pino` z request id; brak podłączenia LangSmith.
-- **Model LLM:** partial — `src/models/` z rejestrem dostawców, `createChatModel` i `createEmbeddings`; `npm run model:check` (F-02).
-- **Testy:** partial — Vitest 5.1.2, 76 zielonych testów w 3 plikach (`architecture`, `config/env`, `errors/app-error`). Brak testów `src/api/` i `src/models/`.
+- **Backend / API:** present — NestJS w `src/api/`: `GET /v1/health`, `GET /v1/ready` (Postgres i manifest wersji indeksu), `POST /v1/chat`, `POST /v1/conversations/:id/messages` (SSE), `GET /v1/me`; filtr błędów, pipe walidacji, `x-request-id`.
+- **Data:** present — Postgres z pgvector: migracje `001_app_tables` i `002_index_versions` (`npm run db:setup`), checkpointer LangGraph, lease i idempotencja w `src/adapters/pg-*`, `PgVectorIndex` z wersjami indeksu, CLI `npm run ingest` i `npm run index-versions`.
+- **Auth:** partial — klucz API i nagłówki tożsamości (`x-tenant-id`, `x-user-id`, `x-user-roles`) w `src/api/common/auth/api-key-identity.guard.ts`; tożsamości ufamy od backendu przed API, bez własnego dostawcy tożsamości.
+- **Deploy / infra:** partial — `.github/workflows/ci.yml` (audit, typecheck, lint, `npm test`, build, `review:check`, `test:integration`; job `evals` to zaślepka), `review.yml` (`ai-review`), `claude-review.yml`; brak `Dockerfile`.
+- **Observability:** present — `nestjs-pino` z request id i kosztem biegu, LangSmith z anonimizacją i `requestId` (`src/observability/`).
+- **Model LLM:** present — `src/models/` z rejestrem dostawców, `createChatModel` i `createEmbeddings`; `npm run model:check`.
+- **Agent i wiedza:** present — agent wsparcia na `createAgent` z narzędziami `get_ticket` i `search_knowledge_base`, cytowania sprawdzane w kodzie, pamięć rozmowy w checkpointerze.
+- **Testy:** present — Vitest: 60 plików i 605 testów jednostkowych, 8 plików i 51 testów integracyjnych (Docker), testy grafu agenta.
 
 ## Foundations
 
@@ -251,7 +252,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Zakres dodatkowy (2026-12-05):** uprawnienia (zadanie 10.3), zwrot poniżej limitu tylko na polecenie pracownika (część zadania 11.15, T3, z M-2), idempotencja (zadanie 7.3), trwały audyt (zadanie 10.2), odrzucony zwrot i zgodność czekających zatwierdzeń (zadanie 11.24), zwrot przy ponowieniu i warunek w chwili zapisu (zadanie 11.25), sprawdzenie `REFUND_EXECUTED` w `finalizeSupportAnswer` (zadanie 11.26). Testy wyścigów: podwójne zatwierdzenie, ponowienie po pełnym zwrocie, dwa równoległe zwroty (RF2, RF19, RF20).
 - **Unknowns:** —
 - **Risk:** Jedyna akcja nieodwracalna. Wszystkie oceny z `docs/oceny/` wskazały okno, w którym zwrot działał bez tożsamości, audytu i idempotencji; ten wycinek je zamyka. Wyścigu nie pokaże `curl`, tylko test.
-- **Status:** proposed
+- **Status:** ready
 
 ### S-07: Triage ticketu
 
@@ -263,7 +264,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** Jedyny jawny graf `StateSchema`; szkic odpowiedzi korzysta z retrievera z S-05, więc idzie po nim.
-- **Status:** proposed
+- **Status:** ready
 
 ### S-10: Odporność i ochrona w biegu agenta
 
@@ -276,25 +277,25 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Zakres:** middleware PII, ponawiania i modelu zapasowego (zadanie 5.3), limit żądań (zadanie 10.4, z dawnego S-09), model zagrożeń w `docs/THREAT-MODEL.md`. Limity wywołań przeszły do S-02.
 - **Unknowns:** —
 - **Risk:** Kolejność middleware decyduje o tym, czy fallback w ogóle się uruchamia (ustalenia 1–2 głównego planu); błąd jest cichy, więc test sprawdza kolejność, a sprawdzenie ręczne obejmuje zły klucz modelu.
-- **Status:** proposed
+- **Status:** ready
 
 ## Backlog Handoff
 
-| Roadmap ID | Change ID                      | Suggested issue title                                         | Ready for `/10x-plan` | Notes |
-| ---------- | ------------------------------ | ------------------------------------------------------------- | --------------------- | ----- |
-| S-00       | foundation-tests               | Testy automatyczne dla szkieletu Nest i wymiennego modelu     | yes                   | Run `/10x-new-plan foundation-tests <intencja>` |
-| F-01       | nest-app-skeleton              | Szkielet NestJS z health check, konfiguracją i filtrem błędów | done                  | — |
-| F-02       | swappable-model-provider       | Wymienny dostawca modelu czatu i embeddingów                  | done                  | — |
-| S-01       | first-model-reply              | `POST /v1/chat` z odpowiedzią modelu i kosztem                | no                    | Czeka na S-00 |
-| S-08       | langsmith-tracing              | Trace'y w LangSmith z anonimizacją i `requestId`              | no                    | Czeka na S-01 |
-| S-02       | agent-ticket-lookup            | Agent z narzędziem `get_ticket` i limitami wywołań            | no                    | Czeka na S-01 |
-| S-09       | api-auth                       | Klucz API i tożsamość                                         | no                    | Czeka na S-02 |
-| S-03       | streamed-conversation          | Rozmowa ze strumieniem SSE, lease i przerwaniem               | no                    | Czeka na S-02 i S-09 |
-| S-04       | persistent-conversation-memory | Pamięć rozmowy w Postgresie                                   | no                    | Czeka na S-03 |
-| S-05       | knowledge-base-answers         | RAG z wersją indeksu, dokumentami jako danymi i cytowaniami   | no                    | Czeka na S-04 |
-| S-06       | refund-with-approval           | Zwrot z zatwierdzeniem, audytem, idempotencją i testami wyścigów | no                 | Czeka na S-04 i S-09 |
-| S-07       | ticket-triage                  | Graf triage z eskalacją                                       | no                    | Czeka na S-05 |
-| S-10       | agent-guardrails               | PII, ponawianie, model zapasowy, limit żądań, model zagrożeń  | no                    | Czeka na S-02 i F-02 |
+| Roadmap ID | Change ID                      | Suggested issue title                                            | Ready for `/10x-plan` | Notes                                                |
+| ---------- | ------------------------------ | ---------------------------------------------------------------- | --------------------- | ---------------------------------------------------- |
+| F-01       | nest-app-skeleton              | Szkielet NestJS z health check, konfiguracją i filtrem błędów    | done                  | Archiwum `2026-12-03-nest-app-skeleton`              |
+| F-02       | swappable-model-provider       | Wymienny dostawca modelu czatu i embeddingów                     | done                  | Archiwum `2026-12-03-swappable-model-provider`       |
+| S-00       | foundation-tests               | Testy automatyczne dla szkieletu Nest i wymiennego modelu        | done                  | Archiwum `2026-12-05-foundation-tests`               |
+| S-01       | first-model-reply              | `POST /v1/chat` z odpowiedzią modelu i kosztem                   | done                  | Archiwum `2026-12-05-first-model-reply`              |
+| S-08       | langsmith-tracing              | Trace'y w LangSmith z anonimizacją i `requestId`                 | done                  | Archiwum `2026-12-05-langsmith-tracing`              |
+| S-02       | agent-ticket-lookup            | Agent z narzędziem `get_ticket` i limitami wywołań               | done                  | Archiwum `2026-12-05-agent-ticket-lookup`            |
+| S-09       | api-auth                       | Klucz API i tożsamość                                            | done                  | Archiwum `2026-12-05-api-auth`                       |
+| S-03       | streamed-conversation          | Rozmowa ze strumieniem SSE, lease i przerwaniem                  | done                  | Archiwum `2026-12-05-streamed-conversation`          |
+| S-04       | persistent-conversation-memory | Pamięć rozmowy w Postgresie                                      | done                  | Archiwum `2026-12-05-persistent-conversation-memory` |
+| S-05       | knowledge-base-answers         | RAG z wersją indeksu, dokumentami jako danymi i cytowaniami      | done                  | Archiwum `2026-12-05-knowledge-base-answers`         |
+| S-06       | refund-with-approval           | Zwrot z zatwierdzeniem, audytem, idempotencją i testami wyścigów | yes                   | Run `/10x-new-plan refund-with-approval <intencja>`  |
+| S-07       | ticket-triage                  | Graf triage z eskalacją                                          | yes                   | Run `/10x-new-plan ticket-triage <intencja>`         |
+| S-10       | agent-guardrails               | PII, ponawianie, model zapasowy, limit żądań, model zagrożeń     | yes                   | Run `/10x-new-plan agent-guardrails <intencja>`      |
 
 ## Open Roadmap Questions
 
