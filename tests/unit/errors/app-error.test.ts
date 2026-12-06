@@ -53,6 +53,7 @@ describe("HTTP_STATUS", () => {
     THREAD_BUSY: 409,
     APPROVAL_PENDING: 409,
     NO_PENDING_APPROVAL: 409,
+    APPROVAL_EXPIRED: 409,
     IDEMPOTENCY_IN_PROGRESS: 409,
     PAYLOAD_TOO_LARGE: 413,
     IDEMPOTENCY_KEY_REUSED: 422,
@@ -65,8 +66,8 @@ describe("HTTP_STATUS", () => {
     RUN_TIMEOUT: 504,
   };
 
-  it("maps all 17 codes to the documented statuses", () => {
-    expect(Object.keys(HTTP_STATUS)).toHaveLength(17);
+  it("maps all 18 codes to the documented statuses", () => {
+    expect(Object.keys(HTTP_STATUS)).toHaveLength(18);
     expect(HTTP_STATUS).toEqual(table);
   });
 

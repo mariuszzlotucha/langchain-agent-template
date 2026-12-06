@@ -104,6 +104,16 @@ describe("loadEnv", () => {
     ]);
   });
 
+  it("defaults APPROVAL_TTL_HOURS to 168", () =>
+    expect(loadEnv(base).APPROVAL_TTL_HOURS).toBe(168));
+
+  it.each([
+    ["0", /APPROVAL_TTL_HOURS: must be >= 1/],
+    ["8761", /APPROVAL_TTL_HOURS: must be <= 8760/],
+  ])("rejects APPROVAL_TTL_HOURS=%s", (value, message) =>
+    expect(() => loadEnv({ ...base, APPROVAL_TTL_HOURS: value })).toThrow(message),
+  );
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),

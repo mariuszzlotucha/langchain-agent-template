@@ -1,15 +1,20 @@
 import { ToolMessage } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
+import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
+import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { defaultRejectMessage } from "../../../src/agents/support/approval-policy.js";
+import { EXPIRED_REJECT_MESSAGE } from "../../../src/agents/support/approval-ttl.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import type { CoreOverrides } from "../../../src/composition.js";
 import { ROLES } from "../../../src/domain/identity.js";
 import { threadIds } from "../../../src/memory/thread-id.js";
 import type { LeaseHandle, ThreadLease } from "../../../src/ports/thread-lease.js";
+import type { TicketRepository } from "../../../src/ports/ticket-repository.js";
 import { refundIdFor } from "../../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { FixedClock } from "../../fakes/fixed-clock.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
@@ -19,11 +24,14 @@ import { TEST_IDENTITY } from "../../support/test-identity.js";
 type ErrorBody = { error: { code: string; message: string; requestId: string } };
 type PendingView = {
   interruptId: string;
+  toolCallId: string;
   toolName: string;
   args: Record<string, unknown>;
   description: string;
   allowedDecisions: string[];
   ticketNow: { status: string; remainingMinor: number } | null;
+  expiresAt: string | null;
+  expired: boolean;
 };
 type ConversationBody = {
   conversationId: string;
@@ -35,8 +43,10 @@ const TENANT = TEST_IDENTITY.tenantId;
 const CONVERSATION = "c1";
 const REFUND_MESSAGE = "Zwróć 250 zł dla T-1001, podwójne obciążenie";
 
+const THREAD_ID = threadIds.conversation(TEST_IDENTITY, CONVERSATION);
 /** The refund id of tool call `r1` in the conversation thread (`refundIdFor`). */
-const REFUND_ID = refundIdFor(threadIds.conversation(TEST_IDENTITY, CONVERSATION), "r1");
+const REFUND_ID = refundIdFor(THREAD_ID, "r1");
+const HOUR_MS = 60 * 60 * 1000;
 
 const agentOnly = () => authHeaders({ roles: [ROLES.supportAgent] });
 const approver = () => authHeaders({ roles: [ROLES.supportAgent, ROLES.refundApprove] });
@@ -143,6 +153,18 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
   const refunds = async () => (await app.core.tickets.findById(TENANT, "T-1001"))?.refunds ?? [];
 
   const audit = () => app.core.ports.audit.list(TENANT, "T-1001");
+
+  /**
+   * `createdAt` of the conversation checkpoint: LangGraph writes it with the system time, not
+   * `Clock`, so expiry tests move a `FixedClock` relative to it.
+   */
+  const proposedAt = async (): Promise<Date> => {
+    const snapshot = await app.core.conversationAgent.graph.getState({
+      configurable: { thread_id: THREAD_ID },
+    });
+    if (snapshot.createdAt === undefined) throw new Error("no checkpoint");
+    return new Date(snapshot.createdAt);
+  };
 
   /** A turn that proposes a refund of 25000 on T-1001 and waits for a decision. */
   const proposeRefund = async (amountMinor = 25000): Promise<string> => {
@@ -325,7 +347,7 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     expect(await audit()).toEqual([]);
   });
 
-  it("audits a resume that ends with an error as failed with errorCode; the refund stays", async () => {
+  it("audits a resume that ends with an error after the refund was recorded as applied with errorCode", async () => {
     await start();
     const interruptId = await proposeRefund();
     model.respond(new Error("provider down"));
@@ -334,10 +356,116 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
 
     expect(res.status).toBeGreaterThanOrEqual(500);
     const { code } = ((await res.json()) as ErrorBody).error;
-    expect(await refunds()).toHaveLength(1);
+    expect(await refunds()).toEqual([expect.objectContaining({ id: REFUND_ID })]);
     const decided = (await audit()).filter((entry) => entry.type === "approval.decided");
     expect(decided.map((entry) => entry.details)).toEqual([
-      expect.objectContaining({ decision: "approve", outcome: "failed", errorCode: code }),
+      expect.objectContaining({ decision: "approve", outcome: "applied", errorCode: code }),
+    ]);
+  });
+
+  it("audits a resume that ends with an error before the refund as failed with errorCode", async () => {
+    // `findById` works for the proposal and throws on the resume, before the refund is recorded.
+    const seeded = new InMemoryTicketRepository(seedTickets(TENANT));
+    let failReads = false;
+    const tickets: TicketRepository = {
+      findById: async (tenantId, ticketId) => {
+        if (failReads) throw new Error("ticket store down");
+        return seeded.findById(tenantId, ticketId);
+      },
+      recordRefund: (...args) => seeded.recordRefund(...args),
+    };
+    await start({ tickets });
+    const interruptId = await proposeRefund();
+    failReads = true;
+
+    const res = await decide(interruptId, { type: "approve" }, "key-failed-2");
+    failReads = false;
+
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("INTERNAL");
+    expect(await refunds()).toEqual([]);
+    expect((await pendingApprovals()).map((approval) => approval.interruptId)).toEqual([
+      interruptId,
+    ]);
+    const decided = (await audit()).filter((entry) => entry.type === "approval.decided");
+    expect(decided.map((entry) => entry.details)).toEqual([
+      expect.objectContaining({ decision: "approve", outcome: "failed", errorCode: "INTERNAL" }),
+    ]);
+  });
+
+  it("rejects an approve 169 h after the proposal: 409 APPROVAL_EXPIRED, no refund, audited as expired", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    model.respondWithTools([answerCall("Sprawa wymaga ręcznej weryfikacji.")]);
+
+    const res = await decide(interruptId, { type: "approve" }, "key-expired-1");
+
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("APPROVAL_EXPIRED");
+    expect(await refunds()).toEqual([]);
+    const decided = (await audit()).filter((entry) => entry.type === "approval.decided");
+    expect(decided.map((entry) => entry.details)).toEqual([
+      expect.objectContaining({ interruptId, decision: "approve", outcome: "expired" }),
+    ]);
+    expect(decided[0]?.details).not.toHaveProperty("editedArgs");
+    expect(decided[0]?.details).not.toHaveProperty("errorCode");
+    expect(await pendingApprovals()).toEqual([]);
+    const toolMessage = model.calls
+      .at(-1)
+      ?.messages.find((m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1");
+    expect(toolMessage?.text).toBe(EXPIRED_REJECT_MESSAGE);
+  });
+
+  it("answers 409 APPROVAL_EXPIRED, not 403, to approve without refund:approve after 169 h", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    model.respondWithTools([answerCall("Sprawa wymaga ręcznej weryfikacji.")]);
+
+    const res = await decide(interruptId, { type: "approve" }, "key-expired-2", agentOnly());
+
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("APPROVAL_EXPIRED");
+    expect(await refunds()).toEqual([]);
+    expect(await pendingApprovals()).toEqual([]);
+  });
+
+  it("executes an approve 167 h after the proposal as usual", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 167 * HOUR_MS));
+    model.respondWithTools([answerCall("Zwrot został wykonany.")]);
+
+    const res = await decide(interruptId, { type: "approve" }, "key-in-time-1");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "completed" });
+    expect(await refunds()).toEqual([expect.objectContaining({ id: REFUND_ID })]);
+    expect((await audit()).at(-1)?.details).toMatchObject({
+      decision: "approve",
+      outcome: "applied",
+    });
+  });
+
+  it("shows expiresAt 168 h after the proposal and expired before and after the deadline", async () => {
+    const clock = new FixedClock(new Date());
+    await start({ clock });
+    await proposeRefund();
+    const proposed = await proposedAt();
+    const expiresAt = new Date(proposed.getTime() + 168 * HOUR_MS).toISOString();
+
+    clock.set(new Date(proposed.getTime() + 167 * HOUR_MS));
+    expect(await pendingApprovals()).toEqual([
+      expect.objectContaining({ toolCallId: "r1", expiresAt, expired: false }),
+    ]);
+
+    clock.set(new Date(proposed.getTime() + 169 * HOUR_MS));
+    expect(await pendingApprovals()).toEqual([
+      expect.objectContaining({ toolCallId: "r1", expiresAt, expired: true }),
     ]);
   });
 
@@ -471,11 +599,14 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     expect(view.pendingApprovals).toEqual([
       {
         interruptId,
+        toolCallId: "r1",
         toolName: TOOL_NAMES.requestRefund,
         args: { ticketId: "T-1001", amountMinor: 25000, reason: "Podwójne obciążenie karty" },
         description: expect.stringContaining("250,00 zł"),
         allowedDecisions: ["approve", "edit", "reject"],
         ticketNow: { status: "open", remainingMinor: 15000 },
+        expiresAt: expect.any(String),
+        expired: false,
       },
     ]);
   });

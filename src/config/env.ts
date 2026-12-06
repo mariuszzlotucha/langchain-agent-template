@@ -130,6 +130,8 @@ export const envSchema = z
     // Refund amounts go to `integer` columns (migration 004): above PG_INT_MAX the INSERT overflows.
     REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0, PG_INT_MAX).default(10000)),
     REFUND_MAX_AMOUNT_MINOR: variable(int(1, PG_INT_MAX).default(100000)),
+    // A pending approval older than this many hours expires: a decision on it rejects the call.
+    APPROVAL_TTL_HOURS: variable(int(1, 8760).default(168)),
     // Triage of a ticket in one of these categories or priorities ends with escalation.
     TRIAGE_ESCALATE_CATEGORIES: variable(csvEnum(TRIAGE_CATEGORIES, "refund")),
     TRIAGE_ESCALATE_PRIORITIES: variable(csvEnum(TRIAGE_PRIORITIES, "high,urgent")),
