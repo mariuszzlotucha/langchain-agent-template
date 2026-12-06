@@ -6,6 +6,7 @@ import { InMemoryAuditLog } from "../../src/adapters/in-memory-audit-log.js";
 import { InMemoryIdempotencyStore } from "../../src/adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "../../src/adapters/in-memory-thread-lease.js";
 import { InMemoryVectorIndex } from "../../src/adapters/in-memory-vector-index.js";
+import { PgAuditLog } from "../../src/adapters/pg-audit-log.js";
 import { PgIdempotencyStore } from "../../src/adapters/pg-idempotency-store.js";
 import { PgThreadLease } from "../../src/adapters/pg-thread-lease.js";
 import { PgVectorIndex } from "../../src/adapters/pg-vector-index.js";
@@ -347,8 +348,7 @@ describe("createCore", () => {
       expect(core.conversationAgent.graph.checkpointer).toBe(core.persistence.checkpointer);
       expect(core.ports.threadLease).toBeInstanceOf(PgThreadLease);
       expect(core.ports.idempotency).toBeInstanceOf(PgIdempotencyStore);
-      // In memory until S-06.
-      expect(core.ports.audit).toBeInstanceOf(InMemoryAuditLog);
+      expect(core.ports.audit).toBeInstanceOf(PgAuditLog);
       expect(core.vectorIndex).toBeInstanceOf(PgVectorIndex);
       expect(fakes.events).toEqual(["store.start"]);
       await core.close();

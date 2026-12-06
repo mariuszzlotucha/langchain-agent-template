@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { remainingRefundableMinor } from "../../../src/domain/ticket.js";
+import { describeTicketRepositoryContract } from "../../support/contracts/ticket-repository.contract.js";
 
 const repo = () => new InMemoryTicketRepository(seedTickets("t1"));
+
+describeTicketRepositoryContract("InMemoryTicketRepository", async () => repo());
 
 describe("InMemoryTicketRepository", () => {
   it("finds a seeded ticket in its tenant", async () => {
@@ -30,6 +33,27 @@ describe("InMemoryTicketRepository", () => {
     expect(second?.status).toBe("pending");
     expect(second?.refunds).toHaveLength(1);
     expect(second?.createdAt.getFullYear()).not.toBe(2000);
+  });
+
+  it("recordRefund returns a copy and keeps no reference to the caller's refund", async () => {
+    const tickets = repo();
+    const refund = {
+      id: "call_1",
+      amountMinor: 5000,
+      reason: "Uszkodzony towar",
+      approvedBy: "auto" as const,
+      createdAt: new Date("2026-11-05T12:00:00.000Z"),
+    };
+    const result = await tickets.recordRefund("t1", "T-1001", refund, {
+      autoApproveLimitMinor: 10000,
+      maxAmountMinor: 100000,
+    });
+    if (result.status !== "recorded") throw new Error("not recorded");
+    refund.amountMinor = 1;
+    (result.ticket.refunds as unknown[]).length = 0;
+
+    const stored = await tickets.findById("t1", "T-1001");
+    expect(stored?.refunds.map((r) => r.amountMinor)).toEqual([5000]);
   });
 });
 

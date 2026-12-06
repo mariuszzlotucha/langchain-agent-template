@@ -120,7 +120,11 @@ export class TriageService {
       if (pending === null || pending.id !== body.interruptId) {
         throw new AppError("NO_PENDING_APPROVAL", "No pending escalation with this interruptId");
       }
-      const value: EscalationResume = { assignee: body.assignee, decidedBy: identity.userIdHash };
+      const value: EscalationResume = {
+        interruptId: body.interruptId,
+        assignee: body.assignee,
+        decidedBy: identity.userIdHash,
+      };
       const result = await triageGraph.invoke(
         new Command({ resume: { [body.interruptId]: value } }),
         config,

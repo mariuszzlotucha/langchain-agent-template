@@ -13,9 +13,11 @@ import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
 import { InMemoryVectorIndex } from "./adapters/in-memory-vector-index.js";
+import { PgAuditLog } from "./adapters/pg-audit-log.js";
 import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
 import { PgIndexVersions } from "./adapters/pg-index-versions.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
+import { PgTicketRepository } from "./adapters/pg-ticket-repository.js";
 import { PgVectorIndex } from "./adapters/pg-vector-index.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
 import {
@@ -68,8 +70,8 @@ export interface CorePorts {
   /** `Idempotency-Key` entries: `PgIdempotencyStore` with `PERSISTENCE=postgres`. */
   readonly idempotency: IdempotencyStore;
   /**
-   * Audit entries of human decisions: `InMemoryAuditLog` with both `PERSISTENCE` values until
-   * S-06 adds a Postgres adapter, so entries are lost on restart for now.
+   * Audit entries of decisions and their effects: `PgAuditLog` (table `audit_events`) with
+   * `PERSISTENCE=postgres`, `InMemoryAuditLog` (lost on restart) with `memory`.
    */
   readonly audit: AuditLog;
   /** Time of audit entries: `systemClock` unless overridden. */
@@ -272,8 +274,7 @@ async function createPersistence(
     ports: {
       threadLease: overrides.threadLease ?? new PgThreadLease(pool),
       idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
-      // In memory until S-06 adds a Postgres audit adapter.
-      audit: overrides.audit ?? new InMemoryAuditLog(),
+      audit: overrides.audit ?? new PgAuditLog(pool),
       clock: overrides.clock ?? systemClock,
     },
     persistence: {
@@ -294,11 +295,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const tracing = overrides.tracing ?? createTracing(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
-  const tickets =
-    overrides.tickets ?? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID));
-  const agentDeps: Omit<SupportAgentDeps, "retriever"> = {
+  const agentDeps: Omit<SupportAgentDeps, "retriever" | "tickets"> = {
     model: models.agent,
-    tickets,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
     // Invalid arguments log no message or stack: both quote the arguments, which may carry PII
     // that redactText does not know (names, addresses).
@@ -314,6 +312,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     },
   };
   const { ports, persistence, owned } = await createPersistence(env, overrides, logger);
+  // With PERSISTENCE=postgres tickets come from the `tickets` table (`npm run db:seed`); in memory
+  // they are the seed of SEED_TENANT_ID, lost on restart.
+  const tickets =
+    overrides.tickets ??
+    (persistence.pool === null
+      ? new InMemoryTicketRepository(seedTickets(env.SEED_TENANT_ID))
+      : new PgTicketRepository(persistence.pool));
   let vectorIndex: VectorIndex;
   let indexVersions: IndexVersions | null;
   let retriever: Retriever;
@@ -341,9 +346,10 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       topK: env.RETRIEVAL_TOP_K,
       tracingClient: tracing.client,
     });
-    supportAgent = createSupportAgent({ ...agentDeps, retriever });
+    supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever });
     conversationAgent = createSupportAgent({
       ...agentDeps,
+      tickets,
       retriever,
       checkpointer: persistence.checkpointer,
     });

@@ -48,8 +48,14 @@ export interface EscalationRequest {
   reason: EscalationReason;
 }
 
-/** Resume value of the `escalate` interrupt; `decidedBy` is the lead's `userIdHash`. */
+/**
+ * Resume value of the `escalate` interrupt; `decidedBy` is the lead's `userIdHash`. `interruptId`
+ * is the id the value resumes (32 hex characters, ustalenie 75): a node cannot read its own
+ * interrupt id through the public API of `@langchain/langgraph`, so the caller that matched the
+ * pending interrupt passes it, and `escalate` audits it to make `triage.escalated` idempotent.
+ */
 export const EscalationResumeSchema = z.object({
+  interruptId: z.string().regex(/^[0-9a-f]{32}$/),
   assignee: z.string().regex(ID_SEGMENT),
   decidedBy: z.string().min(1),
 });

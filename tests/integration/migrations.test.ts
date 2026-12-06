@@ -5,7 +5,13 @@ import { createPgPool, setupDatabase } from "../../src/memory/postgres.js";
 import { createTestDatabase } from "./support/postgres.js";
 
 const EMBEDDING_DIMENSIONS = 1536;
-const ALL = ["001_app_tables", "002_index_versions", "003_idempotency_created_at"];
+const ALL = [
+  "001_app_tables",
+  "002_index_versions",
+  "003_idempotency_created_at",
+  "004_tickets_refunds",
+  "005_audit_events",
+];
 
 async function embeddingTypmod(pool: pg.Pool): Promise<number | undefined> {
   const { rows } = await pool.query<{ atttypmod: number }>(
@@ -108,6 +114,33 @@ describe("runMigrations", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]?.indexdef).toContain("(created_at)");
+  });
+
+  it("004 creates tickets and ticket_refunds", async () => {
+    await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS });
+
+    const { rows } = await pool.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables
+       WHERE table_name IN ('tickets', 'ticket_refunds') ORDER BY table_name`,
+    );
+    expect(rows.map((row) => row.table_name)).toEqual(["ticket_refunds", "tickets"]);
+  });
+
+  it("005 creates audit_events with its indexes and the partial unique index", async () => {
+    await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS });
+
+    const { rows } = await pool.query<{ indexname: string; indexdef: string }>(
+      "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'audit_events' ORDER BY indexname",
+    );
+    expect(rows.map((row) => row.indexname)).toEqual([
+      "audit_events_pkey",
+      "audit_events_tenant_at",
+      "audit_events_tenant_subject",
+      "audit_events_triage_escalated_once",
+    ]);
+    const once = rows.find((row) => row.indexname === "audit_events_triage_escalated_once");
+    expect(once?.indexdef).toContain("UNIQUE");
+    expect(once?.indexdef).toContain("WHERE (type = 'triage.escalated'::text)");
   });
 
   it("applies each migration once when two runs race", async () => {

@@ -32,6 +32,9 @@ import { staticRetriever } from "../support/kb-retriever.js";
 import { TEST_CONTEXT } from "../support/test-identity.js";
 
 const tickets = () => new InMemoryTicketRepository(seedTickets("t1"));
+const notUsed = async (): Promise<never> => {
+  throw new Error("not used");
+};
 const userSays = (text: string) => ({ messages: [{ role: "user" as const, content: text }] });
 
 const askTicket = (id: string) => ({
@@ -84,7 +87,7 @@ describe("support agent", () => {
     ]);
     const agent = createSupportAgent({
       model,
-      tickets: { findById },
+      tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
     });
 
@@ -276,7 +279,7 @@ describe("support agent", () => {
       ]);
     const agent = createSupportAgent({
       model,
-      tickets: { findById },
+      tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
       checkpointer: new MemorySaver(),
     });

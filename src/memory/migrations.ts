@@ -71,7 +71,56 @@ const idempotencyCreatedAt: Migration = {
   },
 };
 
-export const MIGRATIONS: readonly Migration[] = [appTables, indexVersions, idempotencyCreatedAt];
+/**
+ * Tickets and their refunds (S-06). `PgTicketRepository.recordRefund` locks the ticket row with
+ * `SELECT … FOR UPDATE` before it checks and writes a refund.
+ */
+const ticketsRefunds: Migration = {
+  id: "004_tickets_refunds",
+  up() {
+    return `
+CREATE TABLE IF NOT EXISTS tickets (
+  tenant_id text NOT NULL, id text NOT NULL, subject text NOT NULL,
+  status text NOT NULL CHECK (status IN ('open','pending','resolved','closed')),
+  order_total_minor integer NOT NULL CHECK (order_total_minor >= 0),
+  created_at timestamptz NOT NULL, PRIMARY KEY (tenant_id, id));
+CREATE TABLE IF NOT EXISTS ticket_refunds (
+  tenant_id text NOT NULL, ticket_id text NOT NULL, id text NOT NULL,
+  amount_minor integer NOT NULL CHECK (amount_minor > 0), reason text NOT NULL,
+  approved_by text NOT NULL CHECK (approved_by IN ('auto','human')), created_at timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, ticket_id, id),
+  FOREIGN KEY (tenant_id, ticket_id) REFERENCES tickets (tenant_id, id));
+`;
+  },
+};
+
+/**
+ * Append-only audit (S-06, task 10.2). `PgAuditLog` only inserts and selects. The partial unique
+ * index makes `triage.escalated` idempotent per `details.interruptId`.
+ */
+const auditEvents: Migration = {
+  id: "005_audit_events",
+  up() {
+    return `
+CREATE TABLE IF NOT EXISTS audit_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tenant_id text NOT NULL, type text NOT NULL, actor_id_hash text NOT NULL, subject_id text NOT NULL,
+  at timestamptz NOT NULL, details jsonb NOT NULL DEFAULT '{}'::jsonb);
+CREATE INDEX IF NOT EXISTS audit_events_tenant_subject ON audit_events (tenant_id, subject_id, id);
+CREATE INDEX IF NOT EXISTS audit_events_tenant_at ON audit_events (tenant_id, at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS audit_events_triage_escalated_once
+  ON audit_events (tenant_id, subject_id, (details->>'interruptId')) WHERE type = 'triage.escalated';
+`;
+  },
+};
+
+export const MIGRATIONS: readonly Migration[] = [
+  appTables,
+  indexVersions,
+  idempotencyCreatedAt,
+  ticketsRefunds,
+  auditEvents,
+];
 
 /**
  * Applies the migrations missing from `schema_migrations`, in one transaction, and returns
