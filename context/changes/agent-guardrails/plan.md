@@ -420,8 +420,8 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Automated
 
-- [x] 1.1 Testy fazy 1 najpierw FAIL, potem PASS
-- [x] 1.2 Bramka typecheck, lint i test
+- [x] 1.1 Testy fazy 1 najpierw FAIL, potem PASS — 35cebee
+- [x] 1.2 Bramka typecheck, lint i test — 35cebee
 
 #### Manual
 
@@ -431,8 +431,8 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Automated
 
-- [ ] 2.1 Testy fazy 2 najpierw FAIL, potem PASS
-- [ ] 2.2 Bramka typecheck, lint i test
+- [x] 2.1 Testy fazy 2 najpierw FAIL, potem PASS
+- [x] 2.2 Bramka typecheck, lint i test
 
 #### Manual
 

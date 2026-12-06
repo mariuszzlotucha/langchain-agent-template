@@ -331,17 +331,20 @@ Do tego `refund.executed` nowego zwrotu zapisany razem ze zwrotem, `refund.execu
 4. **Bez własnego retry.** Ustaw `timeout` na modelu. Ponawianie i fallback są w stosie (`src/middleware/stack.ts`): `modelFallbackMiddleware` (gdy ustawiono `FALLBACK_MODEL`), `modelRetryMiddleware` (3 próby, `onFailure: "error"`) i `toolRetryMiddleware` (tylko `search_knowledge_base` i `get_ticket`, bez `AppError` i błędnych argumentów). Model agenta i model zapasowy mają w SDK `maxRetries: 0`. `loadEnv` odrzuca czasy, przy których 3 próby głównego modelu, 3 próby zapasowego i przerwy nie mieszczą się w `RUN_TIMEOUT_MS`.
 5. **Kolejność middleware w `stack.ts`:**
    1. `runLimitResetMiddleware`
-   2. `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund`
-   3. `humanInTheLoopMiddleware`
-   4. `modelFallbackMiddleware`
-   5. `modelRetryMiddleware`
-   6. `ModelAttemptReset`
-   7. `toolErrorSanitizerMiddleware`
-   8. `toolRetryMiddleware`
+   2. `piiMiddleware` dla `iban_pl`, `email`, `credit_card` (maska) i `phone_pl`
+   3. `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund`
+   4. `humanInTheLoopMiddleware`
+   5. `modelFallbackMiddleware`
+   6. `modelRetryMiddleware`
+   7. `ModelAttemptReset`
+   8. `toolErrorSanitizerMiddleware`
+   9. `toolRetryMiddleware`
 
    W `wrapModelCall` i `wrapToolCall` pierwsze middleware w tablicy jest najbardziej zewnętrzne, więc fallback obejmuje retry: główny model ma 3 próby, potem model zapasowy, a retry przed fallbackiem dawałby jedną próbę głównego modelu.
 
-   Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `modelFallbackMiddleware`, `modelRetryMiddleware`, `ModelAttemptReset`, `toolErrorSanitizerMiddleware`, `toolRetryMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `toolRetryMiddleware` stoi za sanitizerem: ponowienia widzą surowy błąd, a model tylko ostateczny `TOOL_ERROR`. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL.
+   Middleware PII usuwają dane z ostatniej wiadomości pracownika i z nowych wyników narzędzi przed każdym wywołaniem modelu i zapisują zredagowany tekst w stanie, więc historia rozmowy ma `[REDACTED_EMAIL]`. IBAN idzie przed kartą, bo reguła karty trafiłaby w cyfry IBAN. Wzorce IBAN i telefonu są wspólne z `redactText` (`PII_PATTERNS` w `src/observability/redact.ts`). Każde z czterech middleware to dwa kroki grafu na pętlę model–narzędzie, stąd domyślne `RECURSION_LIMIT=80`.
+
+   Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, cztery `piiMiddleware` (`iban_pl`, `email`, `credit_card`, `phone_pl`), `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `modelFallbackMiddleware`, `modelRetryMiddleware`, `ModelAttemptReset`, `toolErrorSanitizerMiddleware`, `toolRetryMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `toolRetryMiddleware` stoi za sanitizerem: ponowienia widzą surowy błąd, a model tylko ostateczny `TOOL_ERROR`. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL.
 6. **Każde wywołanie grafu lub agenta** dostaje `recursionLimit`, `thread_id` z `src/memory/thread-id.ts` oraz `runName`, `tags` i `metadata`.
 7. **HITL wymaga dwóch rzeczy:** trwałego checkpointera (`PostgresSaver`) i endpointu wznowienia z autoryzacją.
 8. **Testy importują kod produkcyjny.** Testy, które kopiują kod, nie wykrywają regresji.

@@ -15,6 +15,17 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = DEFAULT_SECRET_RU
 );
 
 /**
+ * Regex sources (no flags) of the PII types the built-in rules lack: one source for `redactText`
+ * and for the `piiMiddleware` detectors of the support agent (`src/middleware/stack.ts`). The
+ * middleware takes a string and compiles it with `g`; a `RegExp` without `g` loops forever there.
+ * The phone rule also matches any 9-digit number, e.g. the amount in `100 000 000 zł`.
+ */
+export const PII_PATTERNS: { readonly ibanPl: string; readonly phonePl: string } = {
+  ibanPl: String.raw`\bPL\d{2}(?:\s?\d{4}){6}\b`,
+  phonePl: String.raw`(?:\+48[\s-]?)?\b\d{3}[\s-]?\d{3}[\s-]?\d{3}\b`,
+};
+
+/**
  * PII rules in this order: IBAN runs before the card rule, which would match its digits.
  * The e-mail local part is bounded to 64 characters (RFC 5321): with `+` the rule scans to the
  * end of every word-character run from every start, which is quadratic. A longer local part
@@ -22,9 +33,9 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = DEFAULT_SECRET_RU
  */
 const PII_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[EMAIL]"],
-  [/\bPL\d{2}(?:\s?\d{4}){6}\b/g, "[IBAN]"],
+  [new RegExp(PII_PATTERNS.ibanPl, "g"), "[IBAN]"],
   [/\b(?:\d[ -]?){13,19}\b/g, "[CARD]"],
-  [/(?:\+48[\s-]?)?\b\d{3}[\s-]?\d{3}[\s-]?\d{3}\b/g, "[PHONE]"],
+  [new RegExp(PII_PATTERNS.phonePl, "g"), "[PHONE]"],
 ];
 
 /**

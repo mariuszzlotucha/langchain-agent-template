@@ -23,6 +23,7 @@ import type { ModelPriceTable } from "../../../src/observability/model-prices.js
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
+import { testEnv } from "../../support/test-env.js";
 import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const prices: ModelPriceTable = {
@@ -108,7 +109,7 @@ function opts(signal: AbortSignal = new AbortController().signal, threadId = "th
     chunks,
     options: {
       signal,
-      recursionLimit: 25,
+      recursionLimit: testEnv().RECURSION_LIMIT,
       context: TEST_CONTEXT,
       threadId,
       onChunk: (chunk: SupportStreamChunk) => void chunks.push(chunk),

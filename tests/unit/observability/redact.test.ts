@@ -4,6 +4,7 @@ import {
   describeInvalidArgumentsForLog,
   hmacId,
   MAX_REDACT_CHARS,
+  PII_PATTERNS,
   redactText,
 } from "../../../src/observability/redact.js";
 
@@ -36,6 +37,32 @@ describe("redactText", () => {
 
   it("leaves text without PII or secrets unchanged", () =>
     expect(redactText("Zamówienie T-1 jest w drodze.")).toBe("Zamówienie T-1 jest w drodze."));
+});
+
+describe("PII_PATTERNS", () => {
+  const matches = (pattern: string, text: string) =>
+    [...text.matchAll(new RegExp(pattern, "g"))].map((match) => match[0]);
+
+  it.each([
+    [
+      "ibanPl",
+      "IBAN PL61 1090 1014 0000 0712 1981 2874 i PL611090101400000712198128 koniec",
+      "[IBAN]",
+    ],
+    ["phonePl", "Dzwoń +48 600 700 800, 600-700-800 albo 600700800, T-1001 i 125,00 zł", "[PHONE]"],
+  ] as const)("%s finds what redactText masks", (key, text, placeholder) => {
+    const found = matches(PII_PATTERNS[key], text);
+    expect(found.length).toBeGreaterThan(0);
+    expect(redactText(text).split(placeholder).length - 1).toBe(found.length);
+    expect(found.reduce((rest, match) => rest.replace(match, placeholder), text)).toBe(
+      redactText(text),
+    );
+  });
+
+  it("are regex sources without flags", () => {
+    expect(typeof PII_PATTERNS.ibanPl).toBe("string");
+    expect(typeof PII_PATTERNS.phonePl).toBe("string");
+  });
 });
 
 describe("hmacId", () => {

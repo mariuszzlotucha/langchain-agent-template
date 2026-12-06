@@ -127,7 +127,7 @@ function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
 
 const opts = (signal: AbortSignal = new AbortController().signal) => ({
   signal,
-  recursionLimit: 25,
+  recursionLimit: testEnv().RECURSION_LIMIT,
   context: TEST_CONTEXT,
 });
 
@@ -349,13 +349,15 @@ describe("askSupportAgent", () => {
     const model = fakeModel();
     for (let i = 0; i < 10; i++) model.respond(askTicket(`loop${i}`));
     const { deps } = setup(model);
-    const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+    const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 20 }).catch(
       (e: unknown) => e,
     );
     expect((error as Error).name).toBe("GraphRecursionError");
     expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
-    // At 25 the same loop makes 5 model calls (ustalenie 55); 6 allows fewer.
-    expect(model.callCount).toBeLessThan(5);
+    // At the default RECURSION_LIMIT (80) the same loop makes 6 model calls (ustalenie 55); 20
+    // allows fewer, but at least one: the PII middleware take 4 steps before each model call.
+    expect(model.callCount).toBeGreaterThan(0);
+    expect(model.callCount).toBeLessThan(6);
   });
 
   it("turns an abort caused by the run time limit into RUN_TIMEOUT", async () => {
@@ -469,7 +471,7 @@ describe("askSupportAgent", () => {
       for (let i = 0; i < 10; i++) model.respond(askTicket(`loop${i}`, { input: 100, output: 10 }));
       const { logger, lines } = memoryLogger();
       const { deps } = setup(model, recorder(), logger);
-      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 20 }).catch(
         (e: unknown) => e,
       );
       expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
@@ -574,7 +576,7 @@ describe("askSupportAgent", () => {
         throw new Error("log stream closed");
       };
       const { deps } = setup(model, recorder(), logger);
-      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 20 }).catch(
         (e: unknown) => e,
       );
       expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");

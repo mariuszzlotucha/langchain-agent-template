@@ -12,7 +12,7 @@ describe("loadEnv", () => {
       3000,
       "openai:gpt-4.1-mini",
       false,
-      25,
+      80,
     ]);
   });
 

@@ -16,6 +16,10 @@ describe("createSupportAgent", () => {
     expect((agent.options.middleware ?? []).map((m) => m.name)).toEqual([
       "DanglingToolCalls",
       "RunLimitReset",
+      "PIIMiddleware[iban_pl]",
+      "PIIMiddleware[email]",
+      "PIIMiddleware[credit_card]",
+      "PIIMiddleware[phone_pl]",
       "ModelCallLimitMiddleware",
       "ToolCallLimitMiddleware",
       "modelRetryMiddleware",

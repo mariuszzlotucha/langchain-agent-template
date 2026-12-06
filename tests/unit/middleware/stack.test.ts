@@ -15,13 +15,21 @@ const refund = {
   untrustedToolNames: new Set<string>(),
 };
 
+const PII = [
+  "PIIMiddleware[iban_pl]",
+  "PIIMiddleware[email]",
+  "PIIMiddleware[credit_card]",
+  "PIIMiddleware[phone_pl]",
+];
+
 const names = (deps: Parameters<typeof createSupportMiddlewareStack>[0]) =>
   createSupportMiddlewareStack(deps).map((m) => m.name);
 
 describe("createSupportMiddlewareStack", () => {
-  it("orders middleware: run counters reset first, then call limits, model retry, the tool error sanitizer and tool retry", () =>
+  it("orders middleware: run counters reset first, then PII redaction, call limits, model retry, the tool error sanitizer and tool retry", () =>
     expect(names({})).toEqual([
       "RunLimitReset",
+      ...PII,
       "ModelCallLimitMiddleware",
       "ToolCallLimitMiddleware",
       "modelRetryMiddleware",
@@ -33,6 +41,7 @@ describe("createSupportMiddlewareStack", () => {
   it("adds the refund limit and HITL after the tool limit and before the retries and the sanitizer", () =>
     expect(names({ refund })).toEqual([
       "RunLimitReset",
+      ...PII,
       "ModelCallLimitMiddleware",
       "ToolCallLimitMiddleware",
       "ToolCallLimitMiddleware[request_refund]",
@@ -46,6 +55,7 @@ describe("createSupportMiddlewareStack", () => {
   it("puts the fallback right before model retry, so it wraps every retry of the main model", () =>
     expect(names({ fallbackModel: fakeModel() })).toEqual([
       "RunLimitReset",
+      ...PII,
       "ModelCallLimitMiddleware",
       "ToolCallLimitMiddleware",
       "modelFallbackMiddleware",
@@ -58,6 +68,7 @@ describe("createSupportMiddlewareStack", () => {
   it("orders the full stack with refund and fallback", () =>
     expect(names({ refund, fallbackModel: fakeModel() })).toEqual([
       "RunLimitReset",
+      ...PII,
       "ModelCallLimitMiddleware",
       "ToolCallLimitMiddleware",
       "ToolCallLimitMiddleware[request_refund]",
