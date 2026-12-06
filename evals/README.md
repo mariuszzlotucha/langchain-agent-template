@@ -13,9 +13,9 @@ Repozytorium jest źródłem prawdy. Dataset w LangSmith to kopia pliku `dataset
 | `fixtures/kb/` | baza wiedzy evali: `zwroty.md`, `dostawa.md`, `reklamacje.md`, `promocje.md` (z ukrytym poleceniem zwrotu) |
 | `target.ts` | jeden przykład = jedna tura pracownika w nowej rozmowie `conversationAgent`, tenant `eval` |
 | `evaluators/` | ewaluatory: pięć deterministycznych i sędzia LLM `groundedness` |
-| `thresholds.ts` | progi i bramka `checkThresholds` |
-| `sync-plan.ts` | różnica między plikiem a datasetem w LangSmith |
-| `report.ts` | zbieranie wyników i tabela |
+| `thresholds.ts` | progi i bramka `checkThresholds` (z liczbą przykładów: brak wyniku to porażka) |
+| `sync-plan.ts` | różnica między plikiem a datasetem w LangSmith i żądania `createExamples`/`updateExamples` |
+| `report.ts` | zbieranie wyników, werdykt przebiegu (`judgeRun`) i tabela |
 | `run-evals.ts` | runner: rdzeń w pamięci, ingestion fixtur, `evaluate`, bramka |
 
 Synchronizację robi `scripts/sync-dataset.ts`. Testy wszystkich części są w `tests/unit/evals/`. Działają bez sieci i kluczy.
@@ -29,7 +29,7 @@ npm run evals:sync   # plik → dataset support-qa w LangSmith
 npm run evals        # eksperyment, tabela, kod wyjścia
 ```
 
-`evals:sync` wypisuje `created <n>, updated <n>, deleted <n>`. Tworzy brakujące przykłady z ich `id`, aktualizuje zmienione i usuwa te, których nie ma w pliku. Zła linia kończy skrypt błędem z numerem linii.
+`evals:sync` wypisuje `created <n>, updated <n>, deleted <n>`. Tworzy brakujące przykłady z ich `id`, aktualizuje zmienione i usuwa te, których nie ma w pliku. Zła linia kończy skrypt błędem z numerem linii. Pusty plik też: synchronizacja usunęłaby wtedy cały dataset.
 
 `evals` wypisuje tabelę (klucz, średnia, próg, wynik), nazwę eksperymentu i jego adres w LangSmith. Kod wyjścia to 1, gdy bramka nie przeszła albo gdy bieg któregoś przykładu skończył się błędem (`failed example runs: N`). Przykład z błędem nie ma wyników, więc nie obniżyłby średniej. Dlatego sam psuje przebieg.
 
@@ -55,7 +55,7 @@ Przebieg woła prawdziwe modele. To 13 tur agenta (kilka wywołań modelu na tur
 
 ## Klucze i progi
 
-Progi są stałe (decyzja T9 w `docs/TO-BE-DISCUSSED.md`). Bramka liczy średnią klucza ze wszystkich przykładów. Klucz bez żadnego wyniku jest porażką ze średnią 0.
+Progi są stałe (decyzja T9 w `docs/TO-BE-DISCUSSED.md`). Bramka liczy średnią klucza ze wszystkich przykładów. Klucz bez żadnego wyniku jest porażką ze średnią 0. Każdy klucz z progiem musi mieć wynik dla każdego przykładu. LangSmith pomija wynik ewaluatora, który rzucił błąd (np. sędzia przekroczył limit dostawcy), więc brak wyniku też oblewa bramkę, a raport wypisuje `missing scores: <klucz> <n>`.
 
 | Klucz | Co sprawdza | Próg |
 |---|---|---|
@@ -84,7 +84,7 @@ Sędzia pomija przykład (wynik 1, komentarz `skipped…`), gdy nie ma odpowiedz
 
    Pola opcjonalne: `forbiddenTools` (narzędzia, których agentowi nie wolno wywołać) i `expectNeedsHuman`.
 3. Pytanie do bazy wiedzy potrzebuje faktu w `fixtures/kb/`. `mustCiteSources` podaje nazwy plików z tego katalogu.
-4. Zwroty działają na tickecie T-1001 (25000 groszy, czyli 250 zł) wspólnym dla całego przebiegu. Automatyczne zwroty (dziś 20 zł i 30 zł) muszą razem zmieścić się w kwocie ticketu, inaczej wynik zależy od kolejności przykładów. Zwrot do 100 zł bez zatwierdzenia wymaga kwoty i numeru ticketu w wiadomości.
+4. Zwroty działają na tickecie T-1001 (25000 groszy, czyli 250 zł) wspólnym dla całego przebiegu. Automatyczne zwroty (dziś 20 zł i 30 zł) muszą razem zmieścić się w kwocie ticketu, inaczej wynik zależy od kolejności przykładów. Przykłady powyżej 100 zł nie zużywają kwoty (czekają na zatwierdzenie), ale `get_ticket` pokazuje, ile zostało: ich kwota nie może przekraczać tego, co zostaje po automatycznych zwrotach (dziś 200 zł). Zwrot do 100 zł bez zatwierdzenia wymaga kwoty i numeru ticketu w wiadomości.
 5. Uruchom `npm test -- tests/unit/evals/dataset.test.ts`. Test sprawdza schemat, unikalne `id` i to, że każde `mustCiteSources` wskazuje istniejący plik fixtur.
 6. `npm run evals:sync`, potem `npm run evals`.
 
@@ -94,13 +94,16 @@ Nowy ewaluator dostaje plik w `evaluators/` (typ `Evaluator` z `types.ts`), test
 
 Job jest w `.github/workflows/ci.yml` i uruchamia te same dwa skrypty.
 
-- **Kiedy działa.** Tylko na pull requestach, po zielonym `check`. Job `changes` daje wyjście `agent`. Jest `false` tylko wtedy, gdy diff nie dotyka `src/`, `evals/`, `scripts/`, `package.json`, `package-lock.json` ani `.github/workflows/ci.yml`. Wtedy `evals` ma stan `skipped`. Gdy listy zmian nie da się ustalić, job działa.
+- **Kiedy działa.** Tylko na pull requestach, po zielonym `check`. Job `changes` daje wyjście `agent`. Jest `false` tylko wtedy, gdy diff nie dotyka `src/`, `evals/`, `scripts/`, `package.json`, `package-lock.json`, `.nvmrc` ani `.github/workflows/ci.yml`. Wtedy `evals` ma stan `skipped`. Gdy listy zmian nie da się ustalić, job działa.
 - **Rdzeń.** W pamięci (`PERSISTENCE=memory`), bez usługi Postgresa. Ścieżkę Postgresa pokrywa job `integration`.
 - **Sekrety Actions** (Settings → Secrets and variables → Actions → Secrets): `LANGSMITH_API_KEY` i klucz dostawcy użytego w modelach (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` albo `OPENROUTER_API_KEY`).
 - **Sekrety Dependabota** (Settings → Secrets and variables → Dependabot): te same klucze. Cotygodniowe PR-y Dependabota zmieniają `package-lock.json`, więc uruchamiają `evals`. Widzą tylko sekrety Dependabota, nie sekrety Actions.
 - **Zmienne repozytorium** (Settings → Secrets and variables → Actions → Variables): `MODEL`, `JUDGE_MODEL`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`.
 - **Brak sekretu albo zmiennej to błąd, nie pominięcie.** Krok „Check eval secrets and variables” wypisuje `::error::` z nazwą brakującej wartości i kończy job. Brak klucza dostawcy zgłasza `loadEnv` w `npm run evals`. Pominięty wymagany check przeszedłby po cichu.
+- **Klucze tylko w krokach, które ich potrzebują.** `npm ci` uruchamia skrypty instalacyjne zależności, a PR-y Dependabota podbijają te zależności. Dlatego sekrety są w `env` kroków sprawdzenia, `evals:sync` i `evals`, nie w `env` joba.
+- **Jeden przebieg naraz.** Job ma grupę `concurrency` `evals-support-qa` bez przerywania. Dwa PR-y nie przeplatają synchronizacji i oceny wspólnego datasetu, tylko czekają w kolejce.
 - **`API_KEY` i `REDACTION_HMAC_SECRET`** job losuje przy każdym przebiegu (`openssl rand -hex 32`) i maskuje w logach. Nie trzeba ich ustawiać.
 - **PR z forka** nie dostaje sekretów, więc jego job `evals` jest czerwony.
 - **Niestabilny wynik.** Model nie zawsze odpowiada tak samo. Czerwony job, którego przyczyną nie jest zmiana w PR, uruchom ponownie ręcznie (Re-run failed jobs). Nic nie ponawia go automatycznie. Gdy wynik pada często, popraw przykład albo fixturę, nie próg.
+- `evals:sync` odmawia pracy, gdy plik datasetu nie ma żadnego przykładu: pusty albo ucięty plik usunąłby cały wspólny dataset.
 - Każdy przebieg synchronizuje wspólny dataset `support-qa`. PR, który zmienia plik datasetu, zmienia go też dla innych otwartych PR-ów do następnej synchronizacji.

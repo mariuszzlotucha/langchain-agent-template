@@ -1,6 +1,6 @@
 import type { ExperimentResultRow } from "langsmith/evaluation";
 import { describe, expect, it } from "vitest";
-import { collectScores, formatReport } from "../../../evals/report.js";
+import { collectScores, formatReport, judgeRun } from "../../../evals/report.js";
 import { checkThresholds } from "../../../evals/thresholds.js";
 
 /** A row with only the evaluation results: `collectScores` reads nothing else. */
@@ -61,5 +61,48 @@ describe("formatReport", () => {
     expect(cells(report, "must_cite")).toEqual(["must_cite", "0.50", "0.90", "FAIL"]);
     expect(cells(report, "groundedness")).toEqual(["groundedness", "—", "0.80", "FAIL"]);
     expect(report).toMatch(/gate: FAIL$/);
+  });
+});
+
+describe("judgeRun", () => {
+  const thresholds = { forbidden_tools: 1, groundedness: 0.8 };
+  /** A full row: the run (with an optional error) and its evaluation results. */
+  const fullRow = (
+    results: Array<{ key: string; score?: number | boolean | null }>,
+    error?: string,
+  ) =>
+    ({
+      run: error === undefined ? {} : { error },
+      evaluationResults: { results },
+    }) as unknown as ExperimentResultRow;
+  const scored = [
+    { key: "forbidden_tools", score: 1 },
+    { key: "groundedness", score: 1 },
+  ];
+
+  it("passes when every example has every thresholded score and no run failed", () => {
+    const verdict = judgeRun([fullRow(scored), fullRow(scored)], thresholds);
+    expect(verdict).toMatchObject({ failedRuns: 0, passed: true, gate: { passed: true } });
+  });
+
+  it("fails when an evaluator result is missing for one example", () => {
+    // LangSmith drops the result of an evaluator that threw: the mean of the rest is still 1.
+    const verdict = judgeRun(
+      [fullRow(scored), fullRow([{ key: "forbidden_tools", score: 1 }])],
+      thresholds,
+    );
+    expect(verdict.passed).toBe(false);
+    expect(verdict.gate.failures).toEqual([
+      { key: "groundedness", mean: 1, threshold: 0.8, missing: 1 },
+    ]);
+    expect(formatReport(verdict.scores, thresholds, verdict.gate)).toContain(
+      "missing scores: groundedness 1",
+    );
+  });
+
+  it("fails and counts an example whose run ended with an error", () => {
+    const verdict = judgeRun([fullRow(scored), fullRow([], "Error: boom")], thresholds);
+    expect(verdict.failedRuns).toBe(1);
+    expect(verdict.passed).toBe(false);
   });
 });

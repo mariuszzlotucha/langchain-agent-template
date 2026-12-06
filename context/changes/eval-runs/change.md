@@ -1,7 +1,7 @@
 ---
 change_id: eval-runs
 title: Evale agenta w LangSmith i bramka evali w CI
-status: implemented
+status: impl_reviewed
 created: 2026-12-06
 updated: 2026-12-06
 archived_at: null

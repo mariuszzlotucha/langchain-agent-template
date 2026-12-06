@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DatasetLine } from "../../../evals/dataset-schema.js";
-import { planSync } from "../../../evals/sync-plan.js";
+import { planSync, toCreateRequests, toUpdateRequests } from "../../../evals/sync-plan.js";
 
 const line = (id: string, message: string): DatasetLine => ({
   id,
@@ -57,5 +57,28 @@ describe("planSync", () => {
       update: [],
       remove: [ID_C],
     });
+  });
+});
+
+describe("planSync with an empty file", () => {
+  it("refuses to sync instead of deleting every remote example", () => {
+    const a = line(ID_A, "Ile mam dni na zwrot?");
+    expect(() => planSync([], [remoteOf(a)])).toThrow(/no examples/);
+  });
+});
+
+describe("sync requests", () => {
+  const a = line(ID_A, "Ile mam dni na zwrot?");
+
+  it("puts the reference in reference_outputs for createExamples", () => {
+    expect(toCreateRequests([a], "ds-1")).toEqual([
+      { id: ID_A, inputs: a.inputs, reference_outputs: a.outputs, dataset_id: "ds-1" },
+    ]);
+  });
+
+  it("puts the reference in outputs for updateExamples", () => {
+    expect(toUpdateRequests([a], "ds-1")).toEqual([
+      { id: ID_A, inputs: a.inputs, outputs: a.outputs, dataset_id: "ds-1" },
+    ]);
   });
 });

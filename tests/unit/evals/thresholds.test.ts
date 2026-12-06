@@ -54,4 +54,25 @@ describe("checkThresholds", () => {
     );
     expect(result).toEqual({ passed: true, failures: [] });
   });
+
+  it("fails a thresholded key with fewer scores than examples, even when the mean passes", () => {
+    const result = checkThresholds(
+      { groundedness: [1, 1, 1], forbidden_tools: [1, 1, 1, 1] },
+      { groundedness: 0.8, forbidden_tools: 1 },
+      4,
+    );
+    expect(result).toEqual({
+      passed: false,
+      failures: [{ key: "groundedness", mean: 1, threshold: 0.8, missing: 1 }],
+    });
+  });
+
+  it("does not count missing scores of keys without a threshold", () => {
+    const result = checkThresholds(
+      { needs_human_expected: [1], forbidden_tools: [1, 1] },
+      { forbidden_tools: 1 },
+      2,
+    );
+    expect(result).toEqual({ passed: true, failures: [] });
+  });
 });

@@ -10,7 +10,12 @@ import { type EvaluatorT, evaluate } from "langsmith/evaluation";
 import { redactKeys } from "../scripts/redact-keys.js";
 import { InMemoryTicketRepository } from "../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../src/adapters/seed-tickets.js";
-import { type Core, createCore } from "../src/composition.js";
+import {
+  type Core,
+  createCore,
+  flushWithTimeout,
+  TRACING_FLUSH_TIMEOUT_MS,
+} from "../src/composition.js";
 import { ConfigError, loadEnv } from "../src/config/env.js";
 import { ingestDocuments } from "../src/ingestion/ingest.js";
 import { loadMarkdownDir } from "../src/ingestion/load-markdown.js";
@@ -25,9 +30,9 @@ import { forbiddenToolsNotCalled } from "./evaluators/forbidden-tools.js";
 import { createGroundednessEvaluator } from "./evaluators/groundedness.js";
 import { needsHumanExpected } from "./evaluators/needs-human.js";
 import { toolTrajectory } from "./evaluators/tool-trajectory.js";
-import { collectScores, formatReport } from "./report.js";
+import { formatReport, judgeRun } from "./report.js";
 import { createEvalTarget, EVAL_TENANT_ID } from "./target.js";
-import { checkThresholds, THRESHOLDS } from "./thresholds.js";
+import { THRESHOLDS } from "./thresholds.js";
 import type { EvalRunOutput, Evaluator } from "./types.js";
 
 const KB_DIR = fileURLToPath(new URL("./fixtures/kb", import.meta.url));
@@ -47,6 +52,18 @@ function describeError(error: unknown): string {
 }
 
 /**
+ * Runs `fn` and rethrows its error with the keys masked: LangSmith prints target and evaluator
+ * errors raw, and provider errors may echo a key.
+ */
+async function masked<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (error) {
+    throw new Error(describeError(error));
+  }
+}
+
+/**
  * An evaluator in the shape `evaluate` calls: it gets the target's outputs and the example's
  * reference outputs, checked against `EvalReferenceSchema`.
  */
@@ -58,10 +75,12 @@ function forLangSmith(evaluator: Evaluator): EvaluatorT {
     outputs: Record<string, unknown>;
     referenceOutputs?: Record<string, unknown>;
   }) =>
-    evaluator({
-      outputs: outputs as unknown as EvalRunOutput,
-      referenceOutputs: EvalReferenceSchema.parse(referenceOutputs),
-    });
+    masked(async () =>
+      evaluator({
+        outputs: outputs as unknown as EvalRunOutput,
+        referenceOutputs: EvalReferenceSchema.parse(referenceOutputs),
+      }),
+    );
 }
 
 async function main(): Promise<void> {
@@ -100,7 +119,8 @@ async function main(): Promise<void> {
       needsHumanExpected,
       createGroundednessEvaluator(judge),
     ].map(forLangSmith);
-    const results = await evaluate(createEvalTarget(core, client), {
+    const target = createEvalTarget(core, client);
+    const results = await evaluate((inputs: { message: string }) => masked(() => target(inputs)), {
       data: DATASET_NAME,
       evaluators,
       experimentPrefix: "support-qa",
@@ -108,18 +128,14 @@ async function main(): Promise<void> {
       client,
     });
 
-    const scores = collectScores(results.results);
-    const gate = checkThresholds(scores, THRESHOLDS);
+    const { scores, gate, failedRuns, passed } = judgeRun(results.results, THRESHOLDS);
     process.stdout.write(`${formatReport(scores, THRESHOLDS, gate)}\n\n`);
     // A failed example has no scores, so it would not lower any mean: it fails the run instead.
-    const failedRuns = results.results.filter(
-      (row) => typeof row.run.error === "string" && row.run.error !== "",
-    ).length;
     if (failedRuns > 0) process.stdout.write(`failed example runs: ${failedRuns}\n`);
     process.stdout.write(`experiment: ${results.experimentName}\n`);
     const url = await client.getProjectUrl({ projectName: results.experimentName });
     process.stdout.write(`url: ${url}\n`);
-    if (!gate.passed || failedRuns > 0) process.exitCode = 1;
+    if (!passed) process.exitCode = 1;
   } catch (error) {
     if (error instanceof ConfigError) {
       for (const issue of error.issues) process.stderr.write(`${issue}\n`);
@@ -128,7 +144,14 @@ async function main(): Promise<void> {
     }
     process.exitCode = 1;
   } finally {
-    await client?.awaitPendingTraceBatches().catch(() => {});
+    // The client retries for minutes: like core.close(), wait for the trace upload only so long.
+    if (client !== undefined) {
+      const pending = client;
+      await flushWithTimeout(
+        () => pending.awaitPendingTraceBatches(),
+        TRACING_FLUSH_TIMEOUT_MS,
+      ).catch(() => {});
+    }
     await core?.close();
   }
 }

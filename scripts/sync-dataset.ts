@@ -2,13 +2,18 @@
  * Makes the LangSmith dataset `support-qa` equal to `evals/datasets/support-qa.jsonl`: creates
  * missing examples with their fixed ids, updates changed ones and deletes those the file no longer
  * has. Run with `npm run evals:sync` before `npm run evals`. Prints
- * `created <n>, updated <n>, deleted <n>`. Exit code 1 on any error, a bad line or a missing
- * `LANGSMITH_API_KEY`.
+ * `created <n>, updated <n>, deleted <n>`. Exit code 1 on any error, a bad line, an empty file or a
+ * missing `LANGSMITH_API_KEY`.
  */
 import { readFile } from "node:fs/promises";
 import { Client } from "langsmith";
 import { DATASET_NAME, parseDatasetFile } from "../evals/dataset-schema.js";
-import { planSync, type RemoteExample } from "../evals/sync-plan.js";
+import {
+  planSync,
+  type RemoteExample,
+  toCreateRequests,
+  toUpdateRequests,
+} from "../evals/sync-plan.js";
 import { redactKeys } from "./redact-keys.js";
 
 const DATASET_FILE = new URL("../evals/datasets/support-qa.jsonl", import.meta.url);
@@ -37,27 +42,10 @@ async function main(): Promise<void> {
       remote.push({ id: example.id, inputs: example.inputs, outputs: example.outputs });
     }
     const plan = planSync(local, remote);
-    // createExamples takes the reference in `reference_outputs`, updateExamples in `outputs`.
-    if (plan.create.length > 0) {
-      await client.createExamples(
-        plan.create.map((line) => ({
-          id: line.id,
-          inputs: line.inputs,
-          reference_outputs: line.outputs,
-          dataset_id: dataset.id,
-        })),
-      );
-    }
-    if (plan.update.length > 0) {
-      await client.updateExamples(
-        plan.update.map((line) => ({
-          id: line.id,
-          inputs: line.inputs,
-          outputs: line.outputs,
-          dataset_id: dataset.id,
-        })),
-      );
-    }
+    if (plan.create.length > 0)
+      await client.createExamples(toCreateRequests(plan.create, dataset.id));
+    if (plan.update.length > 0)
+      await client.updateExamples(toUpdateRequests(plan.update, dataset.id));
     if (plan.remove.length > 0) await client.deleteExamples(plan.remove);
     process.stdout.write(
       `created ${plan.create.length}, updated ${plan.update.length}, deleted ${plan.remove.length}\n`,

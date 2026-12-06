@@ -20,7 +20,7 @@ jobs:
   # which satisfies it. The `if:` below fails safe: the jobs run unless this job answers `false`.
   # Documentation = `context/`, `docs/` and `*.md` at any depth.
   # `agent` gates the paid `evals` job: `false` only when the list is non-empty and no file is agent code (`src/`,
-  # `evals/`, `scripts/`), a lockfile or package.json, or this workflow. Same fail-safe rule as `code`.
+  # `evals/`, `scripts/`), a lockfile or package.json, `.nvmrc`, or this workflow. Same fail-safe rule as `code`.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -49,7 +49,7 @@ jobs:
           fi
           cat changed-files.txt
           if [ -s changed-files.txt ] && ! grep -qvE '^(context|docs)/|\.md$' changed-files.txt; then code=false; fi
-          if [ -s changed-files.txt ] && ! grep -qE '^(src|evals|scripts)/|^package(-lock)?\.json$|^\.github/workflows/ci\.yml$' changed-files.txt; then agent=false; fi
+          if [ -s changed-files.txt ] && ! grep -qE '^(src|evals|scripts)/|^package(-lock)?\.json$|^\.nvmrc$|^\.github/workflows/ci\.yml$' changed-files.txt; then agent=false; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "agent=$agent" >> "$GITHUB_OUTPUT"
 
@@ -117,11 +117,14 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.check.result == 'success' && needs.changes.outputs.agent != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # One `evals` run at a time across all PRs: each run syncs the one shared dataset and then evaluates it, so
+    # two PRs interleaving sync, sync, evaluate would score one PR's code on the other PR's examples.
+    concurrency:
+      group: evals-support-qa
+      cancel-in-progress: false
+    # The keys are not here but on the steps that need them: `npm ci` runs the dependencies' install scripts, and
+    # Dependabot PRs that bump them run this job with the same keys.
     env:
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       MODEL: ${{ vars.MODEL }}
       JUDGE_MODEL: ${{ vars.JUDGE_MODEL }}
       EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
@@ -140,6 +143,8 @@ jobs:
       - run: npm ci
       # The provider key of MODEL, JUDGE_MODEL and EMBEDDING_MODEL is checked by loadEnv in `npm run evals`.
       - name: Check eval secrets and variables
+        env:
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
         run: |
           missing=0
           for name in LANGSMITH_API_KEY MODEL JUDGE_MODEL EMBEDDING_MODEL EMBEDDING_DIMENSIONS; do
@@ -158,4 +163,11 @@ jobs:
             echo "$name=$value" >> "$GITHUB_ENV"
           done
       - run: npm run evals:sync
+        env:
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
       - run: npm run evals
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}

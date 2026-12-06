@@ -24,6 +24,12 @@ export function planSync(
   local: readonly DatasetLine[],
   remote: readonly RemoteExample[],
 ): SyncPlan {
+  // An empty (truncated or badly merged) file would delete the whole shared dataset.
+  if (local.length === 0) {
+    throw new Error(
+      "the dataset file has no examples: refusing to sync (it would delete them all)",
+    );
+  }
   const remoteById = new Map(remote.map((example) => [example.id, example]));
   const localIds = new Set(local.map((line) => line.id));
   const create: DatasetLine[] = [];
@@ -40,4 +46,24 @@ export function planSync(
   }
   const remove = remote.filter((example) => !localIds.has(example.id)).map(({ id }) => id);
   return { create, update, remove };
+}
+
+/** `createExamples` takes the reference in `reference_outputs` (`outputs` is deprecated there). */
+export function toCreateRequests(lines: readonly DatasetLine[], datasetId: string) {
+  return lines.map((line) => ({
+    id: line.id,
+    inputs: line.inputs,
+    reference_outputs: line.outputs,
+    dataset_id: datasetId,
+  }));
+}
+
+/** `updateExamples` takes the reference only in `outputs`. */
+export function toUpdateRequests(lines: readonly DatasetLine[], datasetId: string) {
+  return lines.map((line) => ({
+    id: line.id,
+    inputs: line.inputs,
+    outputs: line.outputs,
+    dataset_id: datasetId,
+  }));
 }

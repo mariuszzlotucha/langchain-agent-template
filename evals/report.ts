@@ -1,5 +1,5 @@
 import type { ExperimentResultRow } from "langsmith/evaluation";
-import type { ThresholdFailure } from "./thresholds.js";
+import { checkThresholds, type ThresholdFailure } from "./thresholds.js";
 
 /**
  * Scores of an experiment by evaluator key, in row order. A result without a numeric or boolean
@@ -60,5 +60,33 @@ export function formatReport(
       .join("  ")
       .trimEnd(),
   );
-  return [...lines, "", `gate: ${gate.passed ? "PASS" : "FAIL"}`].join("\n");
+  const missing = gate.failures
+    .filter((failure) => failure.missing !== undefined)
+    .map((failure) => `missing scores: ${failure.key} ${failure.missing}`);
+  return [...lines, "", ...missing, `gate: ${gate.passed ? "PASS" : "FAIL"}`].join("\n");
+}
+
+export interface RunVerdict {
+  scores: Record<string, number[]>;
+  gate: { passed: boolean; failures: ThresholdFailure[] };
+  /** Examples whose target run ended with an error: they have no scores at all. */
+  failedRuns: number;
+  /** False when the gate failed or any example run failed: the runner exits with code 1. */
+  passed: boolean;
+}
+
+/**
+ * The runner's verdict from the experiment rows: scores, the threshold gate (every thresholded key
+ * needs a score for every example) and the count of failed example runs.
+ */
+export function judgeRun(
+  rows: readonly ExperimentResultRow[],
+  thresholds: Readonly<Record<string, number>>,
+): RunVerdict {
+  const scores = collectScores(rows);
+  const gate = checkThresholds(scores, thresholds, rows.length);
+  const failedRuns = rows.filter(
+    (row) => typeof row.run.error === "string" && row.run.error !== "",
+  ).length;
+  return { scores, gate, failedRuns, passed: gate.passed && failedRuns === 0 };
 }
