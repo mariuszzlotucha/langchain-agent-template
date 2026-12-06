@@ -179,7 +179,10 @@ export const TRACING_FLUSH_TIMEOUT_MS = 5_000;
  * Waits for `flush` at most `timeoutMs`. The timer is unref'd and cleared, so it never keeps the
  * process alive. Rejects with `TracingFlushTimeoutError` on timeout.
  */
-async function flushWithTimeout(flush: () => Promise<void>, timeoutMs: number): Promise<void> {
+export async function flushWithTimeout(
+  flush: () => Promise<void>,
+  timeoutMs: number,
+): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {

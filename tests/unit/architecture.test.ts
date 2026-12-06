@@ -73,6 +73,20 @@ describe("findViolations", () => {
       ),
     ).toEqual(['src/x.ts: "../tests/fakes/f.js" (kod produkcyjny nie importuje testów)']);
   });
+  it("forbids importing evals and scripts from src", () => {
+    expect(
+      findViolations(
+        [
+          { path: "src/x.ts", source: 'import { f } from "../evals/report.js";' },
+          { path: "src/y.ts", source: 'import { g } from "../scripts/redact-keys.js";' },
+        ],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual([
+      'src/x.ts: "../evals/report.js" (kod produkcyjny nie importuje evali ani skryptów)',
+      'src/y.ts: "../scripts/redact-keys.js" (kod produkcyjny nie importuje evali ani skryptów)',
+    ]);
+  });
   it("orders violations by file, then by rule", () => {
     expect(
       findViolations(

@@ -51,7 +51,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 
 | ID   | Change ID                   | Outcome (user can …)                                                                 | Prerequisites          | PRD refs | Status   |
 | ---- | --------------------------- | ------------------------------------------------------------------------------------ | ---------------------- | -------- | -------- |
-| S-13 | eval-runs                   | zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI            | S-05, S-06, S-08 | MS-12    | ready |
+| S-13 | eval-runs                   | zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI            | S-05, S-06, S-08 | MS-12    | in-progress |
 | S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | ready |
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | ready |
 | S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | proposed |
@@ -115,7 +115,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
   - Progi bramki przy małym datasecie (T9: stałe progi do 50 przykładów). — Owner: team. Block: no.
   - Sekrety kluczy modelu i LangSmith dla joba `evals` w GitHub Actions i koszt przebiegu na PR. — Owner: user. Block: no.
 - **Risk:** gwiazda przewodnia; bez niej zmian w promptach, retrievalu i modelu nie da się ocenić, a reguła z etapu 12 (zmiana `MODEL*` wymaga przebiegu evali) nie ma narzędzia.
-- **Status:** ready
+- **Status:** in-progress
 
 ### S-22: Metryki i zdarzenie `usage`
 
