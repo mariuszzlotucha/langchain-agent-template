@@ -2,34 +2,34 @@
 
 Szkielet repozytorium dla agentów w TypeScript na LangChain v1, LangGraph i LangSmith.
 
-Stan: struktura folderów i pliki konfiguracyjne. Kodu aplikacji jeszcze nie ma. Puste foldery zawierają `.gitkeep`.
+Stan: zrobione są F-01, F-02 i wycinki S-00 do S-09 z `context/foundation/roadmap.md` (API NestJS, rozmowa SSE z pamięcią w Postgresie, RAG, zwrot z zatwierdzeniem, graf triage). Zostaje S-10 (ponawianie, model zapasowy, PII). Evali jeszcze nie ma.
 
-Docelowy stos: `langchain` 1.x, `@langchain/core` 1.x, `@langchain/langgraph` 1.x, `langsmith`, Zod 4, TypeScript strict, ESM, Node 22 lub nowszy.
+Stos (wersje przypięte w `package.json`): `langchain` 1.6.10, `@langchain/core` 1.5.2, `@langchain/langgraph` 1.7.7, `langsmith` 0.12.0, NestJS 12.6.3, Zod 4.6.7, TypeScript 7.0.2 strict, ESM, Node 22.22 lub nowszy.
 
 Struktura wynika z analiz w folderze `docs/`:
 
 - `docs/plan-implementacji/`: specyfikacja i plan zadań. Odrzucone pozycje są w `docs/REJECTED.md`, a pytania do decyzji w `docs/TO-BE-DISCUSSED.md`.
 - `docs/PORÓWNANIE-TRZECH-REPO.md`: `langchainjs-app`, `production-ai-agent` i `support-operations-agent`.
 - `docs/LANGGRAPH-I-LANGSMITH.md`: użycie LangGraph i LangSmith w tych trzech repozytoriach.
-- `docs/adr/`: decyzje architektoniczne. `0001`: NestJS w `src/api/` w jednym pakiecie.
+- `docs/adr/`: decyzje architektoniczne. `0001`: NestJS w `src/api/` w jednym pakiecie. `0002`: kompozycja rdzenia poza Nest. `0003`: deduplikacja bez record managera. `0004`: zatwierdzanie zwrotów przez HITL w trybie `per_call`.
 - `docs/archive/`: wcześniejsze analizy, których wnioski są już w planie, w `REJECTED.md` albo w `TO-BE-DISCUSSED.md` (lista w `docs/archive/README.md`).
 
 ---
 
 ## 1. Struktura
 
-Pliki konfiguracyjne w katalogu głównym, `.github/` i `tools/code-reviewer/` już istnieją. Pliki w `src/`, `tests/`, `evals/` i `scripts/` to plan.
+Drzewo pokazuje pliki, które istnieją. `evals/` ma na razie tylko puste foldery z `.gitkeep`.
 
 ```
 langchain-agent-template/
-├─ package.json              # wersje przypięte (bez "latest"), "type": "module", engines node>=22
+├─ package.json              # wersje przypięte (bez "latest"), "type": "module", engines node>=22.22
 ├─ package-lock.json         # lockfile w repo (npm ci w CI)
 ├─ .nvmrc                    # 22
 ├─ tsconfig.json             # strict, NodeNext, noUncheckedIndexedAccess; typecheck całego repo
 ├─ tsconfig.build.json       # build tylko z src/ do dist/
 ├─ biome.json                # lint i format
 ├─ vitest.config.ts
-├─ langgraph.json            # grafy widoczne w `langgraph dev` i LangGraph Studio
+├─ langgraph.json            # grafy dla `langgraph dev` i LangGraph Studio; lista `graphs` jest jeszcze pusta
 ├─ docker-compose.yml        # postgres + pgvector
 ├─ .env.example              # LANGSMITH_TRACING=false, puste klucze, MODEL=provider:model
 ├─ .gitignore                # .env, dist, coverage
@@ -41,88 +41,131 @@ langchain-agent-template/
 ├─ docs/adr/                 # krótkie decyzje architektoniczne
 │
 ├─ src/
-│  ├─ index.ts               # bootstrap: env → container → server, graceful shutdown
-│  ├─ container.ts           # composition root: model, checkpointer, store i adaptery tworzone raz
+│  ├─ composition.ts         # createCore(env, overrides): rdzeń bez frameworka, wszystko tworzone raz (ADR 0002)
+│  │
+│  ├─ api/                   # NestJS tylko tutaj (ADR 0001)
+│  │  ├─ main.ts             # bootstrap: NestFactory, enableShutdownHooks
+│  │  ├─ app.module.ts       # AppModule.forRoot(overrides): testy podają fakeModel() przez CoreOverrides
+│  │  ├─ core.module.ts      # rdzeń pod tokenem CORE; przy zamknięciu przerywa biegi i zamyka rdzeń
+│  │  ├─ configure-app.ts    # prefiks /v1, limit body, filtr błędów; wspólne dla main.ts i testów
+│  │  ├─ tokens.ts           # token DI CORE
+│  │  ├─ health/             # GET /v1/health i /v1/ready, bez klucza API
+│  │  ├─ me/                 # GET /v1/me: tożsamość z klucza API, bez surowego userId
+│  │  ├─ chat/               # POST /v1/chat: agent bez checkpointera
+│  │  ├─ conversations/      # SSE rozmowy, GET rozmowy, decyzje o zatwierdzeniu (approvals.service.ts)
+│  │  ├─ tickets/            # triage ticketu i wznowienie eskalacji
+│  │  └─ common/             # auth i role, Idempotency-Key, SSE, ZodValidationPipe, filtr AppError, ActiveRuns
 │  │
 │  ├─ config/
-│  │  ├─ env.ts              # Zod + superRefine (klucz LangSmith wymagany, gdy tracing=true)
+│  │  ├─ env.ts              # Zod + superRefine: dostawca modelu, klucze, PERSISTENCE, limity
+│  │  ├─ refund-policy.ts    # limity zwrotów z env
 │  │  └─ startup-summary.ts  # log konfiguracji bez sekretów
 │  │
-│  ├─ models/
-│  │  └─ create-chat-model.ts   # initChatModel("provider:model", { timeout, maxRetries })
+│  ├─ models/                # jedyne miejsce z pakietami dostawców
+│  │  ├─ providers.ts        # lista dostawców: openai, anthropic, openrouter
+│  │  ├─ roles.ts            # role modeli z env: main, summary, fallback, judge
+│  │  ├─ create-chat-model.ts   # initChatModel("provider:model", { timeout, maxRetries })
+│  │  ├─ create-embeddings.ts   # embeddingi z EMBEDDING_MODEL
+│  │  └─ timed-chat-openrouter.ts  # ChatOpenRouter z timeoutem
 │  │
 │  ├─ agents/
-│  │  └─ <name>/             # jeden agent = jeden folder
-│  │     ├─ <name>.agent.ts     # createAgent({ model, tools, middleware, responseFormat, checkpointer })
-│  │     ├─ <name>.prompt.ts
-│  │     ├─ <name>.schema.ts    # toolStrategy(schema): ponawia przy błędnym structured output
-│  │     └─ <name>.tools.ts     # lista narzędzi tego agenta
+│  │  └─ support/            # jeden agent = jeden folder
+│  │     ├─ support.agent.ts    # createAgent({ model, tools, middleware, responseFormat, checkpointer })
+│  │     ├─ support.prompt.ts
+│  │     ├─ support.schema.ts   # SupportAnswerSchema dla toolStrategy
+│  │     ├─ support.tools.ts    # narzędzia agenta; request_refund tylko z checkpointerem
+│  │     ├─ ask.ts           # jedna tura bez strumienia (/v1/chat)
+│  │     ├─ stream.ts        # tura jako strumień: streamMode updates / messages / custom
+│  │     ├─ run-config.ts    # recursionLimit, thread_id, runName, tags, metadata, signal
+│  │     ├─ finalize.ts      # odpowiedź końcowa i ostrzeżenia (cytowania, limity, UNBACKED_REFUND_CLAIM)
+│  │     ├─ approvals.ts     # czekające zatwierdzenia z przerwań HITL per_call
+│  │     ├─ approval-policy.ts      # APPROVAL_POLICY: kto podejmuje którą decyzję
+│  │     ├─ approval-description.ts # opis zwrotu dla zatwierdzającego
+│  │     ├─ refund-approval.ts      # refundNeedsApproval: kiedy zwrot czeka na człowieka
+│  │     └─ transcript.ts    # rozmowa dla klienta bez wywołań narzędzi
 │  │
 │  ├─ middleware/
-│  │  ├─ stack.ts            # standardowy stos z jawną kolejnością (zasada 5)
-│  │  ├─ guardrails.ts       # własne createMiddleware
-│  │  └─ trim-messages.ts    # trimMessages w beforeModel
+│  │  ├─ stack.ts            # createSupportMiddlewareStack: limity, HITL, sanitizer (zasada 5)
+│  │  ├─ dangling-tool-calls.ts     # zamyka wywołania narzędzi przerwane przed wynikiem
+│  │  ├─ run-limit-reset.ts         # zeruje liczniki limitów przed każdym biegiem
+│  │  ├─ tool-error-sanitizer.ts    # błąd narzędzia trafia do modelu jako stały tekst
+│  │  └─ structured-answer-retry.ts # ponowienie błędnej odpowiedzi toolStrategy
 │  │
 │  ├─ tools/
-│  │  └─ <name>.tool.ts      # tool() + Zod, fabryka z deps, bez zmiennych globalnych
+│  │  ├─ get-ticket.tool.ts             # tool() + Zod, fabryka z deps, bez zmiennych globalnych
+│  │  ├─ search-knowledge-base.tool.ts  # fragmenty bazy wiedzy jako dane, źródła w artifact
+│  │  ├─ request-refund.tool.ts         # zwrot przez refund.workflow.ts, refundIdFor
+│  │  ├─ tool-context.ts     # kontekst biegu z rolami (toolContextFor)
+│  │  ├─ tool-names.ts       # nazwy narzędzi widziane przez model
+│  │  ├─ format-documents.ts # dokumenty dla modelu z escapowaniem
+│  │  └─ source-ids.ts       # numeracja źródeł S1, S2, … w wątku
 │  │
 │  ├─ graphs/
-│  │  └─ <name>/             # jeden graf = jeden folder
-│  │     ├─ state.ts         # stan w Zod albo Annotation z jawnym reducer
-│  │     ├─ nodes/           # jeden węzeł = jeden plik, fabryka z deps
-│  │     ├─ routing.ts       # funkcje dla addConditionalEdges i Command
-│  │     └─ graph.ts         # budowa grafu + compile({ checkpointer, store })
+│  │  └─ ticket-triage/      # jeden graf = jeden folder
+│  │     ├─ state.ts         # StateSchema + ReducedValue z Zod
+│  │     ├─ nodes/           # load-ticket, classify, draft-reply, escalate; fabryki z deps
+│  │     ├─ routing.ts       # escalate albo draft_reply według reguły z env
+│  │     ├─ schemas.ts       # structured output klasyfikacji i szkicu, wartość wznowienia
+│  │     ├─ prompts.ts
+│  │     ├─ run-config.ts    # konfiguracja biegu triage
+│  │     └─ graph.ts         # createTicketTriageGraph: budowa grafu + compile
 │  │
-│  ├─ workflows/             # Functional API (entrypoint / task) nad domain/
-│  ├─ domain/                # czysta logika biznesowa, bez importów LangChain
-│  ├─ ports/                 # interfejsy: TicketService, Retriever, AuditLog, Clock
-│  ├─ adapters/              # implementacje portów: baza, HTTP, vector store
+│  ├─ workflows/
+│  │  └─ refund.workflow.ts  # Functional API (entrypoint / task): zwrot z audytem
+│  ├─ domain/                # czysta logika: identity, refund, ticket, triage; bez LangChain, Nest i pg
+│  ├─ ports/                 # interfejsy: TicketRepository, Retriever, VectorIndex, IndexVersions, AuditLog, ThreadLease, IdempotencyStore, Clock
+│  ├─ adapters/              # implementacje portów: in-memory-*.ts i pg-*.ts, seed-tickets.ts
 │  │
 │  ├─ retrieval/
-│  │  ├─ retriever.ts        # adapter portu Retriever
-│  │  ├─ query-transforms.ts # rewrite, multi-query
+│  │  ├─ retriever.ts        # createRetriever: transformacja → embeddingi → wyszukiwanie → fuzja → bramka
+│  │  ├─ query-transforms.ts # multi-query
 │  │  ├─ fusion.ts           # RRF
 │  │  ├─ quality-gate.ts     # próg score; przy słabym kontekście odpowiedź "nie wiem"
-│  │  └─ citations.ts        # walidacja cytowań
-│  ├─ ingestion/             # loaders, splitters, deduplikacja, record manager (@langchain/classic)
+│  │  ├─ citations.ts        # walidacja cytowań
+│  │  ├─ index-version.ts    # nazwa wersji indeksu
+│  │  └─ index-readiness.ts  # manifest wersji a ustawienia instancji (/v1/ready)
+│  ├─ ingestion/
+│  │  ├─ load-markdown.ts    # pliki Markdown bazy wiedzy
+│  │  ├─ split.ts            # chunker (CHUNKER_ID w manifeście)
+│  │  └─ ingest.ts           # indeksowanie z deduplikacją po hashu, bez record managera (ADR 0003)
 │  │
 │  ├─ memory/
-│  │  ├─ checkpointer.ts     # PostgresSaver + setup() + close(); MemorySaver tylko w testach
-│  │  ├─ store.ts            # BaseStore: pamięć długoterminowa
-│  │  └─ thread-id.ts        # `${tenantId}:${userId}:${conversationId}` + walidacja
+│  │  ├─ postgres.ts         # pula pg, PostgresSaver, PostgresStore, setupDatabase; MemorySaver tylko z PERSISTENCE=memory i w testach
+│  │  ├─ migrations.ts       # migracje aplikacji pod advisory lock
+│  │  ├─ pg-transaction.ts   # withTransaction
+│  │  └─ thread-id.ts        # conv:<tenantId>:<userIdHash>:<conversationId>, triage:<tenantId>:<ticketId> + walidacja
 │  │
 │  ├─ observability/
-│  │  ├─ langsmith.ts        # konfiguracja, anonymizer, hideInputs, hideOutputs
-│  │  ├─ redact.ts           # HMAC-SHA256, nie 32-bitowy hash
-│  │  └─ logger.ts           # pino, requestId, threadId
+│  │  ├─ langsmith.ts        # klient i callbacki, anonymizer
+│  │  ├─ redact.ts           # redactText (PII i sekrety), hmacId: HMAC-SHA256
+│  │  ├─ logger.ts           # pino: jedna konfiguracja dla rdzenia, Nest i skryptów
+│  │  ├─ request-id.ts
+│  │  ├─ model-prices.ts     # ceny modeli w USD
+│  │  ├─ model-usage.ts      # tokeny i koszt odpowiedzi modelu
+│  │  └─ run-usage.ts        # suma tokenów i kosztu jednej tury
 │  │
-│  ├─ http/
-│  │  ├─ server.ts
-│  │  ├─ routes/
-│  │  │  ├─ chat.route.ts    # SSE + AbortController, streamMode updates / messages / custom
-│  │  │  └─ resume.route.ts  # Command({ resume }) + sprawdzenie uprawnień
-│  │  ├─ middleware/         # auth, Idempotency-Key, error handler
-│  │  └─ schemas.ts          # Zod dla body i query
-│  │
-│  └─ errors/                # AppError + mapowanie na kody HTTP
+│  └─ errors/
+│     └─ app-error.ts        # AppError + mapowanie na kody HTTP
 │
-├─ tests/
-│  ├─ unit/                  # domain, tools, middleware, routing
-│  ├─ graph/                 # FakeListChatModel + MemorySaver: ścieżki grafu, interrupt → resume
-│  ├─ integration/           # Postgres (testcontainers)
-│  ├─ fakes/                 # fałszywe adaptery portów
-│  └─ fixtures/
+├─ tests/                    # Vitest
+│  ├─ unit/                  # bez sieci i kluczy; foldery jak w src/, plus architecture.test.ts (granice modułów)
+│  ├─ graph/                 # fakeModel() + MemorySaver: agent i graf triage, interrupt → resume
+│  ├─ integration/           # Postgres w testcontainers (npm run test:integration)
+│  ├─ support/               # testEnv(), aplikacja HTTP do testów, kontrakty portów, import-graph.ts
+│  ├─ fakes/                 # fałszywe adaptery i modele
+│  └─ fixtures/              # baza wiedzy Markdown, zapisane przerwania HITL
 │
-├─ evals/
-│  ├─ datasets/              # *.jsonl, źródło prawdy w repo
-│  ├─ evaluators/            # źródła RAG, trajektoria narzędzi, groundedness, LLM-as-judge
-│  ├─ run-evals.ts           # evaluate()
-│  └─ thresholds.ts          # progi dla bramki w CI
+├─ evals/                    # jeszcze puste: tylko .gitkeep
+│  ├─ datasets/
+│  └─ evaluators/
 │
-├─ scripts/
-│  ├─ db-setup.ts            # checkpointer.setup(), migracje
-│  ├─ ingest.ts
-│  └─ sync-dataset.ts        # jsonl → dataset w LangSmith
+├─ scripts/                  # uruchamiane przez tsx
+│  ├─ db-setup.ts            # migracje, tabele checkpointera i store
+│  ├─ db-seed.ts             # tickety przykładowe tenanta SEED_TENANT_ID
+│  ├─ ingest.ts              # baza wiedzy Markdown → pgvector
+│  ├─ index-versions.ts      # list, record, delete wersji indeksu
+│  ├─ model-check.ts         # jedno wywołanie MODEL i EMBEDDING_MODEL
+│  └─ redact-keys.ts         # ukrywa klucze w komunikatach dostawcy (model-check.ts)
 │
 └─ tools/
    └─ code-reviewer/         # recenzent PR (CI): osobny pakiet na AI SDK 7, własny lockfile
@@ -141,7 +184,7 @@ npm run db:up
 npm run typecheck && npm run lint && npm test
 ```
 
-Skrypty `dev`, `start`, `db:setup`, `evals` i `langgraph:dev` zadziałają dopiero, gdy powstaną pliki, które uruchamiają. Pliki `.env` są ładowane przez `--env-file`, bez pakietu `dotenv`.
+Skrypt `evals` zadziała dopiero, gdy powstanie `evals/run-evals.ts`. `langgraph:dev` startuje, ale nie pokazuje żadnego grafu, bo `langgraph.json` ma pustą listę `graphs`. Pliki `.env` są ładowane przez `--env-file`, bez pakietu `dotenv`.
 
 Z `PERSISTENCE=postgres` (wartość domyślna) tickety i ich zwroty są w tabelach `tickets` i `ticket_refunds`. Po `npm run db:setup` wstaw tickety przykładowe tenanta `SEED_TENANT_ID` (domyślnie `t1`):
 
@@ -269,9 +312,9 @@ Audyt: `approval.decided` dla każdej decyzji, która doszła do wznowienia, i d
 
 ## 2. Zasady
 
-1. **Kierunek zależności.** `http` zależy od `agents`, `graphs` i `workflows`. Te zależą od `domain` i `ports`. `domain` nie importuje niczego. `adapters` implementują `ports`.
-2. **Fabryki zamiast singletonów.** Agent, graf, węzeł i narzędzie to funkcje `createX(deps)`. Wszystko składa jedno miejsce: `src/container.ts`. Testy podmieniają zależności bez mockowania modułów.
-3. **Stan grafu.** Używaj stanu w Zod albo `Annotation` z jawnym reducerem. Nie używaj `Annotation({ default })` bez `reducer`: LangGraph tworzy wtedy kanał `LastValue` i ignoruje wartość domyślną.
+1. **Kierunek zależności.** `api` zależy od rdzenia przez `createCore`. `agents`, `graphs` i `workflows` zależą od `domain` i `ports`. `adapters` implementują `ports`. `tests/unit/architecture.test.ts` pilnuje czterech granic: `@nestjs/*` tylko w `src/api/`, `src/domain/` bez `langchain`, `@langchain/*`, `@nestjs/*`, `langsmith` i `pg`, pakiety dostawców modeli tylko w `src/models/`, a kod produkcyjny nie importuje z `tests/`.
+2. **Fabryki zamiast singletonów.** Agent, graf, węzeł i narzędzie to funkcje `createX(deps)`. Wszystko składa jedno miejsce: `createCore(env, overrides)` w `src/composition.ts` (ADR 0002). Testy podmieniają zależności bez mockowania modułów.
+3. **Stan grafu.** Używaj `StateSchema` ze schematem Zod, a pole z reducerem opisz przez `ReducedValue` (np. `notes` w `src/graphs/ticket-triage/state.ts`). Nie używaj `Annotation`, `Annotation.Root` ani `MessagesAnnotation`: test architektury odrzuca je w `src/graphs/`.
 4. **Bez własnego retry.** Ustaw `timeout` na modelu. Ponawianie i fallback dają `modelRetryMiddleware`, `modelFallbackMiddleware` i `toolRetryMiddleware`.
 5. **Kolejność middleware w `stack.ts`:**
    1. `piiMiddleware`
@@ -283,11 +326,11 @@ Audyt: `approval.decided` dla każdej decyzji, która doszła do wznowienia, i d
    7. `humanInTheLoopMiddleware`
 
    Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `toolErrorSanitizerMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL.
-6. **Każde wywołanie grafu lub agenta** dostaje `recursionLimit`, `thread_id` z `memory/thread-id.ts` oraz `runName`, `tags` i `metadata`.
+6. **Każde wywołanie grafu lub agenta** dostaje `recursionLimit`, `thread_id` z `src/memory/thread-id.ts` oraz `runName`, `tags` i `metadata`.
 7. **HITL wymaga dwóch rzeczy:** trwałego checkpointera (`PostgresSaver`) i endpointu wznowienia z autoryzacją.
 8. **Testy importują kod produkcyjny.** Testy, które kopiują kod, nie wykrywają regresji.
 9. **Dane wrażliwe nie trafiają do LangSmith.** Redaguj je przez `anonymizer` albo `hideInputs` / `hideOutputs`.
-10. **Nazwy plików** w kebab-case z sufiksem roli: `.agent.ts`, `.tool.ts`, `.route.ts`.
+10. **Nazwy plików** w kebab-case z sufiksem roli: `.agent.ts`, `.tool.ts`, `.workflow.ts`, a w `src/api/` `.controller.ts`, `.service.ts` i `.module.ts`.
 11. **Wersje zależności przypięte**, lockfile w repo, `.env` w `.gitignore`.
 12. **Czat jest dla pracowników obsługi z rolą `support:agent`.** Akcje z efektem ubocznym sprawdzają uprawnienia w kodzie narzędzia, nie w prompcie. Role trafiają do narzędzi w kontekście biegu (`toolContextFor` w `src/tools/tool-context.ts`). Kontekst bez `roles`, np. ze Studio, nie ma uprawnień.
 
@@ -301,12 +344,12 @@ Audyt: `approval.decided` dla każdej decyzji, która doszła do wznowienia, i d
 |---|---|---|
 | `src/config/env.ts` | `langchainjs-app/src/config/environment.ts` | |
 | HITL w `src/graphs/` | `langchainjs-app/src/graphs/hitl/` | Użyj `checkpointer`, nie `checkpointSaver`. |
-| `src/memory/checkpointer.ts` | `langchainjs-app` (`PostgresSaver`) | Dodaj zamykanie puli połączeń. |
+| `src/memory/postgres.ts` | `langchainjs-app` (`PostgresSaver`) | Dodaj zamykanie puli połączeń. |
 | `src/workflows/` + `src/domain/` | `production-ai-agent/src/workflows/` | |
 | time travel (replay, fork) | `production-ai-agent/src/graphs/debugTimeTravel.ts` | |
 | `traceable` na retrievalu i narzędziach | `production-ai-agent` | Dodaj redakcję. |
 | `src/observability/langsmith.ts`, `.env.example` | `support-operations-agent` | |
-| `src/http/routes/chat.route.ts` (streaming) | `langchainjs-app/src/streaming/examples.ts` | |
+| `src/agents/support/stream.ts` i `src/api/conversations/` (streaming) | `langchainjs-app/src/streaming/examples.ts` | |
 | `evals/` | `langchainjs-app/src/evaluation/` | |
 
 ---
