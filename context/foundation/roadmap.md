@@ -64,7 +64,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-04 | persistent-conversation-memory | pracownik kontynuuje rozmowę, także po restarcie aplikacji                  | S-03          | MS-06        | done |
 | S-05 | knowledge-base-answers         | pracownik dostaje odpowiedź z bazy wiedzy z cytowanym, sprawdzonym źródłem  | S-04          | MS-07        | done |
 | S-06 | refund-with-approval           | osoba zatwierdzająca akceptuje albo odrzuca zwrot, a zwrot wykonuje się dokładnie raz | S-04, S-09 | MS-08   | ready |
-| S-07 | ticket-triage                  | pracownik uruchamia triage i dostaje szkic odpowiedzi albo eskalację        | S-05          | MS-09        | in-progress |
+| S-07 | ticket-triage                  | pracownik uruchamia triage i dostaje szkic odpowiedzi albo eskalację        | S-05          | MS-09        | done |
 | S-10 | agent-guardrails               | pracownik dostaje odpowiedź mimo chwilowej awarii modelu, bez wycieku PII   | S-02, F-02    | MS-10        | ready |
 
 ## Streams
@@ -264,7 +264,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** Jedyny jawny graf `StateSchema`; szkic odpowiedzi korzysta z retrievera z S-05, więc idzie po nim.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-10: Odporność i ochrona w biegu agenta
 
@@ -329,3 +329,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-03: pracownik widzi tokeny, wywołania narzędzi i odpowiedź końcową na żywo, a zamknięcie karty przerywa bieg modelu; druga wiadomość w trakcie biegu dostaje `409 THREAD_BUSY`.** — Archived 2026-12-05 → `context/archive/2026-12-05-streamed-conversation/`. Lesson: —.
 - **S-04: pracownik kontynuuje rozmowę, a agent pamięta wcześniejsze wiadomości, także po restarcie aplikacji.** — Archived 2026-12-05 → `context/archive/2026-12-05-persistent-conversation-memory/`. Lesson: —.
 - **S-05: pracownik pyta o treść z bazy wiedzy i dostaje odpowiedź z identyfikatorem cytowanego źródła, sprawdzonym w kodzie; instancja z nieaktualnym indeksem nie przyjmuje ruchu (`/v1/ready` → 503).** — Archived 2026-12-05 → `context/archive/2026-12-05-knowledge-base-answers/`. Lesson: —.
+- **S-07: pracownik uruchamia triage ticketu i dostaje szkic odpowiedzi albo eskalację do człowieka z przerwaniem grafu.** — Archived 2026-12-06 → `context/archive/2026-12-06-ticket-triage/`. Lesson: —.
