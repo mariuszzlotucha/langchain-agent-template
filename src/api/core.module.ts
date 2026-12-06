@@ -9,6 +9,7 @@ import {
 import { type Core, type CoreOverrides, createCore } from "../composition.js";
 import { loadEnv } from "../config/env.js";
 import { ActiveRuns } from "./common/active-runs.js";
+import { IdempotencyCleanup } from "./common/idempotency/idempotency-cleanup.js";
 import { CORE } from "./tokens.js";
 
 /**
@@ -45,6 +46,7 @@ export class CoreModule {
         { provide: CORE, useFactory: () => createCore(loadEnv(process.env), overrides) },
         ActiveRuns,
         CoreLifecycle,
+        IdempotencyCleanup,
       ],
       exports: [CORE, ActiveRuns],
     };

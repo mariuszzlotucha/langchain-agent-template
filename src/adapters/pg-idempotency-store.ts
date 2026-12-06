@@ -86,4 +86,14 @@ export class PgIdempotencyStore implements IdempotencyStore {
       [tenantId, key],
     );
   }
+
+  /** Periodic cleanup (task 7.3): `begin` drops an old entry only when its key comes back. */
+  async purgeExpired(): Promise<number> {
+    const result = await this.#pool.query(
+      `DELETE FROM idempotency_keys
+       WHERE created_at < now() - make_interval(secs => $1::double precision / 1000.0)`,
+      [IDEMPOTENCY_TTL_MS],
+    );
+    return result.rowCount ?? 0;
+  }
 }

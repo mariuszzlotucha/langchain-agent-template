@@ -62,10 +62,11 @@ describe("pgPoolConfig", () => {
 describe("MIGRATIONS", () => {
   const [appTables] = MIGRATIONS;
 
-  it("lists 001_app_tables, then 002_index_versions", () => {
+  it("lists 001_app_tables, 002_index_versions, then 003_idempotency_created_at", () => {
     expect(MIGRATIONS.map((migration) => migration.id)).toEqual([
       "001_app_tables",
       "002_index_versions",
+      "003_idempotency_created_at",
     ]);
   });
 

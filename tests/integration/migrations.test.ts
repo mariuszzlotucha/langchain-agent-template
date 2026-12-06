@@ -5,7 +5,7 @@ import { createPgPool, setupDatabase } from "../../src/memory/postgres.js";
 import { createTestDatabase } from "./support/postgres.js";
 
 const EMBEDDING_DIMENSIONS = 1536;
-const ALL = ["001_app_tables", "002_index_versions"];
+const ALL = ["001_app_tables", "002_index_versions", "003_idempotency_created_at"];
 
 async function embeddingTypmod(pool: pg.Pool): Promise<number | undefined> {
   const { rows } = await pool.query<{ atttypmod: number }>(
@@ -85,7 +85,9 @@ describe("runMigrations", () => {
          VALUES ('t1', 'zwroty.md', 'h1', 'zwroty.md#0', 'Zwroty', 'Tekst', '[1,0,0]')`,
       );
 
-      expect(await runMigrations(dataPool, options)).toEqual(["002_index_versions"]);
+      expect(await runMigrations(dataPool, options, MIGRATIONS.slice(0, 2))).toEqual([
+        "002_index_versions",
+      ]);
 
       const { rows } = await dataPool.query<{ index_version: string }>(
         "SELECT index_version FROM kb_chunks",
@@ -96,6 +98,16 @@ describe("runMigrations", () => {
     } finally {
       await dataPool.end();
     }
+  });
+
+  it("003 creates the idempotency_keys index on created_at", async () => {
+    await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS });
+
+    const { rows } = await pool.query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes WHERE tablename = 'idempotency_keys' AND indexname = 'idempotency_keys_created_at'",
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.indexdef).toContain("(created_at)");
   });
 
   it("applies each migration once when two runs race", async () => {

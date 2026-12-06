@@ -54,6 +54,19 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     const id = entryId(tenantId, key);
     if (this.#entries.get(id)?.state === "in_progress") this.#entries.delete(id);
   }
+
+  /** Same age test as `begin`: an entry exactly `IDEMPOTENCY_TTL_MS` old still counts. */
+  async purgeExpired(): Promise<number> {
+    const now = this.#now();
+    let deleted = 0;
+    for (const [id, entry] of this.#entries) {
+      if (now - entry.createdAt > IDEMPOTENCY_TTL_MS) {
+        this.#entries.delete(id);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
 }
 
 /** One map key per pair; JSON keeps `("a:b", "c")` apart from `("a", "b:c")`. */

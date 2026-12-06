@@ -27,7 +27,14 @@ beforeEach(async () => {
 });
 
 describeThreadLeaseContract("PgThreadLease", async () => new PgThreadLease(pool));
-describeIdempotencyContract("PgIdempotencyStore", async () => new PgIdempotencyStore(pool));
+describeIdempotencyContract("PgIdempotencyStore", async () => new PgIdempotencyStore(pool), {
+  async ageEntries(ms) {
+    await pool.query(
+      "UPDATE idempotency_keys SET created_at = created_at - make_interval(secs => $1::double precision / 1000.0)",
+      [ms],
+    );
+  },
+});
 
 describe("PgThreadLease", () => {
   it("ignores a second release of the same handle", async () => {
@@ -72,5 +79,22 @@ describe("PgIdempotencyStore", () => {
 
     expect(await store.begin("t1", "k1", "hash-b")).toEqual({ kind: "new" });
     expect(await store.begin("t1", "k2", "hash-b")).toEqual({ kind: "mismatch" });
+  });
+
+  it("purgeExpired deletes an entry created 25 hours ago and keeps one from 23 hours ago", async () => {
+    const store = new PgIdempotencyStore(pool);
+    await store.begin("t1", "k-old", "hash-a");
+    await store.begin("t1", "k-young", "hash-a");
+    await pool.query(
+      "UPDATE idempotency_keys SET created_at = now() - interval '25 hours' WHERE key = 'k-old'",
+    );
+    await pool.query(
+      "UPDATE idempotency_keys SET created_at = now() - interval '23 hours' WHERE key = 'k-young'",
+    );
+
+    expect(await store.purgeExpired()).toBe(1);
+
+    const { rows } = await pool.query<{ key: string }>("SELECT key FROM idempotency_keys");
+    expect(rows).toEqual([{ key: "k-young" }]);
   });
 });

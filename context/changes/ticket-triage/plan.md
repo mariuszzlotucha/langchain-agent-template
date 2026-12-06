@@ -439,19 +439,19 @@ Migracja `003_idempotency_created_at` tylko dodaje indeks (`IF NOT EXISTS`). Now
 
 #### Automated
 
-- [x] 2.1 tests/graph/ticket-triage.test.ts przechodzi ze wszystkimi ścieżkami
-- [x] 2.2 Testy routeAfterClassify, verifyDraftCitations i buildTriageRunConfig przechodzą
-- [x] 2.3 Test kompozycji: createCore ma triageGraph
-- [x] 2.4 Bramka typecheck, lint, test zielona
+- [x] 2.1 tests/graph/ticket-triage.test.ts przechodzi ze wszystkimi ścieżkami — 8ee6dc2
+- [x] 2.2 Testy routeAfterClassify, verifyDraftCitations i buildTriageRunConfig przechodzą — 8ee6dc2
+- [x] 2.3 Test kompozycji: createCore ma triageGraph — 8ee6dc2
+- [x] 2.4 Bramka typecheck, lint, test zielona — 8ee6dc2
 
 ### Phase 3: Interceptor idempotencji
 
 #### Automated
 
-- [ ] 3.1 tests/unit/api/idempotency.test.ts przechodzi
-- [ ] 3.2 Test kontraktowy purgeExpired przechodzi dla obu adapterów
-- [ ] 3.3 Test integracyjny migracji 003 i sprzątania przechodzi
-- [ ] 3.4 Bramka typecheck, lint, test, test:integration zielona
+- [x] 3.1 tests/unit/api/idempotency.test.ts przechodzi
+- [x] 3.2 Test kontraktowy purgeExpired przechodzi dla obu adapterów
+- [x] 3.3 Test integracyjny migracji 003 i sprzątania przechodzi
+- [x] 3.4 Bramka typecheck, lint, test, test:integration zielona
 
 ### Phase 4: Endpointy triage
 
