@@ -14,6 +14,8 @@ const MODEL_PATTERN = /^[a-z0-9-]+:.+$/;
 const emptyToUndefined = (value: unknown): unknown => (value === "" ? undefined : value);
 const variable = <T extends z.ZodType>(schema: T) => z.preprocess(emptyToUndefined, schema);
 
+/** Largest Postgres `integer`: the type of the amount columns of `ticket_refunds`. */
+const PG_INT_MAX = 2_147_483_647;
 const int = (min: number, max?: number) => {
   const schema = z.coerce.number().int().min(min);
   return max === undefined ? schema : schema.max(max);
@@ -125,8 +127,9 @@ export const envSchema = z
     MAX_INPUT_CHARS: variable(int(100, 20000).default(4000)),
     RETRIEVAL_TOP_K: variable(int(1, 20).default(5)),
     RETRIEVAL_MIN_SCORE: variable(z.coerce.number().min(0).max(1).default(0.3)),
-    REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0).default(10000)),
-    REFUND_MAX_AMOUNT_MINOR: variable(int(1).default(100000)),
+    // Refund amounts go to `integer` columns (migration 004): above PG_INT_MAX the INSERT overflows.
+    REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0, PG_INT_MAX).default(10000)),
+    REFUND_MAX_AMOUNT_MINOR: variable(int(1, PG_INT_MAX).default(100000)),
     // Triage of a ticket in one of these categories or priorities ends with escalation.
     TRIAGE_ESCALATE_CATEGORIES: variable(csvEnum(TRIAGE_CATEGORIES, "refund")),
     TRIAGE_ESCALATE_PRIORITIES: variable(csvEnum(TRIAGE_PRIORITIES, "high,urgent")),
@@ -263,6 +266,9 @@ function describeIssue(issue: z.core.$ZodIssue, isMissing: boolean): string {
       if (issue.origin === "string") return `must be at most ${issue.maximum} characters`;
       if (key === "EMBEDDING_DIMENSIONS") {
         return `must be <= ${issue.maximum} (pgvector HNSW index limit)`;
+      }
+      if (key === "REFUND_AUTO_APPROVE_LIMIT_MINOR" || key === "REFUND_MAX_AMOUNT_MINOR") {
+        return `must be <= ${issue.maximum} (Postgres integer column)`;
       }
       return `must be <= ${issue.maximum}`;
     case "invalid_format":

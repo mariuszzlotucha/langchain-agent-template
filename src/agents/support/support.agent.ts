@@ -7,6 +7,7 @@ import { structuredAnswerRetryMiddleware } from "../../middleware/structured-ans
 import type { OnToolError } from "../../middleware/tool-error-sanitizer.js";
 import type { Retriever } from "../../ports/retriever.js";
 import type { TicketRepository } from "../../ports/ticket-repository.js";
+import type { RequestRefundToolDeps } from "../../tools/request-refund.tool.js";
 import { ToolContextSchema } from "../../tools/tool-context.js";
 import { SUPPORT_SYSTEM_PROMPT } from "./support.prompt.js";
 import { SUPPORT_ANSWER_TOOL, SupportAnswerSchema } from "./support.schema.js";
@@ -21,6 +22,11 @@ export interface SupportAgentDeps {
   limits?: Partial<SupportLimits> | undefined;
   /** The core logs the original tool errors through it. */
   onToolError?: OnToolError | undefined;
+  /**
+   * `request_refund` behind `humanInTheLoopMiddleware` (ADR 0004). Only with a checkpointer: an
+   * agent without one cannot wait for an approval, so `/v1/chat` gets no refunds.
+   */
+  refund?: RequestRefundToolDeps | undefined;
 }
 
 /** The core builds it once; tests pass their own model and checkpointer. */
@@ -30,13 +36,28 @@ export function createSupportAgent(deps: SupportAgentDeps) {
   // aborted run goes first, before the limits, so no model call sees a broken history (ustalenie 71).
   const middleware: readonly AnyAgentMiddleware[] = [
     danglingToolCallsMiddleware(),
-    ...createSupportMiddlewareStack({ limits: deps.limits, onToolError: deps.onToolError }),
+    ...createSupportMiddlewareStack({
+      limits: deps.limits,
+      onToolError: deps.onToolError,
+      refund:
+        deps.refund === undefined
+          ? undefined
+          : {
+              policy: deps.refund.policy,
+              tickets: deps.tickets,
+              untrustedToolNames: deps.refund.untrustedToolNames,
+            },
+    }),
     structuredAnswerRetryMiddleware({ toolName: SUPPORT_ANSWER_TOOL, schema: SupportAnswerSchema }),
   ];
   return createAgent({
     name: "support",
     model: deps.model,
-    tools: createSupportTools({ tickets: deps.tickets, retriever: deps.retriever }),
+    tools: createSupportTools({
+      tickets: deps.tickets,
+      retriever: deps.retriever,
+      refund: deps.refund,
+    }),
     systemPrompt: SUPPORT_SYSTEM_PROMPT,
     middleware,
     responseFormat: toolStrategy(SupportAnswerSchema, { handleError: false }),

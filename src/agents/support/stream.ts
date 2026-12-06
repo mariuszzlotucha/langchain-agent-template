@@ -31,9 +31,16 @@ interface ToolsUpdate {
 }
 
 /**
+ * `after_model` nodes of the tool call limits (`ToolCallLimitMiddleware`,
+ * `ToolCallLimitMiddleware[<tool>]`): with `exitBehavior: "continue"` they add an error
+ * `ToolMessage` for each blocked call, which the router never runs.
+ */
+const TOOL_CALL_LIMIT_NODE = /^ToolCallLimitMiddleware(\[[^\]]*\])?\.after_model$/;
+
+/**
  * `askSupportAgent` through `stream`: same cost, `chat run failed` log and timeout mapping.
- * The final answer comes from the `model_request` and `tools` updates of the stream, in arrival
- * order, because `structuredResponse` is an untracked channel and never reaches a checkpoint; the
+ * The final answer comes from the `model_request`, tool call limit and `tools` updates of the
+ * stream, in arrival order, because `structuredResponse` is an untracked channel and never reaches a checkpoint; the
  * `tools` updates carry the search results whose sources the citations are checked against.
  * An abort of `signal` that is not its time limit ends as `AbortError` (`RUN_ABORTED`), whatever
  * the stream threw: a string reason becomes `new Error(reason)`, the pregel runner throws
@@ -70,13 +77,18 @@ export async function streamSupportAgent(
     for await (const chunk of stream) {
       const [mode, data] = chunk as SupportStreamChunk;
       if (mode === "updates") {
-        const updates = data as {
+        const updates = data as Record<string, unknown> & {
           model_request?: ModelRequestUpdate | undefined;
           tools?: ToolsUpdate | undefined;
         };
         const update = updates.model_request;
         if (update?.messages) messages.push(...update.messages);
         if (update?.structuredResponse) structuredResponse = update.structuredResponse;
+        for (const [node, limitUpdate] of Object.entries(updates)) {
+          if (!TOOL_CALL_LIMIT_NODE.test(node)) continue;
+          const blocked = (limitUpdate as ToolsUpdate | null | undefined)?.messages;
+          if (blocked) messages.push(...blocked);
+        }
         if (updates.tools?.messages) messages.push(...updates.tools.messages);
       }
       opts.onChunk([mode, data]);

@@ -1,6 +1,30 @@
 import type pg from "pg";
 import type { AuditDetails, AuditEntry, AuditLog } from "../ports/audit-log.js";
 
+/** The pool, or a client inside a transaction (`PgTicketRepository.recordRefund`). */
+type Queryable = Pick<pg.Pool, "query"> | pg.PoolClient;
+
+/**
+ * The one `INSERT` into `audit_events`, shared by `PgAuditLog` and by `PgTicketRepository`, which
+ * writes `refund.executed` in the transaction of the refund.
+ */
+export async function insertAuditEntry(db: Queryable, entry: AuditEntry): Promise<void> {
+  // `details` goes as JSON text: pg would turn a top-level array into a Postgres array.
+  await db.query(
+    `INSERT INTO audit_events (tenant_id, type, actor_id_hash, subject_id, at, details)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+     ON CONFLICT DO NOTHING`,
+    [
+      entry.tenantId,
+      entry.type,
+      entry.actorUserIdHash,
+      entry.subjectId,
+      entry.at,
+      JSON.stringify(entry.details),
+    ],
+  );
+}
+
 interface AuditRow {
   type: string;
   tenant_id: string;
@@ -23,20 +47,7 @@ export class PgAuditLog implements AuditLog {
   }
 
   async append(entry: AuditEntry): Promise<void> {
-    // `details` goes as JSON text: pg would turn a top-level array into a Postgres array.
-    await this.#pool.query(
-      `INSERT INTO audit_events (tenant_id, type, actor_id_hash, subject_id, at, details)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb)
-       ON CONFLICT DO NOTHING`,
-      [
-        entry.tenantId,
-        entry.type,
-        entry.actorUserIdHash,
-        entry.subjectId,
-        entry.at,
-        JSON.stringify(entry.details),
-      ],
-    );
+    await insertAuditEntry(this.#pool, entry);
   }
 
   async list(tenantId: string, subjectId: string): Promise<AuditEntry[]> {

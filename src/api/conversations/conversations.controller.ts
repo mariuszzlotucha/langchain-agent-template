@@ -1,12 +1,35 @@
-import { Body, Controller, Inject, Param, Post, Req, Res } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Param,
+  Post,
+  Req,
+  Res,
+  UseInterceptors,
+} from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { Core } from "../../composition.js";
 import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
+import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
 import { CORE } from "../tokens.js";
+import { ApprovalsService } from "./approvals.service.js";
 import { ConversationsService } from "./conversations.service.js";
-import { conversationIdSchema, type SendMessageBody, sendMessageBodySchema } from "./dto.js";
+import {
+  type ApprovalDecisionBody,
+  ApprovalDecisionBodySchema,
+  type ApprovalResult,
+  type ConversationView,
+  conversationIdSchema,
+  InterruptIdSchema,
+  type SendMessageBody,
+  sendMessageBodySchema,
+} from "./dto.js";
 
 @Controller("conversations")
 export class ConversationsController {
@@ -15,6 +38,7 @@ export class ConversationsController {
 
   constructor(
     @Inject(ConversationsService) private readonly conversations: ConversationsService,
+    @Inject(ApprovalsService) private readonly approvals: ApprovalsService,
     @Inject(CORE) core: Core,
   ) {
     this.bodyPipe = new ZodValidationPipe(sendMessageBodySchema(core.env.MAX_INPUT_CHARS));
@@ -35,5 +59,28 @@ export class ConversationsController {
     const { message } = this.bodyPipe.transform(body);
     // pino-http sets `req.id` through `resolveRequestId`, which always returns a string.
     await this.conversations.streamMessage(identity, conversationId, message, res, String(req.id));
+  }
+
+  /** Transcript and pending approvals with `ticketNow`; `404` for a conversation without state. */
+  @Get(":conversationId")
+  async get(
+    @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,
+    @CurrentIdentity() identity: Identity,
+  ): Promise<ConversationView> {
+    return this.conversations.getConversation(identity, conversationId);
+  }
+
+  /** A decision on a waiting tool call; required `idempotency-key`, a repeat gets the same response. */
+  @Post(":conversationId/approvals/:interruptId")
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(IdempotencyInterceptor)
+  async decide(
+    @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,
+    @Param("interruptId", new ZodValidationPipe(InterruptIdSchema)) interruptId: string,
+    @Body(new ZodValidationPipe(ApprovalDecisionBodySchema)) body: ApprovalDecisionBody,
+    @Req() req: Request,
+    @CurrentIdentity() identity: Identity,
+  ): Promise<ApprovalResult> {
+    return this.approvals.decide(identity, conversationId, interruptId, body, String(req.id));
   }
 }

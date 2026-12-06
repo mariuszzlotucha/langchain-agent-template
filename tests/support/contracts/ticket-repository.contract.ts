@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RefundPolicy } from "../../../src/domain/refund.js";
-import type { Refund } from "../../../src/domain/ticket.js";
+import { type Refund, remainingRefundableMinor, type Ticket } from "../../../src/domain/ticket.js";
+import type { AuditEntry, AuditLog } from "../../../src/ports/audit-log.js";
 import type { TicketRepository } from "../../../src/ports/ticket-repository.js";
 
 const POLICY: RefundPolicy = { autoApproveLimitMinor: 10000, maxAmountMinor: 100000 };
@@ -13,14 +14,33 @@ const refund = (id: string, amountMinor: number): Refund => ({
   createdAt: new Date("2026-11-05T12:00:00.000Z"),
 });
 
+/** The `refund.executed` entry the workflow builds, with the remaining amount after the refund. */
+const executedEntry =
+  (refundId: string) =>
+  (recorded: Ticket): AuditEntry => ({
+    type: "refund.executed",
+    tenantId: recorded.tenantId,
+    actorUserIdHash: "h_0123456789abcdef0123456789abcdef",
+    subjectId: recorded.id,
+    details: { refundId, remainingMinor: remainingRefundableMinor(recorded), replay: false },
+    at: new Date("2026-11-05T12:00:00.000Z"),
+  });
+
+/** A repository and the audit log it writes the entry of a new refund to. */
+export interface TicketRepositoryFixture {
+  tickets: TicketRepository;
+  audit: AuditLog;
+}
+
 /**
- * Cases every `TicketRepository` adapter must pass: in memory and Postgres. `factory` gives a
- * repository holding `seedTickets("t1")` and nothing else.
+ * Cases every `TicketRepository` adapter must pass: in memory and Postgres. `fixture` gives a
+ * repository holding `seedTickets("t1")` and nothing else, with an empty audit log.
  */
 export function describeTicketRepositoryContract(
   name: string,
-  factory: () => Promise<TicketRepository>,
+  fixture: () => Promise<TicketRepositoryFixture>,
 ): void {
+  const factory = async () => (await fixture()).tickets;
   describe(`TicketRepository contract: ${name}`, () => {
     it("reads a seeded ticket with its refunds", async () => {
       const tickets = await factory();
@@ -99,6 +119,78 @@ export function describeTicketRepositoryContract(
       expect(await tickets.recordRefund("t2", "T-1001", refund("call_1", 100), POLICY)).toEqual({
         status: "not_found",
       });
+    });
+
+    it("rejects the same refund id with another amount as REFUND_ID_CONFLICT", async () => {
+      const tickets = await factory();
+      await tickets.recordRefund("t1", "T-1001", refund("call_1", 5000), POLICY);
+
+      const result = await tickets.recordRefund("t1", "T-1001", refund("call_1", 6000), POLICY);
+
+      expect(result).toEqual({ status: "rejected", reason: "REFUND_ID_CONFLICT" });
+      expect((await tickets.findById("t1", "T-1001"))?.refunds).toEqual([refund("call_1", 5000)]);
+    });
+
+    it("writes exactly one entry with a new refund, none for a retry or a rejection", async () => {
+      const { tickets, audit } = await fixture();
+
+      await tickets.recordRefund(
+        "t1",
+        "T-1001",
+        refund("call_1", 5000),
+        POLICY,
+        executedEntry("call_1"),
+      );
+      await tickets.recordRefund(
+        "t1",
+        "T-1001",
+        refund("call_1", 5000),
+        POLICY,
+        executedEntry("call_1"),
+      );
+      await tickets.recordRefund(
+        "t1",
+        "T-1001",
+        refund("call_2", 99999),
+        POLICY,
+        executedEntry("call_2"),
+      );
+
+      expect(await audit.list("t1", "T-1001")).toEqual([
+        {
+          type: "refund.executed",
+          tenantId: "t1",
+          actorUserIdHash: "h_0123456789abcdef0123456789abcdef",
+          subjectId: "T-1001",
+          details: { refundId: "call_1", remainingMinor: 20000, replay: false },
+          at: new Date("2026-11-05T12:00:00.000Z"),
+        },
+      ]);
+    });
+
+    it("writes one entry per refund for two concurrent refunds that both fit", async () => {
+      const { tickets, audit } = await fixture();
+
+      await Promise.all([
+        tickets.recordRefund(
+          "t1",
+          "T-1001",
+          refund("call_a", 5000),
+          POLICY,
+          executedEntry("call_a"),
+        ),
+        tickets.recordRefund(
+          "t1",
+          "T-1001",
+          refund("call_b", 5000),
+          POLICY,
+          executedEntry("call_b"),
+        ),
+      ]);
+
+      const entries = await audit.list("t1", "T-1001");
+      expect(entries.map((entry) => entry.details.refundId).sort()).toEqual(["call_a", "call_b"]);
+      expect(entries.map((entry) => entry.details.remainingMinor).sort()).toEqual([15000, 20000]);
     });
 
     // RF20: the rules are decided inside the critical section, so the second refund sees the first.

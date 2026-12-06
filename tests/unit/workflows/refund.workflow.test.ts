@@ -1,11 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InMemoryAuditLog } from "../../../src/adapters/in-memory-audit-log.js";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import type { RefundPolicy } from "../../../src/domain/refund.js";
 import type { Refund, Ticket } from "../../../src/domain/ticket.js";
 import type { AuditEntry, AuditLog } from "../../../src/ports/audit-log.js";
-import type { RecordRefundResult, TicketRepository } from "../../../src/ports/ticket-repository.js";
+import type {
+  RecordRefundResult,
+  RefundAuditEntryBuilder,
+  TicketRepository,
+} from "../../../src/ports/ticket-repository.js";
 import {
   createRefundWorkflow,
   type RefundRequest,
@@ -23,13 +27,19 @@ const NOW = new Date("2026-12-06T10:00:00.000Z");
  * waits until that many reads are done, so concurrent runs all read before any of them writes.
  */
 class CountingTickets implements TicketRepository {
-  readonly inner = new InMemoryTicketRepository(seedTickets("t1"));
+  readonly inner: InMemoryTicketRepository;
   recordRefundCalls = 0;
   findByIdFailures = 0;
   #reads = 0;
   #waiting: Array<() => void> = [];
 
-  constructor(private readonly readers = 0) {}
+  /** `audit` gets the `refund.executed` entry of a new refund, as `ports.audit` in the core. */
+  constructor(
+    audit: AuditLog,
+    private readonly readers = 0,
+  ) {
+    this.inner = new InMemoryTicketRepository(seedTickets("t1"), audit);
+  }
 
   async findById(tenantId: string, ticketId: string): Promise<Ticket | null> {
     if (this.findByIdFailures > 0) {
@@ -53,20 +63,27 @@ class CountingTickets implements TicketRepository {
     ticketId: string,
     refund: Refund,
     policy: RefundPolicy,
+    audit?: RefundAuditEntryBuilder,
   ): Promise<RecordRefundResult> {
     this.recordRefundCalls += 1;
-    return this.inner.recordRefund(tenantId, ticketId, refund, policy);
+    return this.inner.recordRefund(tenantId, ticketId, refund, policy, audit);
   }
 }
 
-/** The first `append` throws, the rest go to `recorded`. */
+/**
+ * `append` throws `failures` times (`Infinity`: always), the rest go to `recorded`. `failures`
+ * can be set between runs.
+ */
 class FlakyAuditLog implements AuditLog {
   readonly recorded = new InMemoryAuditLog();
-  #failed = false;
+  appendCalls = 0;
+
+  constructor(public failures = 1) {}
 
   async append(entry: AuditEntry): Promise<void> {
-    if (!this.#failed) {
-      this.#failed = true;
+    this.appendCalls += 1;
+    if (this.failures > 0) {
+      this.failures -= 1;
       throw new Error("audit write failed");
     }
     await this.recorded.append(entry);
@@ -77,18 +94,23 @@ class FlakyAuditLog implements AuditLog {
   }
 }
 
-function setup(overrides: Partial<RefundWorkflowDeps> & { tickets?: CountingTickets } = {}) {
-  const tickets = overrides.tickets ?? new CountingTickets();
-  const audit = overrides.audit ?? new InMemoryAuditLog();
+function setup(
+  overrides: Partial<RefundWorkflowDeps> & { tickets?: CountingTickets; readers?: number } = {},
+) {
+  const { readers, ...deps } = overrides;
+  const audit = deps.audit ?? new InMemoryAuditLog();
+  const tickets = deps.tickets ?? new CountingTickets(audit, readers);
+  const onAuditError = vi.fn();
   const wf = createRefundWorkflow({
     tickets,
     audit,
     clock: new FixedClock(NOW),
     policy: POLICY,
     retry: FAST_RETRY,
-    ...overrides,
+    onAuditError,
+    ...deps,
   });
-  return { wf, tickets, audit };
+  return { wf, tickets, audit, onAuditError };
 }
 
 function req(overrides: Partial<RefundRequest> = {}): RefundRequest {
@@ -193,19 +215,93 @@ describe("refund workflow", () => {
   });
 
   it("retries load_ticket on a transient error", async () => {
-    const tickets = new CountingTickets();
+    const audit = new InMemoryAuditLog();
+    const tickets = new CountingTickets(audit);
     tickets.findByIdFailures = 1;
-    const { wf } = setup({ tickets });
+    const { wf } = setup({ tickets, audit });
     expect(await wf.invoke(req())).toMatchObject({ status: "executed", remainingMinor: 20000 });
   });
 
-  it("retries audit_refund without executing the refund twice", async () => {
-    const audit = new FlakyAuditLog();
+  // F1: a new refund and its `refund.executed` entry are one write: a failed entry records nothing,
+  // so the error the tool reports ("not executed") is true, and a rerun records it once.
+  it("records nothing when the entry of a new refund fails, and records once on a rerun", async () => {
+    const audit = new FlakyAuditLog(1);
     const { wf, tickets } = setup({ audit });
-    expect(await wf.invoke(req({ amountMinor: 5000 }))).toMatchObject({ status: "executed" });
-    expect(tickets.recordRefundCalls).toBe(1);
+
+    await expect(wf.invoke(req({ amountMinor: 5000 }))).rejects.toThrow("audit write failed");
+    expect((await tickets.findById("t1", "T-1001"))?.refunds).toEqual([]);
+    expect(await audit.recorded.list("t1", "T-1001")).toEqual([]);
+
+    expect(await wf.invoke(req({ amountMinor: 5000 }))).toMatchObject({
+      status: "executed",
+      replay: false,
+    });
+    expect((await tickets.findById("t1", "T-1001"))?.refunds).toHaveLength(1);
     expect((await audit.recorded.list("t1", "T-1001")).map((e) => e.type)).toEqual([
       "refund.executed",
+    ]);
+  });
+
+  it("retries audit_refund of a replay without executing the refund twice", async () => {
+    const audit = new FlakyAuditLog(0);
+    const { wf, tickets, onAuditError } = setup({ audit });
+    await wf.invoke(req({ amountMinor: 5000 }));
+    audit.failures = 1;
+
+    expect(await wf.invoke(req({ amountMinor: 5000 }))).toMatchObject({
+      status: "executed",
+      replay: true,
+    });
+    expect(tickets.recordRefundCalls).toBe(1);
+    expect(onAuditError).not.toHaveBeenCalled();
+    expect(
+      (await audit.recorded.list("t1", "T-1001")).map((e) => [e.type, e.details.replay]),
+    ).toEqual([
+      ["refund.executed", false],
+      ["refund.executed", true],
+    ]);
+  });
+
+  it("stays executed when the audit of a replay always fails, without a second refund", async () => {
+    const audit = new FlakyAuditLog(0);
+    const { wf, tickets, onAuditError } = setup({ audit });
+    await wf.invoke(req({ amountMinor: 5000 }));
+    audit.failures = Number.POSITIVE_INFINITY;
+
+    expect(await wf.invoke(req({ amountMinor: 5000 }))).toEqual({
+      status: "executed",
+      ticketId: "T-1001",
+      refundId: "call_1",
+      remainingMinor: 20000,
+      replay: true,
+    });
+    expect(onAuditError).toHaveBeenCalledTimes(1);
+    expect(onAuditError).toHaveBeenCalledWith(expect.any(Error), {
+      tenantId: "t1",
+      ticketId: "T-1001",
+      refundId: "call_1",
+    });
+    expect(tickets.recordRefundCalls).toBe(1);
+    expect((await tickets.findById("t1", "T-1001"))?.refunds).toHaveLength(1);
+    // The audit was tried with its retries (FAST_RETRY: 2 attempts), after the first entry.
+    expect(audit.appendCalls).toBe(3);
+  });
+
+  it("rejects the same refundId with another amount as REFUND_ID_CONFLICT", async () => {
+    const { wf, tickets, audit } = setup();
+    await wf.invoke(req({ amountMinor: 5000 }));
+
+    expect(await wf.invoke(req({ amountMinor: 6000 }))).toEqual({
+      status: "rejected",
+      reason: "REFUND_ID_CONFLICT",
+    });
+    expect(tickets.recordRefundCalls).toBe(1);
+    expect((await tickets.findById("t1", "T-1001"))?.refunds.map((r) => r.amountMinor)).toEqual([
+      5000,
+    ]);
+    expect((await audit.list("t1", "T-1001")).map((e) => [e.type, e.details.reason])).toEqual([
+      ["refund.executed", "Uszkodzony towar"],
+      ["refund.rejected", "REFUND_ID_CONFLICT"],
     ]);
   });
 
@@ -238,7 +334,7 @@ describe("refund workflow", () => {
 
   it("[RF20] lets only one of two concurrent refunds through", async () => {
     // Both reads finish before either write, so both runs pass evaluateRefund against 25000.
-    const { wf, tickets, audit } = setup({ tickets: new CountingTickets(2) });
+    const { wf, tickets, audit } = setup({ readers: 2 });
     const outcomes = await Promise.all([
       wf.invoke(req({ refundId: "call_a", amountMinor: 15000 })),
       wf.invoke(req({ refundId: "call_b", amountMinor: 15000 })),

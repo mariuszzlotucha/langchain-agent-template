@@ -1,0 +1,9 @@
+{
+  "tool": "request_refund",
+  "version": 1,
+  "args": {
+    "ticketId": "T-1001",
+    "amountMinor": 25000,
+    "reason": "Podwójne obciążenie za tę samą fakturę"
+  }
+}

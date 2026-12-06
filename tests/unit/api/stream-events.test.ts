@@ -37,7 +37,7 @@ describe("mapStreamChunk", () => {
     expect(mapStreamChunk(["messages", [message, fromNode("tools")]])).toEqual([]);
   });
 
-  it("maps __interrupt__ to approval_required", () => {
+  it("maps a per_call __interrupt__ to approval_required without args or description", () => {
     const chunk: SupportStreamChunk = [
       "updates",
       {
@@ -45,10 +45,11 @@ describe("mapStreamChunk", () => {
           {
             id: "int-1",
             value: {
-              actionRequests: [{ name: "request_refund", args: { amount: 25000 } }],
-              reviewConfigs: [
-                { actionName: "request_refund", allowedDecisions: ["approve", "edit", "reject"] },
-              ],
+              type: "tool_approval",
+              tool_call_id: "call_1",
+              name: "request_refund",
+              args: { ticketId: "T-1001", amountMinor: 25000, reason: "Uszkodzony towar" },
+              description: "Zwrot 250,00 zł dla T-1001.",
             },
           },
         ],
@@ -66,7 +67,7 @@ describe("mapStreamChunk", () => {
     ]);
   });
 
-  it("skips an action request without a matching review config", () => {
+  it("offers only reject for a tool outside the approval policy", () => {
     const chunk: SupportStreamChunk = [
       "updates",
       {
@@ -74,14 +75,44 @@ describe("mapStreamChunk", () => {
           {
             id: "int-1",
             value: {
-              actionRequests: [{ name: "request_refund", args: {} }],
-              reviewConfigs: [{ actionName: "other", allowedDecisions: ["approve"] }],
+              type: "tool_approval",
+              tool_call_id: "call_1",
+              name: "other",
+              args: {},
+              description: "",
             },
           },
         ],
       },
     ];
-    expect(mapStreamChunk(chunk)).toEqual([]);
+    expect(mapStreamChunk(chunk)).toEqual([
+      {
+        type: "approval_required",
+        data: { interruptId: "int-1", toolName: "other", allowedDecisions: ["reject"] },
+      },
+    ]);
+  });
+
+  it("maps a batched HITL interrupt and an interrupt without id to []", () => {
+    const batched = {
+      id: "int-1",
+      value: {
+        actionRequests: [{ name: "request_refund", args: { amount: 25000 } }],
+        reviewConfigs: [
+          { actionName: "request_refund", allowedDecisions: ["approve", "edit", "reject"] },
+        ],
+      },
+    };
+    const withoutId = {
+      value: {
+        type: "tool_approval",
+        tool_call_id: "call_1",
+        name: "request_refund",
+        args: {},
+        description: "",
+      },
+    };
+    expect(mapStreamChunk(["updates", { __interrupt__: [batched, withoutId] }])).toEqual([]);
   });
 
   it("maps a malformed __interrupt__ to []", () => {

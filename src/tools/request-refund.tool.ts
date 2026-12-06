@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import { type ToolRuntime, tool } from "langchain";
@@ -29,6 +30,8 @@ export interface RequestRefundToolDeps {
   untrustedToolNames: ReadonlySet<string>;
   /** `core.tracing.callbacks`: the workflow run gets the core tracer, never the default one. */
   callbacks: BaseCallbackHandler[];
+  /** `env.RECURSION_LIMIT`, like every agent, graph and workflow call (CODE_REVIEW.md). */
+  recursionLimit: number;
 }
 
 /**
@@ -49,6 +52,18 @@ function originalCallArgs(
   return undefined;
 }
 
+/**
+ * Id of the refund of one tool call. The tool call id comes from the model provider, and some
+ * providers repeat ids (`call_0`) across conversations, so the id also depends on the thread:
+ * `rf_` and 32 hex characters of SHA-256 of `<threadId>:<toolCallId>`. No secret is needed: the id
+ * only has to be unique and the same on a retry of the call, not unguessable. A run without a
+ * thread (no checkpointer, e.g. Studio or tests) uses the tool call id as it is.
+ */
+export function refundIdFor(threadId: string | undefined, toolCallId: string): string {
+  if (threadId === undefined || threadId === "") return toolCallId;
+  return `rf_${createHash("sha256").update(`${threadId}:${toolCallId}`).digest("hex").slice(0, 32)}`;
+}
+
 function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error
     ? signal.reason
@@ -60,7 +75,7 @@ function abortError(signal: AbortSignal): Error {
  * in the context (else `REFUND_REJECTED reason=FORBIDDEN` without the workflow), then an aborted
  * run signal (throws, nothing recorded: the lease may already be released), then the redacted
  * reason, then `approvedBy` from `refundNeedsApproval` on the original call arguments (`human`
- * when they are gone), then the workflow with `refundId` = the tool call id.
+ * when they are gone), then the workflow with `refundId` from `refundIdFor` (thread and tool call).
  */
 export function createRequestRefundTool(deps: RequestRefundToolDeps) {
   return tool(
@@ -80,17 +95,31 @@ export function createRequestRefundTool(deps: RequestRefundToolDeps) {
           policy: deps.policy,
           untrustedToolNames: deps.untrustedToolNames,
         });
+      const threadId: unknown = runtime.configurable?.thread_id;
+      const { requestId, tenantId, userIdHash } = context;
       const outcome = await deps.refundWorkflow.invoke(
         {
-          tenantId: context.tenantId,
+          tenantId,
           ticketId: input.ticketId,
-          refundId: runtime.toolCallId,
+          refundId: refundIdFor(
+            typeof threadId === "string" ? threadId : undefined,
+            runtime.toolCallId,
+          ),
           amountMinor: input.amountMinor,
           reason,
           approvedBy: needsApproval ? "human" : "auto",
-          actorIdHash: context.userIdHash,
+          actorIdHash: userIdHash,
         },
-        { callbacks: deps.callbacks, runName: "refund-workflow" },
+        // Tags and metadata as in `buildSupportRunConfig`: ids only, never the raw user id.
+        // No `signal` on purpose: an abort after this point must not cut the refund in the middle
+        // of its write; the signal was checked above, before anything was recorded.
+        {
+          callbacks: deps.callbacks,
+          runName: "refund-workflow",
+          tags: ["workflow:refund", `tenant:${tenantId}`],
+          metadata: { requestId, tenantId, userIdHash },
+          recursionLimit: deps.recursionLimit,
+        },
       );
       return outcome.status === "executed"
         ? `REFUND_EXECUTED remaining=${outcome.remainingMinor}`

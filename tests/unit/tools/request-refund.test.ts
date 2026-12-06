@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
@@ -8,7 +9,7 @@ import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { ROLES } from "../../../src/domain/identity.js";
 import type { RefundPolicy } from "../../../src/domain/refund.js";
-import { createRequestRefundTool } from "../../../src/tools/request-refund.tool.js";
+import { createRequestRefundTool, refundIdFor } from "../../../src/tools/request-refund.tool.js";
 import {
   type ToolContext,
   ToolContextSchema,
@@ -25,13 +26,14 @@ const ORDER = "Zwróć 50 zł za T-1001";
 const ARGS = { ticketId: "T-1001", amountMinor: 5000, reason: "Uszkodzony towar" };
 
 function setup() {
-  const tickets = new InMemoryTicketRepository(seedTickets("t1"));
   const audit = new InMemoryAuditLog();
+  const tickets = new InMemoryTicketRepository(seedTickets("t1"), audit);
   const refundWorkflow = createRefundWorkflow({
     tickets,
     audit,
     clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
     policy: POLICY,
+    onAuditError: () => {},
   });
   const invoke = vi.spyOn(refundWorkflow, "invoke");
   const tool = createRequestRefundTool({
@@ -39,6 +41,7 @@ function setup() {
     policy: POLICY,
     untrustedToolNames: new Set(),
     callbacks: [],
+    recursionLimit: 25,
   });
   const refunds = async () => (await tickets.findById("t1", "T-1001"))?.refunds ?? [];
   return { tool, tickets, audit, invoke, refunds };
@@ -79,6 +82,43 @@ describe("request_refund", () => {
       actorUserIdHash: TEST_IDENTITY.userIdHash,
       details: { refundId: "call_test", approvedBy: "auto", replay: false },
     });
+  });
+
+  it("derives the refund id from the thread and the tool call id", async () => {
+    const { tool, audit, refunds } = setup();
+    const message = await runToolViaAgent(tool, ARGS, undefined, {
+      userMessage: ORDER,
+      threadId: "conv:t1:h_x:c1",
+    });
+    expect(message.text).toBe("REFUND_EXECUTED remaining=20000");
+    const expected = `rf_${createHash("sha256").update("conv:t1:h_x:c1:call_test").digest("hex").slice(0, 32)}`;
+    expect(refundIdFor("conv:t1:h_x:c1", "call_test")).toBe(expected);
+    expect((await refunds())[0]?.id).toBe(expected);
+    expect((await audit.list("t1", "T-1001"))[0]?.details.refundId).toBe(expected);
+  });
+
+  it("gives the same tool call id in two threads two refund ids", () => {
+    expect(refundIdFor("conv:t1:h_x:c1", "call_0")).not.toBe(
+      refundIdFor("conv:t1:h_x:c2", "call_0"),
+    );
+    expect(refundIdFor(undefined, "call_0")).toBe("call_0");
+  });
+
+  it("passes tags, metadata with ids only and recursionLimit to the workflow, and no signal", async () => {
+    const { tool, invoke } = setup();
+    await runToolViaAgent(tool, ARGS, undefined, { userMessage: ORDER });
+    const options = invoke.mock.calls[0]?.[1];
+    expect(options).toMatchObject({
+      runName: "refund-workflow",
+      tags: ["workflow:refund", `tenant:${TEST_IDENTITY.tenantId}`],
+      metadata: {
+        requestId: TEST_REQUEST_ID,
+        tenantId: TEST_IDENTITY.tenantId,
+        userIdHash: TEST_IDENTITY.userIdHash,
+      },
+      recursionLimit: 25,
+    });
+    expect(options).not.toHaveProperty("signal");
   });
 
   it("records a refund without an employee order as approved by a human", async () => {
