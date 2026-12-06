@@ -38,7 +38,9 @@ Skrypt sprawdził każdy fragment w backtickach, który wygląda na ścieżkę (
 - README: 47 ścieżek i 41 nazw. Wszystkie nazwy dodane w S-06 istnieją. Nietrafione pozycje nie pochodzą z S-06:
   - nazwy z bibliotek: `modelRetryMiddleware`, `modelFallbackMiddleware`, `piiMiddleware`, `summarizationMiddleware`, `LastValue`, `checkpointSaver`;
   - ścieżki z innych repozytoriów: `langchainjs-app/…`, `production-ai-agent/…`;
-  - stary tekst z pierwszego commita (`e7f460c`): `src/container.ts`, `src/http/routes/chat.route.ts`, `src/memory/checkpointer.ts`, `utils/withBackoffRetry` i odnośnik do brakującego `docs/PORÓWNANIE-TRZECH-REPO.md`.
+  - stary tekst z pierwszego commita (`e7f460c`): `src/container.ts`, `src/http/routes/chat.route.ts`, `src/memory/checkpointer.ts`; `utils/withBackoffRetry` README wymienia celowo jako coś, czego w szablonie nie ma.
+
+  Skrypt zgłosił też `docs/PORÓWNANIE-TRZECH-REPO.md`, ale to fałszywy alarm: `git ls-files` zapisuje znaki spoza ASCII w postaci zakodowanej, więc porównanie nie trafiło. Plik istnieje.
 
 Wynik: zgodny dla treści z S-06. Stary tekst README to osobny dług dokumentacji.
 
