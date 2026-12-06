@@ -10,12 +10,14 @@ import type pg from "pg";
 import type { Logger } from "pino";
 import { InMemoryAuditLog } from "./adapters/in-memory-audit-log.js";
 import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store.js";
+import { InMemoryRateLimiter } from "./adapters/in-memory-rate-limiter.js";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
 import { InMemoryVectorIndex } from "./adapters/in-memory-vector-index.js";
 import { PgAuditLog } from "./adapters/pg-audit-log.js";
 import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
 import { PgIndexVersions } from "./adapters/pg-index-versions.js";
+import { PgRateLimiter } from "./adapters/pg-rate-limiter.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
 import { PgTicketRepository } from "./adapters/pg-ticket-repository.js";
 import { PgVectorIndex } from "./adapters/pg-vector-index.js";
@@ -47,6 +49,7 @@ import type { AuditLog } from "./ports/audit-log.js";
 import { type Clock, systemClock } from "./ports/clock.js";
 import type { IdempotencyStore } from "./ports/idempotency-store.js";
 import type { IndexVersions } from "./ports/index-versions.js";
+import type { RateLimiter } from "./ports/rate-limiter.js";
 import type { Retriever } from "./ports/retriever.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
@@ -77,6 +80,12 @@ export interface CorePorts {
    * `PERSISTENCE=postgres`, `InMemoryAuditLog` (lost on restart) with `memory`.
    */
   readonly audit: AuditLog;
+  /**
+   * Requests per user and minute of the model and graph endpoints: `PgRateLimiter` (table
+   * `rate_limits`, shared by instances) with `PERSISTENCE=postgres`, `InMemoryRateLimiter` on
+   * `clock` with `memory`.
+   */
+  readonly rateLimiter: RateLimiter;
   /** Time of audit entries: `systemClock` unless overridden. */
   readonly clock: Clock;
 }
@@ -152,6 +161,7 @@ export interface CoreOverrides {
   threadLease?: ThreadLease;
   idempotency?: IdempotencyStore;
   audit?: AuditLog;
+  rateLimiter?: RateLimiter;
   clock?: Clock;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
@@ -235,13 +245,15 @@ async function createPersistence(
   overrides: CoreOverrides,
   logger: Logger,
 ): Promise<{ ports: CorePorts; persistence: CorePersistence; owned: OwnedResources }> {
+  const clock = overrides.clock ?? systemClock;
   if (env.PERSISTENCE === "memory") {
     return {
       ports: {
         threadLease: overrides.threadLease ?? new InMemoryThreadLease(),
         idempotency: overrides.idempotency ?? new InMemoryIdempotencyStore(),
         audit: overrides.audit ?? new InMemoryAuditLog(),
-        clock: overrides.clock ?? systemClock,
+        rateLimiter: overrides.rateLimiter ?? new InMemoryRateLimiter(clock),
+        clock,
       },
       persistence: {
         pool: null,
@@ -285,7 +297,8 @@ async function createPersistence(
       threadLease: overrides.threadLease ?? new PgThreadLease(pool),
       idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
       audit: overrides.audit ?? new PgAuditLog(pool),
-      clock: overrides.clock ?? systemClock,
+      rateLimiter: overrides.rateLimiter ?? new PgRateLimiter(pool),
+      clock,
     },
     persistence: {
       pool,

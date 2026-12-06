@@ -59,6 +59,7 @@ describe("HTTP_STATUS", () => {
     IDEMPOTENCY_KEY_REUSED: 422,
     INVALID_DECISION: 422,
     RUN_LIMIT_EXCEEDED: 422,
+    RATE_LIMITED: 429,
     RUN_ABORTED: 499,
     INTERNAL: 500,
     UPSTREAM_UNAVAILABLE: 503,
@@ -66,8 +67,8 @@ describe("HTTP_STATUS", () => {
     RUN_TIMEOUT: 504,
   };
 
-  it("maps all 18 codes to the documented statuses", () => {
-    expect(Object.keys(HTTP_STATUS)).toHaveLength(18);
+  it("maps all 19 codes to the documented statuses", () => {
+    expect(Object.keys(HTTP_STATUS)).toHaveLength(19);
     expect(HTTP_STATUS).toEqual(table);
   });
 

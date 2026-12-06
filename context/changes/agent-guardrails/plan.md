@@ -431,8 +431,8 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Automated
 
-- [x] 2.1 Testy fazy 2 najpierw FAIL, potem PASS
-- [x] 2.2 Bramka typecheck, lint i test
+- [x] 2.1 Testy fazy 2 najpierw FAIL, potem PASS — 952d1cb
+- [x] 2.2 Bramka typecheck, lint i test — 952d1cb
 
 #### Manual
 
@@ -442,9 +442,9 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Automated
 
-- [ ] 3.1 Testy fazy 3 najpierw FAIL, potem PASS
-- [ ] 3.2 Bramka typecheck, lint i test
-- [ ] 3.3 Integracja z Postgresem
+- [x] 3.1 Testy fazy 3 najpierw FAIL, potem PASS
+- [x] 3.2 Bramka typecheck, lint i test
+- [x] 3.3 Integracja z Postgresem
 
 #### Manual
 

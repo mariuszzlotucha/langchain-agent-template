@@ -114,12 +114,25 @@ CREATE UNIQUE INDEX IF NOT EXISTS audit_events_triage_escalated_once
   },
 };
 
+/** Per-user rate limit (task 10.4): one row per key and minute, cleaned by `PgRateLimiter`. */
+const rateLimits: Migration = {
+  id: "006_rate_limits",
+  up() {
+    return `
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key text NOT NULL, window_start timestamptz NOT NULL, hits integer NOT NULL, PRIMARY KEY (key, window_start));
+CREATE INDEX IF NOT EXISTS rate_limits_window_start ON rate_limits (window_start);
+`;
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   appTables,
   indexVersions,
   idempotencyCreatedAt,
   ticketsRefunds,
   auditEvents,
+  rateLimits,
 ];
 
 /**

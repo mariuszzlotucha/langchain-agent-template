@@ -37,6 +37,13 @@ function toResponseError(exception: unknown): AppError {
   return toAppError(exception);
 }
 
+/** Seconds of `Retry-After`: only RATE_LIMITED with a positive integer `details.retryAfterSeconds`. */
+function retryAfterSeconds({ code, details }: AppError): number | undefined {
+  if (code !== "RATE_LIMITED") return undefined;
+  const value = details?.retryAfterSeconds;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
 /** Every error, from Nest or from the core, ends as `{ error: { code, message, requestId } }`. */
 @Catch()
 export class AppExceptionFilter implements ExceptionFilter {
@@ -70,6 +77,8 @@ export class AppExceptionFilter implements ExceptionFilter {
       // `details` (e.g. capped `paths` from ZodValidationPipe) go to the log only.
       this.logger.log({ code, details, requestId }, "request rejected", AppExceptionFilter.name);
     }
+    const retryAfter = retryAfterSeconds(appError);
+    if (retryAfter !== undefined) res.setHeader("Retry-After", String(retryAfter));
     // `details` stay out of the body: they may echo input keys.
     res.status(httpStatus).json({ error: { code, message, requestId } });
   }

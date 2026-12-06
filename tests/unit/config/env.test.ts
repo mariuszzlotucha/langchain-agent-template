@@ -114,6 +114,16 @@ describe("loadEnv", () => {
     expect(() => loadEnv({ ...base, APPROVAL_TTL_HOURS: value })).toThrow(message),
   );
 
+  it("defaults RATE_LIMIT_PER_MINUTE to 20", () =>
+    expect(loadEnv(base).RATE_LIMIT_PER_MINUTE).toBe(20));
+
+  it.each([
+    ["0", /RATE_LIMIT_PER_MINUTE: must be >= 1/],
+    ["10001", /RATE_LIMIT_PER_MINUTE: must be <= 10000/],
+  ])("rejects RATE_LIMIT_PER_MINUTE=%s", (value, message) =>
+    expect(() => loadEnv({ ...base, RATE_LIMIT_PER_MINUTE: value })).toThrow(message),
+  );
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),

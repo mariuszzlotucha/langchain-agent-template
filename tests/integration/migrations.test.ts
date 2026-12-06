@@ -11,6 +11,7 @@ const ALL = [
   "003_idempotency_created_at",
   "004_tickets_refunds",
   "005_audit_events",
+  "006_rate_limits",
 ];
 
 async function embeddingTypmod(pool: pg.Pool): Promise<number | undefined> {

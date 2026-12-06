@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Req,
+  UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
 import type { Request } from "express";
@@ -14,6 +15,7 @@ import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
+import { RateLimitGuard } from "../common/rate-limit/rate-limit.guard.js";
 import { type ResumeBody, resumeBodySchema, type TriageResult, ticketIdSchema } from "./dto.js";
 import { TriageService } from "./triage.service.js";
 
@@ -24,6 +26,7 @@ export class TriageController {
   /** Triage of one ticket: a draft reply, an escalation waiting for a lead, or `skipped`/`not_found`. */
   @Post(":ticketId/triage")
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
   async triage(
     @Param("ticketId", new ZodValidationPipe(ticketIdSchema)) ticketId: string,
     @Req() req: Request,
@@ -36,6 +39,7 @@ export class TriageController {
   /** A lead assigns an escalated ticket; required `idempotency-key`, a repeat gets the same response. */
   @Post(":ticketId/triage/resume")
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
   @UseInterceptors(IdempotencyInterceptor)
   async resume(
     @Param("ticketId", new ZodValidationPipe(ticketIdSchema)) ticketId: string,

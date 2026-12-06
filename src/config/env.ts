@@ -137,6 +137,8 @@ export const envSchema = z
     REFUND_MAX_AMOUNT_MINOR: variable(int(1, PG_INT_MAX).default(100000)),
     // A pending approval older than this many hours expires: a decision on it rejects the call.
     APPROVAL_TTL_HOURS: variable(int(1, 8760).default(168)),
+    // Requests per user and minute to endpoints that run the model or a graph; more get 429.
+    RATE_LIMIT_PER_MINUTE: variable(int(1, 10000).default(20)),
     // Triage of a ticket in one of these categories or priorities ends with escalation.
     TRIAGE_ESCALATE_CATEGORIES: variable(csvEnum(TRIAGE_CATEGORIES, "refund")),
     TRIAGE_ESCALATE_PRIORITIES: variable(csvEnum(TRIAGE_PRIORITIES, "high,urgent")),

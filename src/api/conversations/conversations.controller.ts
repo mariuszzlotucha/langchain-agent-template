@@ -9,6 +9,7 @@ import {
   Post,
   Req,
   Res,
+  UseGuards,
   UseInterceptors,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
@@ -17,6 +18,7 @@ import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
+import { RateLimitGuard } from "../common/rate-limit/rate-limit.guard.js";
 import { CORE } from "../tokens.js";
 import { ApprovalsService } from "./approvals.service.js";
 import { ConversationsService } from "./conversations.service.js";
@@ -49,6 +51,7 @@ export class ConversationsController {
    * stream. Errors thrown before the stream opens (400, 403, 409) reach `AppExceptionFilter` as JSON.
    */
   @Post(":conversationId/messages")
+  @UseGuards(RateLimitGuard)
   async sendMessage(
     @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,
     @Body() body: unknown,
@@ -73,6 +76,7 @@ export class ConversationsController {
   /** A decision on a waiting tool call; required `idempotency-key`, a repeat gets the same response. */
   @Post(":conversationId/approvals/:interruptId")
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
   @UseInterceptors(IdempotencyInterceptor)
   async decide(
     @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,

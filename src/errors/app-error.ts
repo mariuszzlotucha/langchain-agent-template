@@ -16,6 +16,7 @@ export type AppErrorCode =
   | "IDEMPOTENCY_KEY_REUSED"
   | "INVALID_DECISION"
   | "RUN_LIMIT_EXCEEDED"
+  | "RATE_LIMITED"
   | "RUN_ABORTED"
   | "INTERNAL"
   | "UPSTREAM_UNAVAILABLE"
@@ -36,6 +37,8 @@ export const HTTP_STATUS: Readonly<Record<AppErrorCode, number>> = Object.freeze
   IDEMPOTENCY_KEY_REUSED: 422,
   INVALID_DECISION: 422,
   RUN_LIMIT_EXCEEDED: 422,
+  // `details.retryAfterSeconds` becomes the `Retry-After` header (AppExceptionFilter).
+  RATE_LIMITED: 429,
   // Non-standard (nginx "client closed request").
   RUN_ABORTED: 499,
   INTERNAL: 500,
