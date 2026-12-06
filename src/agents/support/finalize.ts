@@ -1,4 +1,4 @@
-import { AIMessage, type BaseMessage, HumanMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import {
   type CitationWarning,
   collectThreadSources,
@@ -7,9 +7,17 @@ import {
   validateCitations,
 } from "../../retrieval/citations.js";
 import type { SourceRef } from "../../tools/search-knowledge-base.tool.js";
+import { TOOL_NAMES } from "../../tools/tool-names.js";
+import { isEmployeeMessage } from "./refund-approval.js";
 import { SUPPORT_ANSWER_MAX_CHARS, type SupportAnswer } from "./support.schema.js";
 
-export type AnswerWarning = "NO_STRUCTURED_RESPONSE" | CitationWarning | "NO_RELEVANT_CONTEXT";
+export type AnswerWarning =
+  | "NO_STRUCTURED_RESPONSE"
+  | CitationWarning
+  | "NO_RELEVANT_CONTEXT"
+  | "TOOL_CALL_LIMIT"
+  | "ANSWER_WITHOUT_TOOL_RESULT"
+  | "UNBACKED_REFUND_CLAIM";
 
 export interface FinalAnswer {
   answer: string;
@@ -22,6 +30,82 @@ export interface FinalAnswer {
 export const FALLBACK_ANSWER_TEXT =
   "Nie udało się przygotować odpowiedzi. Spróbuj ponownie lub poproś o kontakt z konsultantem.";
 
+/** The answer after a turn that ended on a failed or blocked tool call (task 11.24). */
+export const TOOL_LIMIT_ANSWER_TEXT =
+  "Ta operacja nie została wykonana. Sprawa wymaga ręcznej weryfikacji przez konsultanta.";
+
+/** An answer that says a refund was made (task 11.26); it needs `REFUND_EXECUTED` in the turn. */
+export const REFUND_CLAIM_REGEX =
+  /zwrot\s+(został\s+)?(wykonany|zrealizowany)|zwróciłem|zwrócono|pieniądze\s+(zostały\s+)?zwrócone/i;
+
+/** Messages of the current turn: after the last employee message (a summary is not one). */
+function currentTurn(messages: readonly BaseMessage[]): readonly BaseMessage[] {
+  return messages.slice(messages.findLastIndex(isEmployeeMessage) + 1);
+}
+
+/**
+ * The turn ended on a failed tool call (`status: "error"`), for example one blocked by a tool call
+ * limit or a rejected approval. AI messages with no text and no tool calls after it are skipped: the
+ * model is called once more after a blocked call and may answer with nothing.
+ */
+function endedOnToolError(turn: readonly BaseMessage[]): boolean {
+  const last = turn.findLast(
+    (message) =>
+      !(
+        AIMessage.isInstance(message) &&
+        message.text.trim() === "" &&
+        (message.tool_calls ?? []).length === 0
+      ),
+  );
+  return ToolMessage.isInstance(last) && last.status === "error";
+}
+
+/** A `get_ticket` call of the turn without its result: the answer is not backed by the ticket (T26). */
+function ticketCallWithoutResult(turn: readonly BaseMessage[]): boolean {
+  const answered = new Set(
+    turn.flatMap((message) => (ToolMessage.isInstance(message) ? [message.tool_call_id] : [])),
+  );
+  return turn.some(
+    (message) =>
+      AIMessage.isInstance(message) &&
+      (message.tool_calls ?? []).some(
+        (call) =>
+          call.name === TOOL_NAMES.getTicket && (call.id === undefined || !answered.has(call.id)),
+      ),
+  );
+}
+
+/**
+ * A line that starts with `REFUND_EXECUTED`. After an edit, HITL puts its notice before the tool
+ * output, so the output starts on a later line. The notice quotes the arguments as JSON, which
+ * escapes line breaks, so model text cannot start a line.
+ */
+const REFUND_EXECUTED_LINE = /^REFUND_EXECUTED/m;
+
+/** The answer claims a refund, but no `request_refund` result of the turn is `REFUND_EXECUTED`. */
+function unbackedRefundClaim(answer: string, turn: readonly BaseMessage[]): boolean {
+  if (!REFUND_CLAIM_REGEX.test(answer)) return false;
+  return !turn.some(
+    (message) =>
+      ToolMessage.isInstance(message) &&
+      message.name === TOOL_NAMES.requestRefund &&
+      REFUND_EXECUTED_LINE.test(message.text),
+  );
+}
+
+/**
+ * Checks of the answer against the turn that set `needsHuman`: a `get_ticket` call without a
+ * result (`ANSWER_WITHOUT_TOOL_RESULT`) and a refund claim without `REFUND_EXECUTED`
+ * (`UNBACKED_REFUND_CLAIM`).
+ */
+function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): FinalAnswer {
+  const extra: AnswerWarning[] = [];
+  if (ticketCallWithoutResult(turn)) extra.push("ANSWER_WITHOUT_TOOL_RESULT");
+  if (unbackedRefundClaim(answer.answer, turn)) extra.push("UNBACKED_REFUND_CLAIM");
+  if (extra.length === 0) return answer;
+  return { ...answer, needsHuman: true, warnings: [...answer.warnings, ...extra] };
+}
+
 /**
  * The answer for the client. With `support_answer` its citations are checked against the sources
  * of the whole thread (ids are unique in it, task 11.2); `MISSING_CITATIONS` looks only at the
@@ -29,12 +113,23 @@ export const FALLBACK_ANSWER_TEXT =
  * (`NO_RELEVANT_CONTEXT`, answer without citations) set `needsHuman`, otherwise the model does.
  * Without `support_answer` it falls back to the text of the last AIMessage of this turn (after the
  * last HumanMessage), cut to `SUPPORT_ANSWER_MAX_CHARS`, and without that text to
- * `FALLBACK_ANSWER_TEXT` with `needsHuman: true`; such an answer has no citations.
+ * `FALLBACK_ANSWER_TEXT` with `needsHuman: true`; such an answer has no citations. A turn that
+ * ended on a failed tool call gives `TOOL_LIMIT_ANSWER_TEXT` with `TOOL_CALL_LIMIT` instead.
+ * Either answer then gets the checks of the current turn (after the last employee message):
+ * `ANSWER_WITHOUT_TOOL_RESULT` and `UNBACKED_REFUND_CLAIM`, both with `needsHuman: true`.
  */
 export function finalizeSupportAnswer(state: {
   messages: readonly BaseMessage[];
   structuredResponse?: SupportAnswer | undefined;
 }): FinalAnswer {
+  const turn = currentTurn(state.messages);
+  return withTurnChecks(answerOf(state, turn), turn);
+}
+
+function answerOf(
+  state: { messages: readonly BaseMessage[]; structuredResponse?: SupportAnswer | undefined },
+  turn: readonly BaseMessage[],
+): FinalAnswer {
   const noContext = turnSearchOutcome(state.messages) === "no_context";
   const structured = state.structuredResponse;
   if (structured) {
@@ -49,6 +144,14 @@ export function finalizeSupportAnswer(state: {
       citations,
       needsHuman: structured.needsHuman || warnings.length > 0 || contextMissing,
       warnings: contextMissing ? [...warnings, "NO_RELEVANT_CONTEXT"] : warnings,
+    };
+  }
+  if (endedOnToolError(turn)) {
+    return {
+      answer: TOOL_LIMIT_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"],
     };
   }
   const warnings: AnswerWarning[] = noContext

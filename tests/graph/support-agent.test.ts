@@ -6,10 +6,14 @@ import {
   ToolMessage,
 } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
-import { MemorySaver } from "@langchain/langgraph";
+import { Command, MemorySaver } from "@langchain/langgraph";
+import { MiddlewareError } from "langchain";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { InMemoryAuditLog } from "../../src/adapters/in-memory-audit-log.js";
 import { InMemoryTicketRepository } from "../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../src/adapters/seed-tickets.js";
+import { getPendingApprovals } from "../../src/agents/support/approvals.js";
 import { finalizeSupportAnswer } from "../../src/agents/support/finalize.js";
 import { streamSupportAgent } from "../../src/agents/support/stream.js";
 import { createSupportAgent } from "../../src/agents/support/support.agent.js";
@@ -26,7 +30,9 @@ import { collectTurnSources } from "../../src/retrieval/citations.js";
 import { createMultiQueryTransform } from "../../src/retrieval/query-transforms.js";
 import { createRetriever } from "../../src/retrieval/retriever.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
+import { createRefundWorkflow } from "../../src/workflows/refund.workflow.js";
 import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
+import { FixedClock } from "../fakes/fixed-clock.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { staticRetriever } from "../support/kb-retriever.js";
 import { TEST_CONTEXT } from "../support/test-identity.js";
@@ -73,7 +79,8 @@ describe("support agent", () => {
   });
 
   // Pins langchain 1.6.10 behaviour: a reply that calls get_ticket and support_answer together ends
-  // the run with that answer, and get_ticket never runs. Only the prompt guards against it (T26).
+  // the run with that answer, and get_ticket never runs. The prompt guards against it, and
+  // finalizeSupportAnswer marks such an answer ANSWER_WITHOUT_TOOL_RESULT with needsHuman (T26).
   it("ends with support_answer and skips get_ticket when the model calls both in one reply", async () => {
     const repo = tickets();
     const findById = vi.fn(repo.findById.bind(repo));
@@ -98,8 +105,8 @@ describe("support agent", () => {
     expect(finalizeSupportAnswer(result)).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
-      needsHuman: false,
-      warnings: [],
+      needsHuman: true,
+      warnings: ["ANSWER_WITHOUT_TOOL_RESULT"],
     });
     expect(model.callCount).toBe(1);
     expect(findById).not.toHaveBeenCalled();
@@ -523,6 +530,239 @@ describe("support agent with the knowledge base", () => {
       citations: [ZWROTY],
       needsHuman: false,
       warnings: [],
+    });
+  });
+});
+
+const REFUND_POLICY = { autoApproveLimitMinor: 10000, maxAmountMinor: 100000 };
+
+const refundCall = (id: string, amountMinor: number, ticketId = "T-1001") => ({
+  name: TOOL_NAMES.requestRefund,
+  args: { ticketId, amountMinor, reason: "Uszkodzony towar" },
+  id,
+});
+
+/** `conversationAgent` as the core builds it: request_refund behind HITL, with a MemorySaver. */
+function refundSetup(model: ReturnType<typeof fakeModel>) {
+  const repo = tickets();
+  const audit = new InMemoryAuditLog();
+  const refundWorkflow = createRefundWorkflow({
+    tickets: repo,
+    audit,
+    clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
+    policy: REFUND_POLICY,
+  });
+  const agent = createSupportAgent({
+    model,
+    tickets: repo,
+    retriever: staticRetriever(),
+    checkpointer: new MemorySaver(),
+    refund: { refundWorkflow, policy: REFUND_POLICY, untrustedToolNames: new Set(), callbacks: [] },
+  });
+  const config = { configurable: { thread_id: "c1" }, context: TEST_CONTEXT };
+  const refunds = async () => (await repo.findById("t1", "T-1001"))?.refunds ?? [];
+  const pending = () => getPendingApprovals(agent, config);
+  const resume = (interruptId: string, decision: Record<string, unknown>) =>
+    agent.invoke(new Command({ resume: { [interruptId]: decision } }), config);
+  return { agent, audit, config, refunds, pending, resume };
+}
+
+async function onlyPending(pending: () => ReturnType<typeof getPendingApprovals>) {
+  const approvals = await pending();
+  expect(approvals).toHaveLength(1);
+  const [approval] = approvals;
+  if (approval === undefined) throw new Error("no pending approval");
+  return approval;
+}
+
+describe("support agent with request_refund behind HITL", () => {
+  it("executes a refund the employee ordered below the limit without an interrupt", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 5000)])
+      .respondWithTools([answerWith("Zwrot został wykonany.", [])]);
+    const { agent, config, refunds, audit } = refundSetup(model);
+
+    const result = await agent.invoke(userSays("Zwróć 50 zł za T-1001"), config);
+
+    expect(result.__interrupt__).toBeUndefined();
+    expect(await refunds()).toEqual([
+      expect.objectContaining({ id: "r1", amountMinor: 5000, approvedBy: "auto" }),
+    ]);
+    const message = result.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(message?.text).toBe("REFUND_EXECUTED remaining=20000");
+    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+    expect((await audit.list("t1", "T-1001")).map((entry) => entry.type)).toEqual([
+      "refund.executed",
+    ]);
+  });
+
+  // The workflow runs inside the tools task, on the agent's checkpointer (namespace `tools:<task id>`).
+  // Each tool call is its own task, so a later refund in the thread never replays an earlier one.
+  it("executes two ordered refunds in two turns of one thread", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 5000)])
+      .respondWithTools([answerWith("Gotowe.", [], "a1")])
+      .respondWithTools([refundCall("r2", 6000)])
+      .respondWithTools([answerWith("Gotowe.", [], "a2")]);
+    const { agent, config, refunds } = refundSetup(model);
+
+    await agent.invoke(userSays("Zwróć 50 zł za T-1001"), config);
+    const second = await agent.invoke(userSays("Zwróć 60 zł za T-1001"), config);
+
+    expect((await refunds()).map((refund) => [refund.id, refund.amountMinor])).toEqual([
+      ["r1", 5000],
+      ["r2", 6000],
+    ]);
+    const message = second.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r2",
+    );
+    expect(message?.text).toBe("REFUND_EXECUTED remaining=14000");
+  });
+
+  it("[RF16] waits for a decision on a refund below the limit the employee did not order", async () => {
+    const model = fakeModel().respondWithTools([refundCall("r1", 5000)]);
+    const { agent, config, refunds, pending } = refundSetup(model);
+
+    const result = await agent.invoke(userSays("Obsłuż T-1001"), config);
+
+    expect(result.__interrupt__).toHaveLength(1);
+    expect((await onlyPending(pending)).description).toContain(
+      "Źródło: brak polecenia pracownika z tą kwotą i ticketem.",
+    );
+    expect(await refunds()).toEqual([]);
+  });
+
+  it("executes an edited amount as approved by a human", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 25000)])
+      .respondWithTools([answerWith("Zwrot został wykonany.", [])]);
+    const { agent, config, refunds, pending, resume } = refundSetup(model);
+
+    const first = await agent.invoke(userSays("Zwróć 50 zł za T-1001"), config);
+    expect(first.__interrupt__).toHaveLength(1);
+    const approval = await onlyPending(pending);
+
+    const result = await resume(approval.interruptId, {
+      type: "edit",
+      edited_action: {
+        name: TOOL_NAMES.requestRefund,
+        args: { ticketId: "T-1001", amountMinor: 5000, reason: "Uszkodzony towar" },
+      },
+    });
+
+    expect(await refunds()).toEqual([
+      expect.objectContaining({ id: "r1", amountMinor: 5000, approvedBy: "human" }),
+    ]);
+    const message = result.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(message?.text).toMatch(/\nREFUND_EXECUTED remaining=20000$/);
+    expect(finalizeSupportAnswer(result).warnings).toEqual([]);
+    expect(await pending()).toEqual([]);
+  });
+
+  it("waits for approval above the limit and executes exactly one refund after approve", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 25000)])
+      .respondWithTools([answerWith("Zwrot został wykonany.", [])]);
+    const { agent, config, refunds, pending, resume, audit } = refundSetup(model);
+
+    const first = await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+
+    expect(first.__interrupt__).toHaveLength(1);
+    const approval = await onlyPending(pending);
+    expect(approval).toMatchObject({
+      toolName: TOOL_NAMES.requestRefund,
+      args: { ticketId: "T-1001", amountMinor: 25000, reason: "Uszkodzony towar" },
+      allowedDecisions: ["approve", "edit", "reject"],
+    });
+    expect(approval.description.split("\n")[0]).toBe("Zwrot 250,00 zł dla T-1001.");
+    expect(await refunds()).toEqual([]);
+
+    const result = await resume(approval.interruptId, { type: "approve" });
+
+    expect(await refunds()).toEqual([
+      expect.objectContaining({ id: "r1", amountMinor: 25000, approvedBy: "human" }),
+    ]);
+    expect(await pending()).toEqual([]);
+    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+
+    // A repeated resume finds nothing waiting (ustalenie 4) and runs neither the tool nor the model.
+    await resume(approval.interruptId, { type: "approve" });
+    expect(await refunds()).toHaveLength(1);
+    expect(model.callCount).toBe(2);
+    expect((await audit.list("t1", "T-1001")).map((entry) => entry.type)).toEqual([
+      "refund.executed",
+    ]);
+  });
+
+  it("refuses an edit to amountMinor 0 and keeps the approval waiting", async () => {
+    const model = fakeModel().respondWithTools([refundCall("r1", 25000)]);
+    const { agent, config, refunds, pending, resume } = refundSetup(model);
+    await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+    const approval = await onlyPending(pending);
+
+    const error = await resume(approval.interruptId, {
+      type: "edit",
+      edited_action: {
+        name: TOOL_NAMES.requestRefund,
+        args: { ticketId: "T-1001", amountMinor: 0, reason: "Uszkodzony towar" },
+      },
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(MiddlewareError);
+    expect((error as MiddlewareError).cause).toBeInstanceOf(z.core.$ZodError);
+    expect((await onlyPending(pending)).interruptId).toBe(approval.interruptId);
+    expect(await refunds()).toEqual([]);
+  });
+
+  it("blocks a second refund after a rejection in the same run, and asks again in the next run", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 25000)])
+      .respondWithTools([refundCall("r2", 25000)])
+      .respond(new AIMessage(""))
+      .respondWithTools([refundCall("r3", 25000)]);
+    const { agent, config, refunds, pending, resume } = refundSetup(model);
+    await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+    const approval = await onlyPending(pending);
+
+    const result = await resume(approval.interruptId, { type: "reject" });
+
+    const second = result.messages.find(
+      (m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "r2",
+    );
+    expect(second?.status).toBe("error");
+    expect(result.__interrupt__).toBeUndefined();
+    expect(await pending()).toEqual([]);
+    expect(await refunds()).toEqual([]);
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"],
+    });
+
+    const next = await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+
+    expect(next.__interrupt__).toHaveLength(1);
+    expect((await onlyPending(pending)).args).toMatchObject({ amountMinor: 25000 });
+  });
+
+  it("flags an answer that claims a refund after REFUND_REJECTED", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 5000, "T-1002")])
+      .respondWithTools([answerWith("Zwrot został wykonany.", [])]);
+    const { agent, config } = refundSetup(model);
+
+    const result = await agent.invoke(userSays("Zwróć 50 zł za T-1002"), config);
+
+    const message = result.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(message?.text).toBe("REFUND_REJECTED reason=TICKET_NOT_REFUNDABLE");
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      needsHuman: true,
+      warnings: ["UNBACKED_REFUND_CLAIM"],
     });
   });
 });

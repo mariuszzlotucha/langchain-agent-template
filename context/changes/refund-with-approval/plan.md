@@ -616,16 +616,16 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [x] 3.1 Testy workflow (RF19, RF20), predykatu, kontekstu i narzędzia przechodzą: `npm test`
-- [x] 3.2 Test architektury przechodzi bez wyjątków dla nowych plików: `npm test`
-- [x] 3.3 Typy i lint: `npm run typecheck && npm run lint`
+- [x] 3.1 Testy workflow (RF19, RF20), predykatu, kontekstu i narzędzia przechodzą: `npm test` — fc260f0
+- [x] 3.2 Test architektury przechodzi bez wyjątków dla nowych plików: `npm test` — fc260f0
+- [x] 3.3 Typy i lint: `npm run typecheck && npm run lint` — fc260f0
 
 ### Phase 4: HITL w agencie
 
 #### Automated
 
-- [ ] 4.1 Testy grafu, polityki, opisu, `approvals`, `finalize`, stosu i zgodności fixture'ów przechodzą: `npm test`
-- [ ] 4.2 Typy i lint: `npm run typecheck && npm run lint`
+- [x] 4.1 Testy grafu, polityki, opisu, `approvals`, `finalize`, stosu i zgodności fixture'ów przechodzą: `npm test`
+- [x] 4.2 Typy i lint: `npm run typecheck && npm run lint`
 
 ### Phase 5: API decyzji
 

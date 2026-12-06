@@ -125,7 +125,10 @@ export interface Core {
    * `configurable.thread_id` and throws without it (ustalenie 70).
    */
   readonly supportAgent: SupportAgent;
-  /** Agent of the conversation stream: the same model, tools and middleware, with the checkpointer. */
+  /**
+   * Agent of the conversation stream: the same model, tools and middleware, with the checkpointer,
+   * plus `request_refund` behind `humanInTheLoopMiddleware` (ADR 0004).
+   */
   readonly conversationAgent: SupportAgent;
   /**
    * Ticket triage graph on `models.utility` (classification and draft), the retriever, the audit
@@ -366,6 +369,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       tickets,
       retriever,
       checkpointer: persistence.checkpointer,
+      // MCP tools do not exist yet (task 11.15), so no tool output is untrusted.
+      refund: {
+        refundWorkflow,
+        policy: refundPolicy,
+        untrustedToolNames: new Set(),
+        callbacks: tracing.callbacks,
+      },
     });
     triageGraph = createTicketTriageGraph({
       tickets,
