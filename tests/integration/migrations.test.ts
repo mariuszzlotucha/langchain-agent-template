@@ -5,7 +5,12 @@ import { createPgPool, setupDatabase } from "../../src/memory/postgres.js";
 import { createTestDatabase } from "./support/postgres.js";
 
 const EMBEDDING_DIMENSIONS = 1536;
-const ALL = ["001_app_tables", "002_index_versions", "003_idempotency_created_at"];
+const ALL = [
+  "001_app_tables",
+  "002_index_versions",
+  "003_idempotency_created_at",
+  "004_tickets_refunds",
+];
 
 async function embeddingTypmod(pool: pg.Pool): Promise<number | undefined> {
   const { rows } = await pool.query<{ atttypmod: number }>(
@@ -108,6 +113,16 @@ describe("runMigrations", () => {
     );
     expect(rows).toHaveLength(1);
     expect(rows[0]?.indexdef).toContain("(created_at)");
+  });
+
+  it("004 creates tickets and ticket_refunds", async () => {
+    await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS });
+
+    const { rows } = await pool.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables
+       WHERE table_name IN ('tickets', 'ticket_refunds') ORDER BY table_name`,
+    );
+    expect(rows.map((row) => row.table_name)).toEqual(["ticket_refunds", "tickets"]);
   });
 
   it("applies each migration once when two runs race", async () => {

@@ -51,10 +51,14 @@ async function toolMessageOf(
 }
 
 const seeded = () => new InMemoryTicketRepository(seedTickets("t1"));
+const notUsed = async (): Promise<never> => {
+  throw new Error("not used");
+};
 const failing: TicketRepository = {
   findById: async () => {
     throw new Error(SECRET);
   },
+  recordRefund: notUsed,
 };
 
 describe("toolErrorSanitizerMiddleware", () => {
@@ -109,6 +113,7 @@ describe("toolErrorSanitizerMiddleware", () => {
         calls++;
         return null;
       },
+      recordRefund: notUsed,
     };
     await runGetTicket(counting, { ticketId: "T-1001" }, {}).catch(() => undefined);
     expect(calls).toBe(0);

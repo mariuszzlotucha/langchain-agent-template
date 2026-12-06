@@ -602,6 +602,9 @@ describe("askSupportAgent", () => {
         findById: async () => {
           throw new Error(`db password=${key} at /srv/app`);
         },
+        recordRefund: async (): Promise<never> => {
+          throw new Error("not used");
+        },
       };
       const model = fakeModel().respond(askTicket("c1")).respond(finalAnswer("Nie mogę sprawdzić"));
       const { logger, lines } = memoryLogger("debug");
