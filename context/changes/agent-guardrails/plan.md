@@ -425,7 +425,7 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Manual
 
-- [ ] 1.3 Zły klucz z fallbackiem i bez: odpowiedź zapasowa albo czysty błąd
+- [x] 1.3 Zły klucz z fallbackiem i bez: odpowiedź zapasowa albo czysty błąd — reviews/manual-checks.md
 
 ### Phase 2: Redakcja PII
 
@@ -436,7 +436,7 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Manual
 
-- [ ] 2.3 Prawdziwy model nie widzi e-maila ani telefonu
+- [x] 2.3 Prawdziwy model nie widzi e-maila ani telefonu — reviews/manual-checks.md
 
 ### Phase 3: Limit żądań
 
@@ -448,7 +448,7 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Manual
 
-- [ ] 3.4 curl: 429 z Retry-After na Postgresie
+- [x] 3.4 curl: 429 z Retry-After na Postgresie — reviews/manual-checks.md
 
 ### Phase 4: Model zagrożeń i dokumenty
 
@@ -459,4 +459,4 @@ Wyniki z poleceniami i odpowiedziami zapisz w `context/changes/agent-guardrails/
 
 #### Manual
 
-- [ ] 4.3 Przegląd THREAT-MODEL względem kodu
+- [x] 4.3 Przegląd THREAT-MODEL względem kodu — reviews/manual-checks.md

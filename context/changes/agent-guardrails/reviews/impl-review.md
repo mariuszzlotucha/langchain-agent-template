@@ -148,4 +148,4 @@ Zgodność z planem: brak DRIFT i MISSING. EXTRA (nieszkodliwe): guard rzuca zwy
 - **Location**: context/changes/agent-guardrails/plan.md (Progress 1.3, 2.3, 3.4, 4.3)
 - **Detail**: Według `context/foundation/lessons.md` wiersze Manual robi Claude na gałęzi zmiany przed przeglądem i PR. Lokalny `.env` ma `MODEL_TIMEOUT_MS=60000` i `RECURSION_LIMIT=25`, które po zmianie blokują start albo każde wywołanie narzędzia.
 - **Fix**: Po triage wykonaj Manual Testing Steps planu, zapisz wyniki w `context/changes/agent-guardrails/reviews/manual-checks.md` i odhacz wiersze przed PR.
-- **Decision**: FIX NOW — sprawdzenia ręczne po poprawkach, wyniki w `reviews/manual-checks.md`.
+- **Decision**: FIXED — sprawdzenia ręczne 1.3, 2.3, 3.4 i 4.3 wykonane, wyniki w `reviews/manual-checks.md`.
