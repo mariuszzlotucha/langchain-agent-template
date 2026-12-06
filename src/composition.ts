@@ -381,6 +381,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
         policy: refundPolicy,
         untrustedToolNames: new Set(),
         callbacks: tracing.callbacks,
+        recursionLimit: env.RECURSION_LIMIT,
       },
     });
     triageGraph = createTicketTriageGraph({

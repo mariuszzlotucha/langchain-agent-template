@@ -559,7 +559,13 @@ function refundSetup(model: ReturnType<typeof fakeModel>) {
     tickets: repo,
     retriever: staticRetriever(),
     checkpointer: new MemorySaver(),
-    refund: { refundWorkflow, policy: REFUND_POLICY, untrustedToolNames: new Set(), callbacks: [] },
+    refund: {
+      refundWorkflow,
+      policy: REFUND_POLICY,
+      untrustedToolNames: new Set(),
+      callbacks: [],
+      recursionLimit: 25,
+    },
   });
   const config = { configurable: { thread_id: "c1" }, context: TEST_CONTEXT };
   const refunds = async () => (await repo.findById("t1", "T-1001"))?.refunds ?? [];

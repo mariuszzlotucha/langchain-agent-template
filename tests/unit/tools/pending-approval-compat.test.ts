@@ -45,7 +45,13 @@ function agentTools() {
   return createSupportTools({
     tickets,
     retriever: staticRetriever(),
-    refund: { refundWorkflow, policy, untrustedToolNames: new Set(), callbacks: [] },
+    refund: {
+      refundWorkflow,
+      policy,
+      untrustedToolNames: new Set(),
+      callbacks: [],
+      recursionLimit: 25,
+    },
   });
 }
 

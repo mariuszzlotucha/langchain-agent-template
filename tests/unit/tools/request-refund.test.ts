@@ -34,6 +34,7 @@ function setup() {
     policy: POLICY,
     untrustedToolNames: new Set(),
     callbacks: [],
+    recursionLimit: 25,
   });
   const refunds = async () => (await tickets.findById("t1", "T-1001"))?.refunds ?? [];
   return { tool, tickets, audit, invoke, refunds };
@@ -96,7 +97,7 @@ describe("request_refund", () => {
     expect(refundIdFor(undefined, "call_0")).toBe("call_0");
   });
 
-  it("passes tags and metadata with ids only to the workflow, and no signal", async () => {
+  it("passes tags, metadata with ids only and recursionLimit to the workflow, and no signal", async () => {
     const { tool, invoke } = setup();
     await runToolViaAgent(tool, ARGS, undefined, { userMessage: ORDER });
     const options = invoke.mock.calls[0]?.[1];
@@ -108,6 +109,7 @@ describe("request_refund", () => {
         tenantId: TEST_IDENTITY.tenantId,
         userIdHash: TEST_IDENTITY.userIdHash,
       },
+      recursionLimit: 25,
     });
     expect(options).not.toHaveProperty("signal");
   });

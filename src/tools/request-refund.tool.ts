@@ -30,6 +30,8 @@ export interface RequestRefundToolDeps {
   untrustedToolNames: ReadonlySet<string>;
   /** `core.tracing.callbacks`: the workflow run gets the core tracer, never the default one. */
   callbacks: BaseCallbackHandler[];
+  /** `env.RECURSION_LIMIT`, like every agent, graph and workflow call (CODE_REVIEW.md). */
+  recursionLimit: number;
 }
 
 /**
@@ -116,6 +118,7 @@ export function createRequestRefundTool(deps: RequestRefundToolDeps) {
           runName: "refund-workflow",
           tags: ["workflow:refund", `tenant:${tenantId}`],
           metadata: { requestId, tenantId, userIdHash },
+          recursionLimit: deps.recursionLimit,
         },
       );
       return outcome.status === "executed"
