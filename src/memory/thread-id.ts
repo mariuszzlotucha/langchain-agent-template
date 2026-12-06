@@ -21,4 +21,8 @@ export const threadIds = {
   ): string {
     return `conv:${identity.tenantId}:${identity.userIdHash}:${assertIdSegment("conversationId", conversationId)}`;
   },
+  /** `triage:<tenantId>:<ticketId>`: checkpointer thread and lease of one ticket's triage. */
+  triage(tenantId: string, ticketId: string): string {
+    return `triage:${assertIdSegment("tenantId", tenantId)}:${assertIdSegment("ticketId", ticketId)}`;
+  },
 };

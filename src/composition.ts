@@ -8,6 +8,7 @@ import {
 } from "@langchain/langgraph";
 import type pg from "pg";
 import type { Logger } from "pino";
+import { InMemoryAuditLog } from "./adapters/in-memory-audit-log.js";
 import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
@@ -37,6 +38,8 @@ import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
+import type { AuditLog } from "./ports/audit-log.js";
+import { type Clock, systemClock } from "./ports/clock.js";
 import type { IdempotencyStore } from "./ports/idempotency-store.js";
 import type { IndexVersions } from "./ports/index-versions.js";
 import type { Retriever } from "./ports/retriever.js";
@@ -63,6 +66,13 @@ export interface CorePorts {
   readonly threadLease: ThreadLease;
   /** `Idempotency-Key` entries: `PgIdempotencyStore` with `PERSISTENCE=postgres`. */
   readonly idempotency: IdempotencyStore;
+  /**
+   * Audit entries of human decisions: `InMemoryAuditLog` with both `PERSISTENCE` values until
+   * S-06 adds a Postgres adapter, so entries are lost on restart for now.
+   */
+  readonly audit: AuditLog;
+  /** Time of audit entries: `systemClock` unless overridden. */
+  readonly clock: Clock;
 }
 
 /**
@@ -123,6 +133,8 @@ export interface CoreOverrides {
   tickets?: TicketRepository;
   threadLease?: ThreadLease;
   idempotency?: IdempotencyStore;
+  audit?: AuditLog;
+  clock?: Clock;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
   vectorIndex?: VectorIndex;
@@ -210,6 +222,8 @@ async function createPersistence(
       ports: {
         threadLease: overrides.threadLease ?? new InMemoryThreadLease(),
         idempotency: overrides.idempotency ?? new InMemoryIdempotencyStore(),
+        audit: overrides.audit ?? new InMemoryAuditLog(),
+        clock: overrides.clock ?? systemClock,
       },
       persistence: {
         pool: null,
@@ -252,6 +266,9 @@ async function createPersistence(
     ports: {
       threadLease: overrides.threadLease ?? new PgThreadLease(pool),
       idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
+      // In memory until S-06 adds a Postgres audit adapter.
+      audit: overrides.audit ?? new InMemoryAuditLog(),
+      clock: overrides.clock ?? systemClock,
     },
     persistence: {
       pool,

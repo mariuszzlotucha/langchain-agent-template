@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRIAGE_CATEGORIES, TRIAGE_PRIORITIES } from "../domain/triage.js";
 import { ID_SEGMENT } from "../memory/thread-id.js";
 import { isModelProvider, MODEL_PROVIDERS, type ModelProvider } from "../models/providers.js";
 import { INDEX_VERSION_PATTERN } from "../retrieval/index-version.js";
@@ -17,6 +18,25 @@ const int = (min: number, max?: number) => {
   const schema = z.coerce.number().int().min(min);
   return max === undefined ? schema : schema.max(max);
 };
+/**
+ * Comma-separated list of `values`, e.g. `"refund, billing"`: each item trimmed and checked,
+ * repeats dropped. The issue message lists the allowed values, never the input.
+ */
+const csvEnum = <const T extends readonly [string, ...string[]]>(values: T, fallback: string) =>
+  z
+    .string()
+    .default(fallback)
+    .transform((raw, ctx) => {
+      const items = z.array(z.enum(values)).safeParse(raw.split(",").map((item) => item.trim()));
+      if (!items.success) {
+        ctx.addIssue({
+          code: "custom",
+          message: `must be a comma-separated list of ${values.join(", ")}`,
+        });
+        return z.NEVER;
+      }
+      return [...new Set(items.data)];
+    });
 const model = () => z.string().regex(MODEL_PATTERN);
 const secret = () => z.string().min(32);
 // z.coerce.boolean() would turn "false" into true.
@@ -105,6 +125,9 @@ export const envSchema = z
     RETRIEVAL_MIN_SCORE: variable(z.coerce.number().min(0).max(1).default(0.3)),
     REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0).default(10000)),
     REFUND_MAX_AMOUNT_MINOR: variable(int(1).default(100000)),
+    // Triage of a ticket in one of these categories or priorities ends with escalation.
+    TRIAGE_ESCALATE_CATEGORIES: variable(csvEnum(TRIAGE_CATEGORIES, "refund")),
+    TRIAGE_ESCALATE_PRIORITIES: variable(csvEnum(TRIAGE_PRIORITIES, "high,urgent")),
     // Tenant of the seed tickets in the in-memory ticket repository.
     // A request with another x-tenant-id does not see them.
     SEED_TENANT_ID: variable(z.string().regex(ID_SEGMENT).default("t1")),

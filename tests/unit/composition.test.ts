@@ -2,6 +2,7 @@ import { fakeModel } from "@langchain/core/testing";
 import { InMemoryStore, MemorySaver } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { InMemoryAuditLog } from "../../src/adapters/in-memory-audit-log.js";
 import { InMemoryIdempotencyStore } from "../../src/adapters/in-memory-idempotency-store.js";
 import { InMemoryThreadLease } from "../../src/adapters/in-memory-thread-lease.js";
 import { InMemoryVectorIndex } from "../../src/adapters/in-memory-vector-index.js";
@@ -11,9 +12,11 @@ import { PgVectorIndex } from "../../src/adapters/pg-vector-index.js";
 import { createCore } from "../../src/composition.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
+import { systemClock } from "../../src/ports/clock.js";
 import type { ThreadLease } from "../../src/ports/thread-lease.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
+import { FixedClock } from "../fakes/fixed-clock.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { testEnv } from "../support/test-env.js";
 
@@ -213,6 +216,23 @@ describe("createCore", () => {
     expect(core.persistence.pool).toBeNull();
     expect(core.ports.threadLease).toBeInstanceOf(InMemoryThreadLease);
     expect(core.ports.idempotency).toBeInstanceOf(InMemoryIdempotencyStore);
+    expect(core.ports.audit).toBeInstanceOf(InMemoryAuditLog);
+    expect(core.ports.clock).toBe(systemClock);
+    await core.close();
+  });
+
+  it("puts the audit and clock overrides into core.ports", async () => {
+    const model = fakeModel();
+    const audit = new InMemoryAuditLog();
+    const clock = new FixedClock();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      audit,
+      clock,
+    });
+    expect(core.ports.audit).toBe(audit);
+    expect(core.ports.clock).toBe(clock);
     await core.close();
   });
 
@@ -308,6 +328,8 @@ describe("createCore", () => {
       expect(core.conversationAgent.graph.checkpointer).toBe(core.persistence.checkpointer);
       expect(core.ports.threadLease).toBeInstanceOf(PgThreadLease);
       expect(core.ports.idempotency).toBeInstanceOf(PgIdempotencyStore);
+      // In memory until S-06.
+      expect(core.ports.audit).toBeInstanceOf(InMemoryAuditLog);
       expect(core.vectorIndex).toBeInstanceOf(PgVectorIndex);
       expect(fakes.events).toEqual(["store.start"]);
       await core.close();
