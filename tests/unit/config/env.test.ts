@@ -97,6 +97,21 @@ describe("loadEnv", () => {
         loadEnv({ ...base, TRIAGE_ESCALATE_CATEGORIES: "" }).TRIAGE_ESCALATE_CATEGORIES,
       ).toEqual(["refund"]));
 
+    it("turns escalation by category or priority off with none", () => {
+      const env = loadEnv({
+        ...base,
+        TRIAGE_ESCALATE_CATEGORIES: "none",
+        TRIAGE_ESCALATE_PRIORITIES: " none ",
+      });
+      expect(env.TRIAGE_ESCALATE_CATEGORIES).toEqual([]);
+      expect(env.TRIAGE_ESCALATE_PRIORITIES).toEqual([]);
+    });
+
+    it("rejects none mixed with values", () =>
+      expect(() => loadEnv({ ...base, TRIAGE_ESCALATE_CATEGORIES: "none,refund" })).toThrow(
+        /TRIAGE_ESCALATE_CATEGORIES/,
+      ));
+
     it("parses a list, trims items and drops repeats", () =>
       expect(
         loadEnv({ ...base, TRIAGE_ESCALATE_CATEGORIES: "refund, billing,refund" })
@@ -112,7 +127,7 @@ describe("loadEnv", () => {
       }
       expect(error).toBeInstanceOf(ConfigError);
       expect((error as ConfigError).issues).toEqual([
-        "TRIAGE_ESCALATE_CATEGORIES: must be a comma-separated list of billing, technical, refund, other",
+        "TRIAGE_ESCALATE_CATEGORIES: must be none or a comma-separated list of billing, technical, refund, other",
       ]);
       expect((error as ConfigError).message).not.toContain("secret_value");
     });

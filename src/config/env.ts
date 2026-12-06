@@ -20,18 +20,20 @@ const int = (min: number, max?: number) => {
 };
 /**
  * Comma-separated list of `values`, e.g. `"refund, billing"`: each item trimmed and checked,
- * repeats dropped. The issue message lists the allowed values, never the input.
+ * repeats dropped. `none` gives an empty list: an empty string means "not set" (`variable`), so
+ * it cannot turn the list off. The issue message lists the allowed values, never the input.
  */
 const csvEnum = <const T extends readonly [string, ...string[]]>(values: T, fallback: string) =>
   z
     .string()
     .default(fallback)
     .transform((raw, ctx) => {
+      if (raw.trim() === "none") return [];
       const items = z.array(z.enum(values)).safeParse(raw.split(",").map((item) => item.trim()));
       if (!items.success) {
         ctx.addIssue({
           code: "custom",
-          message: `must be a comma-separated list of ${values.join(", ")}`,
+          message: `must be none or a comma-separated list of ${values.join(", ")}`,
         });
         return z.NEVER;
       }

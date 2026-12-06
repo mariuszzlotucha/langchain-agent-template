@@ -279,6 +279,21 @@ describe("ticket triage graph", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
+  it("re-triage after a run that failed in classify finishes the new run", async () => {
+    const checkpointer = new MemorySaver();
+    const failing = sequencedModel([new Error("upstream down")]);
+    const a = setup({ checkpointer, classifyModel: failing.model });
+    await expect(a.graph.invoke(input(), config())).rejects.toThrow("upstream down");
+    expect((await a.graph.getState(config())).next).toEqual(["classify"]);
+
+    const b = setup({ checkpointer, classifyModel: classified("refund") });
+    const result = await b.graph.invoke(input(), config());
+
+    expect(interruptValue(result)).toMatchObject({ reason: "policy" as EscalationReason });
+    const { values } = await b.graph.getState(config());
+    expect(values).toMatchObject({ category: "refund", ticket: { id: "T-1001" } });
+  });
+
   it("accepts a long rationale, which the node does not use", async () => {
     const classifyModel = fakeModel().structuredResponse({
       category: "billing",
