@@ -29,6 +29,7 @@ import type { ScoredChunk } from "../../src/ports/vector-index.js";
 import { collectTurnSources } from "../../src/retrieval/citations.js";
 import { createMultiQueryTransform } from "../../src/retrieval/query-transforms.js";
 import { createRetriever } from "../../src/retrieval/retriever.js";
+import { refundIdFor } from "../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { createRefundWorkflow } from "../../src/workflows/refund.workflow.js";
 import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
@@ -544,13 +545,14 @@ const refundCall = (id: string, amountMinor: number, ticketId = "T-1001") => ({
 
 /** `conversationAgent` as the core builds it: request_refund behind HITL, with a MemorySaver. */
 function refundSetup(model: ReturnType<typeof fakeModel>) {
-  const repo = tickets();
   const audit = new InMemoryAuditLog();
+  const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
   const refundWorkflow = createRefundWorkflow({
     tickets: repo,
     audit,
     clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
     policy: REFUND_POLICY,
+    onAuditError: () => {},
   });
   const agent = createSupportAgent({
     model,
@@ -586,7 +588,11 @@ describe("support agent with request_refund behind HITL", () => {
 
     expect(result.__interrupt__).toBeUndefined();
     expect(await refunds()).toEqual([
-      expect.objectContaining({ id: "r1", amountMinor: 5000, approvedBy: "auto" }),
+      expect.objectContaining({
+        id: refundIdFor("c1", "r1"),
+        amountMinor: 5000,
+        approvedBy: "auto",
+      }),
     ]);
     const message = result.messages.find(
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
@@ -612,8 +618,8 @@ describe("support agent with request_refund behind HITL", () => {
     const second = await agent.invoke(userSays("Zwróć 60 zł za T-1001"), config);
 
     expect((await refunds()).map((refund) => [refund.id, refund.amountMinor])).toEqual([
-      ["r1", 5000],
-      ["r2", 6000],
+      [refundIdFor("c1", "r1"), 5000],
+      [refundIdFor("c1", "r2"), 6000],
     ]);
     const message = second.messages.find(
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r2",
@@ -653,7 +659,11 @@ describe("support agent with request_refund behind HITL", () => {
     });
 
     expect(await refunds()).toEqual([
-      expect.objectContaining({ id: "r1", amountMinor: 5000, approvedBy: "human" }),
+      expect.objectContaining({
+        id: refundIdFor("c1", "r1"),
+        amountMinor: 5000,
+        approvedBy: "human",
+      }),
     ]);
     const message = result.messages.find(
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
@@ -684,7 +694,11 @@ describe("support agent with request_refund behind HITL", () => {
     const result = await resume(approval.interruptId, { type: "approve" });
 
     expect(await refunds()).toEqual([
-      expect.objectContaining({ id: "r1", amountMinor: 25000, approvedBy: "human" }),
+      expect.objectContaining({
+        id: refundIdFor("c1", "r1"),
+        amountMinor: 25000,
+        approvedBy: "human",
+      }),
     ]);
     expect(await pending()).toEqual([]);
     expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });

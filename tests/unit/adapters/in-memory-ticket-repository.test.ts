@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
+import { InMemoryAuditLog } from "../../../src/adapters/in-memory-audit-log.js";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { remainingRefundableMinor } from "../../../src/domain/ticket.js";
+import type { AuditEntry, AuditLog } from "../../../src/ports/audit-log.js";
 import { describeTicketRepositoryContract } from "../../support/contracts/ticket-repository.contract.js";
 
 const repo = () => new InMemoryTicketRepository(seedTickets("t1"));
 
-describeTicketRepositoryContract("InMemoryTicketRepository", async () => repo());
+describeTicketRepositoryContract("InMemoryTicketRepository", async () => {
+  const audit = new InMemoryAuditLog();
+  return { tickets: new InMemoryTicketRepository(seedTickets("t1"), audit), audit };
+});
 
 describe("InMemoryTicketRepository", () => {
   it("finds a seeded ticket in its tenant", async () => {
@@ -54,6 +59,58 @@ describe("InMemoryTicketRepository", () => {
 
     const stored = await tickets.findById("t1", "T-1001");
     expect(stored?.refunds.map((r) => r.amountMinor)).toEqual([5000]);
+  });
+});
+
+describe("InMemoryTicketRepository with an audit log", () => {
+  const POLICY = { autoApproveLimitMinor: 10000, maxAmountMinor: 100000 };
+  const refund = {
+    id: "call_1",
+    amountMinor: 5000,
+    reason: "Uszkodzony towar",
+    approvedBy: "auto" as const,
+    createdAt: new Date("2026-11-05T12:00:00.000Z"),
+  };
+  const entry = (): AuditEntry => ({
+    type: "refund.executed",
+    tenantId: "t1",
+    actorUserIdHash: "h_0123456789abcdef0123456789abcdef",
+    subjectId: "T-1001",
+    details: { refundId: "call_1" },
+    at: new Date("2026-11-05T12:00:00.000Z"),
+  });
+
+  it("records nothing when the audit append throws, and keeps working after it", async () => {
+    let fail = true;
+    const recorded = new InMemoryAuditLog();
+    const audit: AuditLog = {
+      append: async (e) => {
+        if (fail) throw new Error("audit write failed");
+        await recorded.append(e);
+      },
+      list: (tenantId, subjectId) => recorded.list(tenantId, subjectId),
+    };
+    const tickets = new InMemoryTicketRepository(seedTickets("t1"), audit);
+
+    await expect(tickets.recordRefund("t1", "T-1001", refund, POLICY, entry)).rejects.toThrow(
+      "audit write failed",
+    );
+    expect((await tickets.findById("t1", "T-1001"))?.refunds).toEqual([]);
+
+    fail = false;
+    expect(await tickets.recordRefund("t1", "T-1001", refund, POLICY, entry)).toMatchObject({
+      status: "recorded",
+      alreadyRecorded: false,
+    });
+    expect(await recorded.list("t1", "T-1001")).toHaveLength(1);
+  });
+
+  it("throws and records nothing for an entry without an audit log", async () => {
+    const tickets = repo();
+    await expect(tickets.recordRefund("t1", "T-1001", refund, POLICY, entry)).rejects.toThrow(
+      /no audit log/,
+    );
+    expect((await tickets.findById("t1", "T-1001"))?.refunds).toEqual([]);
   });
 });
 

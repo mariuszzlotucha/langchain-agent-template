@@ -264,6 +264,32 @@ describe("finalizeSupportAnswer: tool call limit (task 11.24)", () => {
       }),
     ).toEqual(limitAnswer));
 
+  it("gives the fixed text with TOOL_ERROR when the turn ends on another failed tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult("r2", "TOOL_ERROR: the tool failed", "error"),
+        ],
+      }),
+    ).toEqual({ ...limitAnswer, warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_ERROR"] }));
+
+  it("gives TOOL_CALL_LIMIT for the limit message that names the tool", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r2"),
+          refundResult(
+            "r2",
+            "Tool call limit exceeded. Do not call 'request_refund' again.",
+            "error",
+          ),
+        ],
+      }),
+    ).toEqual(limitAnswer));
+
   it("skips an empty model reply after the failed tool call", () =>
     expect(
       finalizeSupportAnswer({

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { getPendingApprovals, toPendingApprovals } from "../../../src/agents/support/approvals.js";
+import {
+  getPendingApprovals,
+  type PendingApproval,
+  redactApprovalForView,
+  toPendingApprovals,
+} from "../../../src/agents/support/approvals.js";
 
 const refundInterrupt = (id: string) => ({
   id,
@@ -62,5 +67,37 @@ describe("getPendingApprovals", () => {
     );
     expect(approvals.map((approval) => approval.interruptId)).toEqual(["i1"]);
     expect(configs).toEqual([{ configurable: { thread_id: "c1" } }]);
+  });
+});
+
+describe("redactApprovalForView", () => {
+  const approval = (args: Record<string, unknown>): PendingApproval => ({
+    interruptId: "i1",
+    toolName: "request_refund",
+    args,
+    description: "Zwrot 250,00 zł dla T-1001.",
+    allowedDecisions: ["approve", "edit", "reject"],
+  });
+
+  it("redacts a text reason and keeps the other arguments", () => {
+    const original = approval({
+      ticketId: "T-1001",
+      amountMinor: 25000,
+      reason: "Klient jan@example.com, tel. 600 100 200",
+    });
+    const view = redactApprovalForView(original);
+    expect(view.args).toEqual({
+      ticketId: "T-1001",
+      amountMinor: 25000,
+      reason: expect.not.stringContaining("jan@example.com"),
+    });
+    expect(view.args.reason).toContain("[EMAIL]");
+    // The original stays unredacted: the decision merges edits over it.
+    expect(original.args.reason).toContain("jan@example.com");
+  });
+
+  it("returns an approval without a text reason unchanged", () => {
+    const original = approval({ ticketId: "T-1001", amountMinor: 25000 });
+    expect(redactApprovalForView(original)).toBe(original);
   });
 });

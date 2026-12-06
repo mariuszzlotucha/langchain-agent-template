@@ -5,7 +5,9 @@ import { defaultRejectMessage } from "../../../src/agents/support/approval-polic
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import type { CoreOverrides } from "../../../src/composition.js";
 import { ROLES } from "../../../src/domain/identity.js";
+import { threadIds } from "../../../src/memory/thread-id.js";
 import type { LeaseHandle, ThreadLease } from "../../../src/ports/thread-lease.js";
+import { refundIdFor } from "../../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
@@ -32,6 +34,9 @@ type ConversationBody = {
 const TENANT = TEST_IDENTITY.tenantId;
 const CONVERSATION = "c1";
 const REFUND_MESSAGE = "Zwróć 250 zł dla T-1001, podwójne obciążenie";
+
+/** The refund id of tool call `r1` in the conversation thread (`refundIdFor`). */
+const REFUND_ID = refundIdFor(threadIds.conversation(TEST_IDENTITY, CONVERSATION), "r1");
 
 const agentOnly = () => authHeaders({ roles: [ROLES.supportAgent] });
 const approver = () => authHeaders({ roles: [ROLES.supportAgent, ROLES.refundApprove] });
@@ -178,7 +183,7 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       final: { answer: "Zwrot został wykonany.", citations: [], needsHuman: false, warnings: [] },
     });
     expect(await refunds()).toEqual([
-      expect.objectContaining({ id: "r1", amountMinor: 25000, approvedBy: "human" }),
+      expect.objectContaining({ id: REFUND_ID, amountMinor: 25000, approvedBy: "human" }),
     ]);
     const entries = await audit();
     expect(entries.map((entry) => entry.type)).toEqual(["refund.executed", "approval.decided"]);
@@ -265,7 +270,7 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ status: "completed" });
     expect(await refunds()).toEqual([
-      expect.objectContaining({ id: "r1", amountMinor: 15000, approvedBy: "human" }),
+      expect.objectContaining({ id: REFUND_ID, amountMinor: 15000, approvedBy: "human" }),
     ]);
     expect((await audit()).at(-1)?.details).toMatchObject({
       decision: "edit",
@@ -276,11 +281,12 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
   });
 
   it.each([
-    ["another ticketId", { ticketId: "T-1003" }],
-    ["amountMinor 0", { amountMinor: 0 }],
+    ["another ticketId", { ticketId: "T-1003" }, ["ticketId"]],
+    // Passes the DTO (min 1) but not the tool's schema (min 5): refused by HITL on resume.
+    ["a reason of 3 characters", { reason: "abc" }, ["reason"]],
   ])(
-    "answers 422 INVALID_DECISION to an edit with %s and keeps the approval waiting",
-    async (_case, args) => {
+    "answers 422 INVALID_DECISION to an edit with %s, keeps the approval waiting and audits only the argument names",
+    async (_case, args, rejectedArgs) => {
       await start();
       const interruptId = await proposeRefund();
       const calls = model.callCount;
@@ -294,15 +300,67 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       ]);
       expect(await refunds()).toEqual([]);
       expect(model.callCount).toBe(calls);
-      expect((await audit()).map((entry) => entry.details)).toEqual([
-        expect.objectContaining({
-          decision: "edit",
-          outcome: "invalid",
-          editedArgs: expect.objectContaining(args),
-        }),
+      const entries = await audit();
+      expect(entries.map((entry) => entry.details)).toEqual([
+        expect.objectContaining({ decision: "edit", outcome: "invalid", rejectedArgs }),
       ]);
+      expect(entries[0]?.details).not.toHaveProperty("editedArgs");
+      expect(JSON.stringify(entries[0]?.details)).not.toContain(Object.values(args)[0]);
     },
   );
+
+  it.each([
+    ["an unknown key", { iban: "PL61109010140000071219812874" }],
+    ["amountMinor 0", { amountMinor: 0 }],
+    ["a reason over 300 characters", { reason: "x".repeat(301) }],
+  ])("answers 400 to an edit with %s, before any audit entry", async (_case, args) => {
+    await start();
+    const interruptId = await proposeRefund();
+
+    const res = await decide(interruptId, { type: "edit", args }, "key-edit-400");
+
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("VALIDATION_FAILED");
+    expect(await pendingApprovals()).toHaveLength(1);
+    expect(await audit()).toEqual([]);
+  });
+
+  it("audits a resume that ends with an error as failed with errorCode; the refund stays", async () => {
+    await start();
+    const interruptId = await proposeRefund();
+    model.respond(new Error("provider down"));
+
+    const res = await decide(interruptId, { type: "approve" }, "key-failed-1");
+
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    const { code } = ((await res.json()) as ErrorBody).error;
+    expect(await refunds()).toHaveLength(1);
+    const decided = (await audit()).filter((entry) => entry.type === "approval.decided");
+    expect(decided.map((entry) => entry.details)).toEqual([
+      expect.objectContaining({ decision: "approve", outcome: "failed", errorCode: code }),
+    ]);
+  });
+
+  // `awaiting_approval` uses the same `redactApprovalForView` (tests/unit/agents/approvals.test.ts):
+  // with one `request_refund` per run, a decision cannot lead to a second approval in the API.
+  it("redacts args.reason in the conversation view", async () => {
+    await start();
+    model.respondWithTools([
+      {
+        ...refundCall(25000),
+        args: { ticketId: "T-1001", amountMinor: 25000, reason: "Klient jan@example.com zwrot" },
+      },
+    ]);
+    expect((await send(REFUND_MESSAGE)).status).toBe(200);
+
+    const [pending] = await pendingApprovals();
+
+    expect(pending?.args).toEqual({
+      ticketId: "T-1001",
+      amountMinor: 25000,
+      reason: "Klient [EMAIL] zwrot",
+    });
+  });
 
   it("[RF2] replays the same key without the model and answers a new key 409 NO_PENDING_APPROVAL", async () => {
     await start();

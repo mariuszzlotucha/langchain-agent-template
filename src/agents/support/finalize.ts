@@ -16,6 +16,7 @@ export type AnswerWarning =
   | CitationWarning
   | "NO_RELEVANT_CONTEXT"
   | "TOOL_CALL_LIMIT"
+  | "TOOL_ERROR"
   | "ANSWER_WITHOUT_TOOL_RESULT"
   | "UNBACKED_REFUND_CLAIM";
 
@@ -44,11 +45,19 @@ function currentTurn(messages: readonly BaseMessage[]): readonly BaseMessage[] {
 }
 
 /**
- * The turn ended on a failed tool call (`status: "error"`), for example one blocked by a tool call
- * limit or a rejected approval. AI messages with no text and no tool calls after it are skipped: the
+ * Start of the error `ToolMessage` that `toolCallLimitMiddleware` puts in place of a blocked call
+ * (`buildToolMessageContent` in `langchain/dist/agents/middleware/toolCallLimit.js`), with or
+ * without a tool name after it.
+ */
+const TOOL_CALL_LIMIT_TEXT = "Tool call limit exceeded.";
+
+/**
+ * The failed tool call (`status: "error"`) the turn ended on, or `undefined`: a call blocked by a
+ * tool call limit gives `TOOL_CALL_LIMIT`, any other failed call (a tool error, a rejected
+ * approval) `TOOL_ERROR`. AI messages with no text and no tool calls after it are skipped: the
  * model is called once more after a blocked call and may answer with nothing.
  */
-function endedOnToolError(turn: readonly BaseMessage[]): boolean {
+function endingToolError(turn: readonly BaseMessage[]): AnswerWarning | undefined {
   const last = turn.findLast(
     (message) =>
       !(
@@ -57,7 +66,8 @@ function endedOnToolError(turn: readonly BaseMessage[]): boolean {
         (message.tool_calls ?? []).length === 0
       ),
   );
-  return ToolMessage.isInstance(last) && last.status === "error";
+  if (!ToolMessage.isInstance(last) || last.status !== "error") return undefined;
+  return last.text.startsWith(TOOL_CALL_LIMIT_TEXT) ? "TOOL_CALL_LIMIT" : "TOOL_ERROR";
 }
 
 /** A `get_ticket` call of the turn without its result: the answer is not backed by the ticket (T26). */
@@ -114,7 +124,8 @@ function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): Fina
  * Without `support_answer` it falls back to the text of the last AIMessage of this turn (after the
  * last HumanMessage), cut to `SUPPORT_ANSWER_MAX_CHARS`, and without that text to
  * `FALLBACK_ANSWER_TEXT` with `needsHuman: true`; such an answer has no citations. A turn that
- * ended on a failed tool call gives `TOOL_LIMIT_ANSWER_TEXT` with `TOOL_CALL_LIMIT` instead.
+ * ended on a failed tool call gives `TOOL_LIMIT_ANSWER_TEXT` instead, with `TOOL_CALL_LIMIT` when
+ * the tool call limit blocked the call and `TOOL_ERROR` for any other failed call.
  * Either answer then gets the checks of the current turn (after the last employee message):
  * `ANSWER_WITHOUT_TOOL_RESULT` and `UNBACKED_REFUND_CLAIM`, both with `needsHuman: true`.
  */
@@ -146,12 +157,13 @@ function answerOf(
       warnings: contextMissing ? [...warnings, "NO_RELEVANT_CONTEXT"] : warnings,
     };
   }
-  if (endedOnToolError(turn)) {
+  const toolError = endingToolError(turn);
+  if (toolError !== undefined) {
     return {
       answer: TOOL_LIMIT_ANSWER_TEXT,
       citations: [],
       needsHuman: true,
-      warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"],
+      warnings: ["NO_STRUCTURED_RESPONSE", toolError],
     };
   }
   const warnings: AnswerWarning[] = noContext

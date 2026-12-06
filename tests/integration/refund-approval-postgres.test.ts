@@ -15,6 +15,7 @@ import { type Identity, ROLES } from "../../src/domain/identity.js";
 import { setupDatabase } from "../../src/memory/postgres.js";
 import { threadIds } from "../../src/memory/thread-id.js";
 import { createLogger } from "../../src/observability/logger.js";
+import { refundIdFor } from "../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { testEnv } from "../support/test-env.js";
 import { TEST_CONTEXT, TEST_IDENTITY, TEST_REQUEST_ID } from "../support/test-identity.js";
@@ -124,7 +125,9 @@ describe("a refund approval across a core restart with PERSISTENCE=postgres", ()
     const refunds = await pool.query<{ id: string; amount_minor: number; approved_by: string }>(
       "SELECT id, amount_minor, approved_by FROM ticket_refunds WHERE ticket_id = 'T-1001'",
     );
-    expect(refunds.rows).toEqual([{ id: "r-restart", amount_minor: 25000, approved_by: "human" }]);
+    expect(refunds.rows).toEqual([
+      { id: refundIdFor(threadId, "r-restart"), amount_minor: 25000, approved_by: "human" },
+    ]);
     const audit = await pool.query<{ type: string; decision: string | null }>(
       "SELECT type, details->>'decision' AS decision FROM audit_events WHERE subject_id = 'T-1001' ORDER BY id",
     );

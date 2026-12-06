@@ -12,7 +12,9 @@ export type RefundRejectionReason =
   | "TICKET_NOT_REFUNDABLE"
   | "EXCEEDS_REMAINING"
   | "EXCEEDS_MAX_AMOUNT"
-  | "INVALID_AMOUNT";
+  | "INVALID_AMOUNT"
+  /** A refund with the same id is already on the ticket, with another amount: not a retry. */
+  | "REFUND_ID_CONFLICT";
 
 export type RefundEvaluation = { ok: true } | { ok: false; reason: RefundRejectionReason };
 
@@ -47,4 +49,25 @@ export function requiresHumanApproval(amountMinor: number, policy: RefundPolicy)
 /** A new ticket with `refund` appended; `ticket` stays unchanged. Does not check the rules. */
 export function applyRefund(ticket: Ticket, refund: Refund): Ticket {
   return { ...ticket, refunds: [...ticket.refunds, refund] };
+}
+
+/**
+ * A refund with `refundId` already on the ticket: `replay` when its amount is `amountMinor` (a
+ * retry of the same call), `conflict` when it is not (the id was reused for another refund).
+ */
+export type StoredRefundMatch =
+  | { kind: "new" }
+  | { kind: "replay"; stored: Refund }
+  | { kind: "conflict"; stored: Refund };
+
+export function matchStoredRefund(
+  ticket: Ticket,
+  refundId: string,
+  amountMinor: number,
+): StoredRefundMatch {
+  const stored = ticket.refunds.find((refund) => refund.id === refundId);
+  if (stored === undefined) return { kind: "new" };
+  return stored.amountMinor === amountMinor
+    ? { kind: "replay", stored }
+    : { kind: "conflict", stored };
 }

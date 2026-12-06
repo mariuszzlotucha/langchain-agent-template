@@ -157,7 +157,7 @@ Zmienne zwrotów (kwoty w groszach, 1 zł = 100):
 - `REFUND_AUTO_APPROVE_LIMIT_MINOR`, domyślnie `10000`: zwrot do tej kwoty wykonuje się bez zatwierdzenia, ale tylko wtedy, gdy pracownik sam podał kwotę i ticket (sekcja 1.4).
 - `REFUND_MAX_AMOUNT_MINOR`, domyślnie `100000`: większego zwrotu nie zapisze nikt, także po zatwierdzeniu (`EXCEEDS_MAX_AMOUNT`).
 
-Aplikacja nie wystartuje, gdy limit automatycznego zwrotu jest większy niż maksimum.
+Aplikacja nie wystartuje, gdy limit automatycznego zwrotu jest większy niż maksimum albo gdy któraś z tych wartości przekracza `2147483647` (kolumny `integer` w Postgresie).
 
 ### 1.2. Wersje indeksu
 
@@ -237,7 +237,7 @@ curl -s localhost:3000/v1/conversations/c1 \
   -H "x-user-roles: support:agent"
 ```
 
-Wynik to `{ "conversationId", "messages", "pendingApprovals": [{ "interruptId", "toolName", "args", "description", "allowedDecisions", "ticketNow": { "status", "remainingMinor" } }] }`. `description` opisuje ticket w chwili propozycji, a `ticketNow` w chwili odczytu. Rozmowa bez zapisanego stanu daje `404 NOT_FOUND`.
+Wynik to `{ "conversationId", "messages", "pendingApprovals": [{ "interruptId", "toolName", "args", "description", "allowedDecisions", "ticketNow": { "status", "remainingMinor" } }] }`. `description` opisuje ticket w chwili propozycji, a `ticketNow` w chwili odczytu. `args.reason` jest zredagowany (`redactText`), także w odpowiedzi `awaiting_approval`. Rozmowa bez zapisanego stanu daje `404 NOT_FOUND`.
 
 Decyzja wymaga nagłówka `idempotency-key`:
 
@@ -256,14 +256,14 @@ curl -s -X POST localhost:3000/v1/conversations/c1/approvals/<interruptId> \
 
 - Wynik: `{ "status": "completed", "final" }` albo `{ "status": "awaiting_approval", "approvals" }`, gdy bieg czeka na kolejną decyzję.
 - Decyzję podejmuje właściciel rozmowy, bo `thread_id` zawiera tenant i hash użytkownika. Kto może podjąć którą decyzję, mówi `APPROVAL_POLICY` (`src/agents/support/approval-policy.ts`). Bez `refund:approve` zatwierdzenie i edycja dają `403 FORBIDDEN`, a zwrot czeka dalej.
-- Edycja zmienia tylko `amountMinor` i `reason`. Zmiana innego pola (np. `ticketId`) albo argumenty, których nie przyjmie schemat narzędzia (np. `amountMinor: 0`), dają `422 INVALID_DECISION`. Zwrot czeka dalej.
-- Odrzucenie bez `message` wysyła modelowi `defaultRejectMessage`. Druga próba zwrotu w tym samym biegu jest zablokowana (jedno `request_refund` na bieg), a odpowiedź dostaje `TOOL_CALL_LIMIT` i `needsHuman: true`.
+- Edycja zmienia tylko `amountMinor` i `reason`. `args` przyjmuje tylko `ticketId`, `amountMinor` (dodatnia liczba całkowita) i `reason` (1–300 znaków). Inny klucz albo zła wartość dają `400 VALIDATION_FAILED` bez wpisu w audycie. Zmiana `ticketId` albo argumenty, których nie przyjmie schemat narzędzia (np. `reason` krótszy niż 5 znaków), dają `422 INVALID_DECISION`. Zwrot czeka dalej.
+- Odrzucenie bez `message` wysyła modelowi `defaultRejectMessage`. Druga próba zwrotu w tym samym biegu jest zablokowana (jedno `request_refund` na bieg), a odpowiedź dostaje `TOOL_CALL_LIMIT` i `needsHuman: true`. Tura zakończona innym błędem narzędzia dostaje ten sam tekst z ostrzeżeniem `TOOL_ERROR`.
 - Powtórzenie z tym samym kluczem zwraca tę samą odpowiedź bez wywołania modelu. Nowy klucz po decyzji albo nieznane `interruptId` dają `409 NO_PENDING_APPROVAL`. Z dwóch równoległych decyzji jedna dostaje `409 THREAD_BUSY` albo `409 NO_PENDING_APPROVAL`. Zwrot wykonuje się raz.
 - Nowa wiadomość w rozmowie z czekającym zatwierdzeniem daje `409 APPROVAL_PENDING` jako JSON, bez otwarcia SSE i bez wywołania modelu.
 
-Zwrot zapisuje `recordRefund` (`src/ports/ticket-repository.ts`). Sprawdza on reguły w chwili zapisu: status ticketu, pozostałą kwotę i `REFUND_MAX_AMOUNT_MINOR`. W Postgresie robi to w jednej transakcji z `SELECT … FOR UPDATE`. Identyfikator zwrotu to identyfikator wywołania narzędzia, więc ponowienie zwraca zapisany wynik zamiast drugiego zwrotu. Model dostaje `REFUND_EXECUTED remaining=<n>` albo `REFUND_REJECTED reason=<powód>`. Odpowiedź, która mówi o wykonanym zwrocie bez `REFUND_EXECUTED` w turze, dostaje `UNBACKED_REFUND_CLAIM` i `needsHuman: true`.
+Zwrot zapisuje `recordRefund` (`src/ports/ticket-repository.ts`). Sprawdza on reguły w chwili zapisu: status ticketu, pozostałą kwotę i `REFUND_MAX_AMOUNT_MINOR`. W Postgresie robi to w jednej transakcji z `SELECT … FOR UPDATE`, w której zapisuje też wpis `refund.executed` w `audit_events`: zwrot i jego wpis powstają razem albo wcale. Identyfikator zwrotu to `rf_` i 32 znaki SHA-256 z `<thread_id>:<identyfikator wywołania>` (`refundIdFor`), więc ponowienie tego samego wywołania zwraca zapisany wynik zamiast drugiego zwrotu, a powtórzony przez dostawcę identyfikator wywołania w innej rozmowie daje inny zwrot. Ten sam identyfikator z inną kwotą daje `REFUND_REJECTED reason=REFUND_ID_CONFLICT`. Model dostaje `REFUND_EXECUTED remaining=<n>` albo `REFUND_REJECTED reason=<powód>`. Odpowiedź, która mówi o wykonanym zwrocie bez `REFUND_EXECUTED` w turze, dostaje `UNBACKED_REFUND_CLAIM` i `needsHuman: true`.
 
-Audyt: `approval.decided` dla każdej decyzji, która doszła do wznowienia, i dla edycji pola spoza `editableArgs` (`outcome: "applied"` albo `"invalid"`), oraz `refund.executed` i `refund.rejected` z workflow (`src/workflows/refund.workflow.ts`). Powód zwrotu jest w audycie zredagowany (`redactText`). Zatwierdzenie nie traci ważności, gdy ticket zmienił się od propozycji (T24). Uzasadnienie: `docs/adr/0004-hitl-per-call.md`.
+Audyt: `approval.decided` dla każdej decyzji, która doszła do wznowienia, i dla edycji pola spoza `editableArgs`. `outcome` to `"applied"`, `"invalid"` (tylko nazwy odrzuconych argumentów w `rejectedArgs`, bez ich wartości) albo `"failed"` z `errorCode`, gdy wznowienie skończyło się innym błędem (np. `RUN_TIMEOUT`). Do tego `refund.executed` nowego zwrotu zapisany razem ze zwrotem, `refund.executed` z `replay: true` przy ponowieniu i `refund.rejected` z workflow (`src/workflows/refund.workflow.ts`). Nieudany wpis ponowienia nie zmienia wyniku (zwrot już jest), trafia do logu na poziomie `error`. Powód zwrotu jest w audycie zredagowany (`redactText`). Zatwierdzenie nie traci ważności, gdy ticket zmienił się od propozycji (T24). Uzasadnienie: `docs/adr/0004-hitl-per-call.md`.
 
 ---
 

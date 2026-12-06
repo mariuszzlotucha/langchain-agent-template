@@ -80,6 +80,30 @@ describe("loadEnv", () => {
       expect(loadEnv({ ...base, EMBEDDING_DIMENSIONS: "2000" }).EMBEDDING_DIMENSIONS).toBe(2000));
   });
 
+  it.each(["REFUND_AUTO_APPROVE_LIMIT_MINOR", "REFUND_MAX_AMOUNT_MINOR"])(
+    "rejects %s above the Postgres integer limit",
+    (name) =>
+      expect(() =>
+        loadEnv({
+          ...base,
+          REFUND_AUTO_APPROVE_LIMIT_MINOR: "2147483648",
+          REFUND_MAX_AMOUNT_MINOR: "2147483648",
+          [name]: "2147483648",
+        }),
+      ).toThrow(new RegExp(`${name}: must be <= 2147483647 \\(Postgres integer column\\)`)),
+  );
+
+  it("accepts refund limits equal to the Postgres integer limit", () => {
+    const env = loadEnv({
+      ...base,
+      REFUND_AUTO_APPROVE_LIMIT_MINOR: "2147483647",
+      REFUND_MAX_AMOUNT_MINOR: "2147483647",
+    });
+    expect([env.REFUND_AUTO_APPROVE_LIMIT_MINOR, env.REFUND_MAX_AMOUNT_MINOR]).toEqual([
+      2147483647, 2147483647,
+    ]);
+  });
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),

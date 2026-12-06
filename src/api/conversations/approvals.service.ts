@@ -11,6 +11,7 @@ import {
 import {
   getPendingApprovals,
   type PendingApproval,
+  redactApprovalForView,
   toPendingApprovals,
 } from "../../agents/support/approvals.js";
 import { finalizeSupportAnswer } from "../../agents/support/finalize.js";
@@ -37,8 +38,21 @@ type HitlDecision =
   | { type: "edit"; edited_action: { name: string; args: Record<string, unknown> } }
   | { type: "reject"; message: string };
 
-/** `outcome` of `approval.decided`: the resume ran, or HITL or the policy refused the decision. */
-type DecisionOutcome = "applied" | "invalid";
+/**
+ * `outcome` of `approval.decided`: the resume ran (`applied`), HITL or the policy refused the
+ * decision (`invalid`), or the resume ended with another error, e.g. `RUN_TIMEOUT` (`failed`,
+ * with `errorCode`).
+ */
+type DecisionOutcome = "applied" | "invalid" | "failed";
+
+/** What `approval.decided` carries next to the decision, depending on its outcome. */
+interface DecisionAuditExtra {
+  /** Edited arguments of an applied or failed edit (`reason` redacted). */
+  editedArgs?: Record<string, unknown>;
+  /** Names of the arguments an invalid edit was refused for: never their values. */
+  rejectedArgs?: string[];
+  errorCode?: string;
+}
 
 function findApproval(
   approvals: readonly PendingApproval[],
@@ -61,6 +75,19 @@ function lockedArgsChanged(approval: PendingApproval, edited: Record<string, unk
  */
 function isInvalidDecision(error: unknown): boolean {
   return MiddlewareError.isInstance(error) && error.cause instanceof z.core.$ZodError;
+}
+
+/**
+ * Names of the tool arguments the tool's schema refused. HITL checks the whole decision, so an
+ * argument's issue path is `edited_action.args.<name>`.
+ */
+function refusedArgNames(error: unknown): string[] {
+  if (!MiddlewareError.isInstance(error) || !(error.cause instanceof z.core.$ZodError)) return [];
+  const names = error.cause.issues.flatMap((issue) => {
+    const [first, second, name] = issue.path;
+    return first === "edited_action" && second === "args" && typeof name === "string" ? [name] : [];
+  });
+  return [...new Set(names)];
 }
 
 /** Tool arguments for the audit: JSON values only, with `reason` (model text) redacted. */
@@ -87,7 +114,9 @@ export class ApprovalsService {
    * are `INVALID_DECISION` and the approval keeps waiting.
    *
    * Every decision that reached the resume, and an edit refused by `editableArgs`, gets one
-   * `approval.decided` entry. `NO_PENDING_APPROVAL`, `FORBIDDEN` and `THREAD_BUSY` get none.
+   * `approval.decided` entry: `applied`, `invalid` (only the names of the refused arguments, never
+   * the edited values) or `failed` with `errorCode`. `NO_PENDING_APPROVAL`, `FORBIDDEN`,
+   * `THREAD_BUSY` and a body the DTO refuses (400) get none.
    */
   async decide(
     identity: Identity,
@@ -112,12 +141,12 @@ export class ApprovalsService {
       throw new AppError("FORBIDDEN", "Forbidden");
     }
     const editedArgs = body.type === "edit" ? { ...approval.args, ...body.args } : undefined;
-    const audit = (outcome: DecisionOutcome, pending: PendingApproval, error?: string) =>
-      this.auditDecision(identity, conversationId, pending, body, outcome, editedArgs, error);
+    const audit = (outcome: DecisionOutcome, pending: PendingApproval, extra: DecisionAuditExtra) =>
+      this.auditDecision(identity, conversationId, pending, body, outcome, extra);
     if (body.type === "edit") {
       const locked = lockedArgsChanged(approval, body.args);
       if (locked.length > 0) {
-        await audit("invalid", approval);
+        await audit("invalid", approval, { rejectedArgs: locked });
         throw new AppError("INVALID_DECISION", "Edit changes arguments that are not editable", {
           args: locked,
         });
@@ -140,7 +169,7 @@ export class ApprovalsService {
     const signal = AbortSignal.any([controller.signal, timeout.signal]);
     let resumed: PendingApproval | undefined;
     let auditOutcome: DecisionOutcome = "applied";
-    let errorCode: string | undefined;
+    let auditExtra: DecisionAuditExtra = editedArgs === undefined ? {} : { editedArgs };
     let outcome = "unknown";
     try {
       resumed = findApproval(
@@ -171,6 +200,8 @@ export class ApprovalsService {
       } catch (error: unknown) {
         if (isInvalidDecision(error)) {
           auditOutcome = "invalid";
+          // Names only: the refused values are not kept in the audit.
+          auditExtra = { rejectedArgs: refusedArgNames(error) };
           const message = "Edited arguments fail the tool's input schema";
           throw new AppError("INVALID_DECISION", message, undefined, { cause: error });
         }
@@ -179,21 +210,24 @@ export class ApprovalsService {
       const waiting = toPendingApprovals(result.__interrupt__ ?? []);
       const response: ApprovalResult =
         waiting.length > 0
-          ? { status: "awaiting_approval", approvals: waiting }
+          ? { status: "awaiting_approval", approvals: waiting.map(redactApprovalForView) }
           : { status: "completed", final: finalizeSupportAnswer(result) };
       outcome = response.status;
       return response;
     } catch (error: unknown) {
       const { code } = toAppError(error);
       outcome = code;
-      if (code !== "INVALID_DECISION") errorCode = code;
+      if (code !== "INVALID_DECISION") {
+        auditOutcome = "failed";
+        auditExtra = { ...auditExtra, errorCode: code };
+      }
       throw error;
     } finally {
       clearTimeout(runTimer);
       unregister();
       // Only a decision that reached the resume: a check under the lease that found nothing is
       // `NO_PENDING_APPROVAL` without an entry.
-      if (resumed !== undefined) await audit(auditOutcome, resumed, errorCode);
+      if (resumed !== undefined) await audit(auditOutcome, resumed, auditExtra);
       try {
         await lease.release();
       } catch (error: unknown) {
@@ -233,9 +267,9 @@ export class ApprovalsService {
     approval: PendingApproval,
     body: ApprovalDecisionBody,
     outcome: DecisionOutcome,
-    editedArgs: Record<string, unknown> | undefined,
-    errorCode: string | undefined,
+    extra: DecisionAuditExtra,
   ): Promise<void> {
+    const { editedArgs, rejectedArgs, errorCode } = extra;
     const { ports, logger } = this.core;
     const ticketId = approval.args.ticketId;
     const details: AuditDetails = {
@@ -246,6 +280,7 @@ export class ApprovalsService {
       outcome,
       originalArgs: auditArgs(approval.args),
       ...(editedArgs === undefined ? {} : { editedArgs: auditArgs(editedArgs) }),
+      ...(rejectedArgs === undefined ? {} : { rejectedArgs }),
       ...(errorCode === undefined ? {} : { errorCode }),
     };
     try {

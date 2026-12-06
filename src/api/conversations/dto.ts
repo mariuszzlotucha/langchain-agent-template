@@ -15,6 +15,17 @@ export type SendMessageBody = z.infer<ReturnType<typeof sendMessageBodySchema>>;
 export const conversationIdSchema = z.string().regex(ID_SEGMENT);
 
 /**
+ * Arguments an `edit` may carry: the fields of `request_refund`, each optional, and no other key
+ * (400 before any audit entry). `ticketId` is accepted so that changing it is the service's
+ * `INVALID_DECISION` (it is not in `editableArgs`); values are checked again by the tool's schema.
+ */
+export const EditArgsSchema = z.strictObject({
+  ticketId: z.string().optional(),
+  amountMinor: z.number().int().positive().optional(),
+  reason: z.string().min(1).max(300).optional(),
+});
+
+/**
  * Body of `POST /v1/conversations/:conversationId/approvals/:interruptId` (task 7.5). `edit`
  * carries only the arguments that change; the service merges them over the proposed ones and
  * refuses a change outside `editableArgs`. `reject` without `message` gives the model
@@ -22,7 +33,7 @@ export const conversationIdSchema = z.string().regex(ID_SEGMENT);
  */
 export const ApprovalDecisionBodySchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("approve") }),
-  z.object({ type: z.literal("edit"), args: z.record(z.string(), z.unknown()) }),
+  z.object({ type: z.literal("edit"), args: EditArgsSchema }),
   z.object({ type: z.literal("reject"), message: z.string().min(1).max(500).optional() }),
 ]);
 

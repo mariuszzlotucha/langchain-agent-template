@@ -40,6 +40,7 @@ function agentTools() {
     audit: new InMemoryAuditLog(),
     clock: new FixedClock(),
     policy,
+    onAuditError: () => {},
   });
   return createSupportTools({
     tickets,

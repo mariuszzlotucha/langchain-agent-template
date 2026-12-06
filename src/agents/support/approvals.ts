@@ -1,4 +1,5 @@
 import { type Interrupt, isToolApprovalInterrupt } from "langchain";
+import { redactText } from "../../observability/redact.js";
 import { type ApprovalDecision, approvalPolicyFor } from "./approval-policy.js";
 import type { SupportAgent } from "./support.agent.js";
 
@@ -39,6 +40,16 @@ export function toPendingApprovals(interrupts: RawInterrupts): PendingApproval[]
     });
   }
   return approvals;
+}
+
+/**
+ * `approval` for an API response: a text `args.reason` (model text) goes through `redactText`.
+ * Only for views: the decision merges edits over the original, unredacted arguments.
+ */
+export function redactApprovalForView(approval: PendingApproval): PendingApproval {
+  const { reason } = approval.args;
+  if (typeof reason !== "string") return approval;
+  return { ...approval, args: { ...approval.args, reason: redactText(reason) } };
 }
 
 /**

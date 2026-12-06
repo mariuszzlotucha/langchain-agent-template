@@ -1,6 +1,10 @@
 import type { BaseMessage } from "@langchain/core/messages";
 import { Inject, Injectable } from "@nestjs/common";
-import { getPendingApprovals, toPendingApprovals } from "../../agents/support/approvals.js";
+import {
+  getPendingApprovals,
+  redactApprovalForView,
+  toPendingApprovals,
+} from "../../agents/support/approvals.js";
 import type { SupportTurn } from "../../agents/support/ask.js";
 import { streamSupportAgent } from "../../agents/support/stream.js";
 import { toTranscript } from "../../agents/support/transcript.js";
@@ -187,7 +191,7 @@ export class ConversationsService {
             ticketNow = { status: ticket.status, remainingMinor: remainingRefundableMinor(ticket) };
           }
         }
-        return { ...approval, ticketNow };
+        return { ...redactApprovalForView(approval), ticketNow };
       }),
     );
     return { conversationId, messages: toTranscript(messages), pendingApprovals };

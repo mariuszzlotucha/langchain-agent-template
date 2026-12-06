@@ -1,8 +1,18 @@
 import type pg from "pg";
-import { applyRefund, evaluateRefund, type RefundPolicy } from "../domain/refund.js";
+import {
+  applyRefund,
+  evaluateRefund,
+  matchStoredRefund,
+  type RefundPolicy,
+} from "../domain/refund.js";
 import type { Refund, Ticket, TicketStatus } from "../domain/ticket.js";
 import { withTransaction } from "../memory/pg-transaction.js";
-import type { RecordRefundResult, TicketRepository } from "../ports/ticket-repository.js";
+import type {
+  RecordRefundResult,
+  RefundAuditEntryBuilder,
+  TicketRepository,
+} from "../ports/ticket-repository.js";
+import { insertAuditEntry } from "./pg-audit-log.js";
 
 interface TicketRow {
   tenant_id: string;
@@ -18,11 +28,13 @@ interface RefundRow {
   amount_minor: number;
   reason: string;
   approved_by: "auto" | "human";
-  created_at: Date;
+  /** A `Date` from a column; an ISO string from `json_agg` in `findById`. */
+  created_at: Date | string;
 }
 
-/** Runs a query on the pool or on a client inside a transaction. */
-type Queryable = Pick<pg.Pool, "query"> | pg.PoolClient;
+interface TicketWithRefundsRow extends TicketRow {
+  refunds: RefundRow[];
+}
 
 const TICKET_COLUMNS = "tenant_id, id, subject, status, order_total_minor, created_at";
 
@@ -34,24 +46,39 @@ export class PgTicketRepository implements TicketRepository {
     this.#pool = pool;
   }
 
+  /**
+   * The ticket and its refunds in one statement, so both come from one snapshot: a refund
+   * committed meanwhile is either fully there or not at all.
+   */
   async findById(tenantId: string, ticketId: string): Promise<Ticket | null> {
-    const { rows } = await this.#pool.query<TicketRow>(
-      `SELECT ${TICKET_COLUMNS} FROM tickets WHERE tenant_id = $1 AND id = $2`,
+    const { rows } = await this.#pool.query<TicketWithRefundsRow>(
+      `SELECT t.tenant_id, t.id, t.subject, t.status, t.order_total_minor, t.created_at,
+              COALESCE(
+                (SELECT json_agg(json_build_object(
+                          'id', r.id, 'amount_minor', r.amount_minor, 'reason', r.reason,
+                          'approved_by', r.approved_by, 'created_at', r.created_at)
+                        ORDER BY r.created_at, r.id)
+                 FROM ticket_refunds r
+                 WHERE r.tenant_id = t.tenant_id AND r.ticket_id = t.id),
+                '[]'::json) AS refunds
+       FROM tickets t WHERE t.tenant_id = $1 AND t.id = $2`,
       [tenantId, ticketId],
     );
     const row = rows[0];
-    return row === undefined ? null : toTicket(row, await readRefunds(this.#pool, row));
+    return row === undefined ? null : toTicket(row, row.refunds.map(toRefund));
   }
 
   /**
    * One transaction: the ticket row is locked with `FOR UPDATE`, so a concurrent call on the same
-   * ticket waits until this one commits and then sees its refund.
+   * ticket waits until this one commits and then sees its refund. The audit entry of a new refund
+   * goes to `audit_events` in the same transaction: a failed insert rolls the refund back.
    */
   async recordRefund(
     tenantId: string,
     ticketId: string,
     refund: Refund,
     policy: RefundPolicy,
+    audit?: RefundAuditEntryBuilder,
   ): Promise<RecordRefundResult> {
     return withTransaction(this.#pool, async (client) => {
       const { rows } = await client.query<TicketRow>(
@@ -61,13 +88,15 @@ export class PgTicketRepository implements TicketRepository {
       const row = rows[0];
       if (row === undefined) return { status: "not_found" };
       const ticket = toTicket(row, await readRefunds(client, row));
-      if (ticket.refunds.some((existing) => existing.id === refund.id)) {
-        return { status: "recorded", ticket, alreadyRecorded: true };
-      }
+      const match = matchStoredRefund(ticket, refund.id, refund.amountMinor);
+      if (match.kind === "replay") return { status: "recorded", ticket, alreadyRecorded: true };
+      if (match.kind === "conflict") return { status: "rejected", reason: "REFUND_ID_CONFLICT" };
       const evaluation = evaluateRefund(ticket, refund.amountMinor, policy);
       if (!evaluation.ok) return { status: "rejected", reason: evaluation.reason };
       await insertRefund(client, tenantId, ticketId, refund);
-      return { status: "recorded", ticket: applyRefund(ticket, refund), alreadyRecorded: false };
+      const recorded = applyRefund(ticket, refund);
+      if (audit !== undefined) await insertAuditEntry(client, audit(recorded));
+      return { status: "recorded", ticket: recorded, alreadyRecorded: false };
     });
   }
 }
@@ -124,19 +153,23 @@ async function insertRefund(
   );
 }
 
-async function readRefunds(db: Queryable, ticket: TicketRow): Promise<Refund[]> {
+async function readRefunds(db: pg.PoolClient, ticket: TicketRow): Promise<Refund[]> {
   const { rows } = await db.query<RefundRow>(
     `SELECT id, amount_minor, reason, approved_by, created_at FROM ticket_refunds
      WHERE tenant_id = $1 AND ticket_id = $2 ORDER BY created_at, id`,
     [ticket.tenant_id, ticket.id],
   );
-  return rows.map((row) => ({
+  return rows.map(toRefund);
+}
+
+function toRefund(row: RefundRow): Refund {
+  return {
     id: row.id,
     amountMinor: row.amount_minor,
     reason: row.reason,
     approvedBy: row.approved_by,
-    createdAt: row.created_at,
-  }));
+    createdAt: new Date(row.created_at),
+  };
 }
 
 function toTicket(row: TicketRow, refunds: Refund[]): Ticket {
