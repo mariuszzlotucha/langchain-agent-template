@@ -5,6 +5,9 @@ export const ROLES = {
   supportLead: "support:lead",
 } as const;
 
+/** Most roles one caller may carry. The API guard and the tool context enforce the same limit. */
+export const MAX_ROLES = 20;
+
 /** Caller identity set by the API guard. `userIdHash` is the HMAC of `userId` for logs and responses. */
 export interface Identity {
   tenantId: string;
