@@ -94,11 +94,32 @@ CREATE TABLE IF NOT EXISTS ticket_refunds (
   },
 };
 
+/**
+ * Append-only audit (S-06, task 10.2). `PgAuditLog` only inserts and selects. The partial unique
+ * index makes `triage.escalated` idempotent per `details.interruptId`.
+ */
+const auditEvents: Migration = {
+  id: "005_audit_events",
+  up() {
+    return `
+CREATE TABLE IF NOT EXISTS audit_events (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  tenant_id text NOT NULL, type text NOT NULL, actor_id_hash text NOT NULL, subject_id text NOT NULL,
+  at timestamptz NOT NULL, details jsonb NOT NULL DEFAULT '{}'::jsonb);
+CREATE INDEX IF NOT EXISTS audit_events_tenant_subject ON audit_events (tenant_id, subject_id, id);
+CREATE INDEX IF NOT EXISTS audit_events_tenant_at ON audit_events (tenant_id, at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS audit_events_triage_escalated_once
+  ON audit_events (tenant_id, subject_id, (details->>'interruptId')) WHERE type = 'triage.escalated';
+`;
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   appTables,
   indexVersions,
   idempotencyCreatedAt,
   ticketsRefunds,
+  auditEvents,
 ];
 
 /**

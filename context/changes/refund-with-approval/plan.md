@@ -592,9 +592,9 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [x] 1.1 Testy domeny, kontraktu i wyścigu RF20 w pamięci przechodzą: `npm test`
-- [x] 1.2 Kontrakt i RF20 na Postgresie oraz test migracji z `004_tickets_refunds` przechodzą: `npm run test:integration`
-- [x] 1.3 Typy i lint: `npm run typecheck && npm run lint`
+- [x] 1.1 Testy domeny, kontraktu i wyścigu RF20 w pamięci przechodzą: `npm test` — ad22ad2
+- [x] 1.2 Kontrakt i RF20 na Postgresie oraz test migracji z `004_tickets_refunds` przechodzą: `npm run test:integration` — ad22ad2
+- [x] 1.3 Typy i lint: `npm run typecheck && npm run lint` — ad22ad2
 
 #### Manual
 
@@ -604,9 +604,9 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [ ] 2.1 Kontrakt na `InMemoryAuditLog` i testy triage przechodzą: `npm test`
-- [ ] 2.2 Kontrakt na `PgAuditLog` i migracja `005_audit_events` przechodzą: `npm run test:integration`
-- [ ] 2.3 Typy i lint: `npm run typecheck && npm run lint`
+- [x] 2.1 Kontrakt na `InMemoryAuditLog` i testy triage przechodzą: `npm test`
+- [x] 2.2 Kontrakt na `PgAuditLog` i migracja `005_audit_events` przechodzą: `npm run test:integration`
+- [x] 2.3 Typy i lint: `npm run typecheck && npm run lint`
 
 #### Manual
 

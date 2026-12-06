@@ -13,6 +13,7 @@ import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
 import { InMemoryVectorIndex } from "./adapters/in-memory-vector-index.js";
+import { PgAuditLog } from "./adapters/pg-audit-log.js";
 import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
 import { PgIndexVersions } from "./adapters/pg-index-versions.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
@@ -69,8 +70,8 @@ export interface CorePorts {
   /** `Idempotency-Key` entries: `PgIdempotencyStore` with `PERSISTENCE=postgres`. */
   readonly idempotency: IdempotencyStore;
   /**
-   * Audit entries of human decisions: `InMemoryAuditLog` with both `PERSISTENCE` values until
-   * S-06 adds a Postgres adapter, so entries are lost on restart for now.
+   * Audit entries of decisions and their effects: `PgAuditLog` (table `audit_events`) with
+   * `PERSISTENCE=postgres`, `InMemoryAuditLog` (lost on restart) with `memory`.
    */
   readonly audit: AuditLog;
   /** Time of audit entries: `systemClock` unless overridden. */
@@ -273,8 +274,7 @@ async function createPersistence(
     ports: {
       threadLease: overrides.threadLease ?? new PgThreadLease(pool),
       idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
-      // In memory until S-06 adds a Postgres audit adapter.
-      audit: overrides.audit ?? new InMemoryAuditLog(),
+      audit: overrides.audit ?? new PgAuditLog(pool),
       clock: overrides.clock ?? systemClock,
     },
     persistence: {

@@ -150,7 +150,9 @@ describe("ticket triage graph", () => {
 
     await expect(
       graph.invoke(
-        new Command({ resume: { [id]: { assignee: "a b", decidedBy: LEAD_HASH } } }),
+        new Command({
+          resume: { [id]: { interruptId: id, assignee: "a b", decidedBy: LEAD_HASH } },
+        }),
         config(),
       ),
     ).rejects.toThrow();
@@ -166,7 +168,9 @@ describe("ticket triage graph", () => {
     const id = (first as Interrupted).__interrupt__?.[0]?.id ?? "";
 
     const result = await graph.invoke(
-      new Command({ resume: { [id]: { assignee: "lead_1", decidedBy: LEAD_HASH } } }),
+      new Command({
+        resume: { [id]: { interruptId: id, assignee: "lead_1", decidedBy: LEAD_HASH } },
+      }),
       config(),
     );
 
@@ -182,7 +186,13 @@ describe("ticket triage graph", () => {
         tenantId: "t1",
         actorUserIdHash: LEAD_HASH,
         subjectId: "T-1001",
-        details: { assignee: "lead_1", category: "refund", priority: "normal", reason: "policy" },
+        details: {
+          interruptId: id,
+          assignee: "lead_1",
+          category: "refund",
+          priority: "normal",
+          reason: "policy",
+        },
         at: NOW,
       },
     ]);
@@ -219,7 +229,9 @@ describe("ticket triage graph", () => {
     const first = await a.graph.invoke(input(), config());
     const id = (first as Interrupted).__interrupt__?.[0]?.id ?? "";
     const escalated = await a.graph.invoke(
-      new Command({ resume: { [id]: { assignee: "lead_1", decidedBy: LEAD_HASH } } }),
+      new Command({
+        resume: { [id]: { interruptId: id, assignee: "lead_1", decidedBy: LEAD_HASH } },
+      }),
       config(),
     );
     expect(escalated.outcome).toBe("escalated");

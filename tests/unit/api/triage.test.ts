@@ -177,7 +177,13 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
       type: "triage.escalated",
       tenantId: TEST_IDENTITY.tenantId,
       subjectId: "T-1003",
-      details: { assignee: "lead_1", category: "refund", priority: "normal", reason: "policy" },
+      details: {
+        interruptId,
+        assignee: "lead_1",
+        category: "refund",
+        priority: "normal",
+        reason: "policy",
+      },
     });
     expect(audit.at(-1)?.actorUserIdHash).not.toBe(TEST_IDENTITY.userIdHash);
 
