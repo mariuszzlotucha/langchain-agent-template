@@ -5,7 +5,7 @@ const HOUR_MS = 60 * 60 * 1000;
  * whatever the employee decided.
  */
 export const EXPIRED_REJECT_MESSAGE =
-  "Zatwierdzenie wygasło bez decyzji. Nie ponawiaj tego wywołania w tej turze. Powiedz pracownikowi, że sprawa wymaga ręcznej weryfikacji.";
+  "Zatwierdzenie wygasło przed decyzją. Zwrot nie został wykonany i nic nie czeka na zatwierdzenie. Nie ponawiaj tego wywołania w tej turze. Powiedz pracownikowi, że zatwierdzenie wygasło, zwrotu nie wykonano i sprawa wymaga ręcznej weryfikacji.";
 
 /** The last moment a decision on an approval proposed at `proposedAt` still counts. */
 export function approvalExpiresAt(proposedAt: Date, ttlHours: number): Date {

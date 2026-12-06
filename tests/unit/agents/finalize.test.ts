@@ -1,8 +1,10 @@
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
+import { defaultRejectMessage } from "../../../src/agents/support/approval-policy.js";
 import {
   FALLBACK_ANSWER_TEXT,
   finalizeSupportAnswer,
+  PENDING_REFUND_CLAIM_REGEX,
   REFUND_CLAIM_REGEX,
   TOOL_LIMIT_ANSWER_TEXT,
 } from "../../../src/agents/support/finalize.js";
@@ -509,6 +511,105 @@ describe("finalizeSupportAnswer: refund claim (task 11.26)", () => {
     ["Zwrot nie został wykonany.", false],
   ])("REFUND_CLAIM_REGEX on %s is %s", (text, claims) =>
     expect(REFUND_CLAIM_REGEX.test(text)).toBe(claims),
+  );
+});
+
+describe("finalizeSupportAnswer: pending refund claim after a rejection", () => {
+  /** The answer of `gpt-4.1-mini` after an expired approval (manual check 1.4 of approval-ttl). */
+  const SENT_CLAIM =
+    "Wysłałem prośbę o zwrot 250 zł dla T-1001, ale zwrot wymaga ręcznej weryfikacji, więc musi go zatwierdzić pracownik obsługi klienta.";
+  const TRUE_ANSWER =
+    "Zatwierdzenie wygasło, zwrotu nie wykonano. Sprawa wymaga ręcznej weryfikacji.";
+  const rejectedTurn = [
+    new HumanMessage("Zwróć 250 zł dla T-1001"),
+    refundCall("r1"),
+    refundResult("r1", defaultRejectMessage(TOOL_NAMES.requestRefund), "error"),
+  ];
+
+  it("requires a human for a sent or pending claim after a rejected request_refund", () =>
+    expect(
+      finalizeSupportAnswer({ messages: rejectedTurn, structuredResponse: answer(SENT_CLAIM) }),
+    ).toEqual({
+      answer: SENT_CLAIM,
+      citations: [],
+      needsHuman: true,
+      warnings: ["PENDING_REFUND_CLAIM"],
+    }));
+
+  it("gives no warning for the same answer without a rejected call in the turn", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [new HumanMessage("Zwróć 250 zł dla T-1001")],
+        structuredResponse: answer(SENT_CLAIM),
+      }).warnings,
+    ).toEqual([]));
+
+  it("gives no warning for a true answer after a rejection", () =>
+    expect(
+      finalizeSupportAnswer({ messages: rejectedTurn, structuredResponse: answer(TRUE_ANSWER) }),
+    ).toEqual({ answer: TRUE_ANSWER, citations: [], needsHuman: false, warnings: [] }));
+
+  it("requires a human for the claim after REFUND_REJECTED", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_REJECTED reason=EXCEEDS_REMAINING"),
+        ],
+        structuredResponse: answer(SENT_CLAIM),
+      }).warnings,
+    ).toEqual(["PENDING_REFUND_CLAIM"]));
+
+  it("gives no warning after REFUND_EXECUTED in the turn", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_REJECTED reason=EXCEEDS_REMAINING"),
+          refundCall("r2"),
+          refundResult("r2", "REFUND_EXECUTED remaining=0"),
+        ],
+        structuredResponse: answer(SENT_CLAIM),
+      }).warnings,
+    ).toEqual([]));
+
+  it("does not count a rejection from an earlier turn", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          ...rejectedTurn,
+          new AIMessage("Zwrotu nie wykonano."),
+          new HumanMessage("Co dalej?"),
+        ],
+        structuredResponse: answer(SENT_CLAIM),
+      }).warnings,
+    ).toEqual([]));
+
+  it("flags advice that someone must approve a new request (accepted boundary)", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: rejectedTurn,
+        structuredResponse: answer(
+          "Jeśli zwrot jest nadal potrzebny, poproś ponownie; kierownik musi go zatwierdzić.",
+        ),
+      }),
+    ).toMatchObject({ needsHuman: true, warnings: ["PENDING_REFUND_CLAIM"] }));
+
+  it.each([
+    [SENT_CLAIM, true],
+    ["Przekazałam wniosek do działu zwrotów.", true],
+    ["Prośba została wysłana.", true],
+    ["Wniosek został przekazany.", true],
+    ["Zwrot czeka na zatwierdzenie.", true],
+    ["Zwrot oczekuje na akceptację.", true],
+    ["Kierownik musi zatwierdzić zwrot.", true],
+    ["Zwrot jest do zatwierdzenia.", true],
+    [TRUE_ANSWER, false],
+    ["Zwrotu nie wykonano.", false],
+  ])("PENDING_REFUND_CLAIM_REGEX on %s is %s", (text, claims) =>
+    expect(PENDING_REFUND_CLAIM_REGEX.test(text)).toBe(claims),
   );
 });
 

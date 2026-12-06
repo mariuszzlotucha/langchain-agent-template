@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { approvalExpiresAt, isApprovalExpired } from "../../../src/agents/support/approval-ttl.js";
+import {
+  approvalExpiresAt,
+  EXPIRED_REJECT_MESSAGE,
+  isApprovalExpired,
+} from "../../../src/agents/support/approval-ttl.js";
 import {
   getPendingApprovalState,
   getPendingApprovals,
@@ -114,6 +118,11 @@ describe("approval expiry", () => {
 
   it("never expires without proposedAt", () =>
     expect(isApprovalExpired(null, at(10_000 * HOUR), 1)).toBe(false));
+
+  it("tells the model the refund was not made and nothing waits for approval", () =>
+    expect(EXPIRED_REJECT_MESSAGE).toBe(
+      "Zatwierdzenie wygasło przed decyzją. Zwrot nie został wykonany i nic nie czeka na zatwierdzenie. Nie ponawiaj tego wywołania w tej turze. Powiedz pracownikowi, że zatwierdzenie wygasło, zwrotu nie wykonano i sprawa wymaga ręcznej weryfikacji.",
+    ));
 });
 
 describe("redactApprovalForView", () => {

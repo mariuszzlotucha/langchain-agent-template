@@ -34,8 +34,8 @@ describe("canDecide", () => {
 });
 
 describe("defaultRejectMessage", () => {
-  it("tells the model not to retry and what to say", () =>
+  it("tells the model nothing was done, not to retry and what to say", () =>
     expect(defaultRejectMessage("request_refund")).toBe(
-      "Pracownik odrzucił wywołanie `request_refund`. Nie ponawiaj go w tej turze. Powiedz pracownikowi, że sprawa wymaga ręcznej weryfikacji.",
+      "Pracownik odrzucił wywołanie `request_refund`. Wywołanie nie zostało wykonane i nic nie czeka na decyzję. Nie ponawiaj go w tej turze. Powiedz pracownikowi, że operacji nie wykonano i sprawa wymaga ręcznej weryfikacji.",
     ));
 });

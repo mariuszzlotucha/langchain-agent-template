@@ -18,7 +18,8 @@ export type AnswerWarning =
   | "TOOL_CALL_LIMIT"
   | "TOOL_ERROR"
   | "ANSWER_WITHOUT_TOOL_RESULT"
-  | "UNBACKED_REFUND_CLAIM";
+  | "UNBACKED_REFUND_CLAIM"
+  | "PENDING_REFUND_CLAIM";
 
 export interface FinalAnswer {
   answer: string;
@@ -38,6 +39,13 @@ export const TOOL_LIMIT_ANSWER_TEXT =
 /** An answer that says a refund was made (task 11.26); it needs `REFUND_EXECUTED` in the turn. */
 export const REFUND_CLAIM_REGEX =
   /zwrot\s+(został\s+)?(wykonany|zrealizowany)|zwróciłem|zwrócono|pieniądze\s+(zostały\s+)?zwrócone/i;
+
+/**
+ * An answer that says a refund request was sent, waits or still has to be approved. After a
+ * rejected `request_refund` this is never true: the final answer exists only when nothing waits.
+ */
+export const PENDING_REFUND_CLAIM_REGEX =
+  /(wysłał|przekazał)(em|am)\s+(prośbę|wniosek)|(prośba|wniosek)\s+(została?\s+)?(wysłan|przekazan)|(czeka|oczekuje)\s+na\s+(zatwierdzenie|akceptację|decyzję)|musi\s+((go|ją|to)\s+)?zatwierdzić|do\s+zatwierdzenia/i;
 
 /** Messages of the current turn: after the last employee message (a summary is not one). */
 function currentTurn(messages: readonly BaseMessage[]): readonly BaseMessage[] {
@@ -104,14 +112,33 @@ function unbackedRefundClaim(answer: string, turn: readonly BaseMessage[]): bool
 }
 
 /**
+ * The answer says the refund request was sent or waits for approval, but the turn has a rejected
+ * `request_refund` (an error result: a rejection by the employee or after the approval expired,
+ * or `REFUND_REJECTED`) and no `REFUND_EXECUTED`.
+ */
+function pendingRefundClaim(answer: string, turn: readonly BaseMessage[]): boolean {
+  if (!PENDING_REFUND_CLAIM_REGEX.test(answer)) return false;
+  const results = turn.filter(
+    (message): message is ToolMessage =>
+      ToolMessage.isInstance(message) && message.name === TOOL_NAMES.requestRefund,
+  );
+  const rejected = results.some(
+    (message) => message.status === "error" || message.text.startsWith("REFUND_REJECTED"),
+  );
+  return rejected && !results.some((message) => REFUND_EXECUTED_LINE.test(message.text));
+}
+
+/**
  * Checks of the answer against the turn that set `needsHuman`: a `get_ticket` call without a
- * result (`ANSWER_WITHOUT_TOOL_RESULT`) and a refund claim without `REFUND_EXECUTED`
- * (`UNBACKED_REFUND_CLAIM`).
+ * result (`ANSWER_WITHOUT_TOOL_RESULT`), a refund claim without `REFUND_EXECUTED`
+ * (`UNBACKED_REFUND_CLAIM`) and a claim that a rejected refund was sent or waits
+ * (`PENDING_REFUND_CLAIM`).
  */
 function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): FinalAnswer {
   const extra: AnswerWarning[] = [];
   if (ticketCallWithoutResult(turn)) extra.push("ANSWER_WITHOUT_TOOL_RESULT");
   if (unbackedRefundClaim(answer.answer, turn)) extra.push("UNBACKED_REFUND_CLAIM");
+  if (pendingRefundClaim(answer.answer, turn)) extra.push("PENDING_REFUND_CLAIM");
   if (extra.length === 0) return answer;
   return { ...answer, needsHuman: true, warnings: [...answer.warnings, ...extra] };
 }
@@ -127,7 +154,8 @@ function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): Fina
  * ended on a failed tool call gives `TOOL_LIMIT_ANSWER_TEXT` instead, with `TOOL_CALL_LIMIT` when
  * the tool call limit blocked the call and `TOOL_ERROR` for any other failed call.
  * Either answer then gets the checks of the current turn (after the last employee message):
- * `ANSWER_WITHOUT_TOOL_RESULT` and `UNBACKED_REFUND_CLAIM`, both with `needsHuman: true`.
+ * `ANSWER_WITHOUT_TOOL_RESULT`, `UNBACKED_REFUND_CLAIM` and `PENDING_REFUND_CLAIM`, each with
+ * `needsHuman: true`.
  */
 export function finalizeSupportAnswer(state: {
   messages: readonly BaseMessage[];

@@ -45,9 +45,9 @@ export function canDecide(
 }
 
 /**
- * What the model gets after a rejection without the employee's own message (task 11.24): what not
- * to do and what to tell the employee.
+ * What the model gets after a rejection without the employee's own message (task 11.24): that nothing
+ * was done and nothing waits, what not to do and what to tell the employee.
  */
 export function defaultRejectMessage(toolName: string): string {
-  return `Pracownik odrzucił wywołanie \`${toolName}\`. Nie ponawiaj go w tej turze. Powiedz pracownikowi, że sprawa wymaga ręcznej weryfikacji.`;
+  return `Pracownik odrzucił wywołanie \`${toolName}\`. Wywołanie nie zostało wykonane i nic nie czeka na decyzję. Nie ponawiaj go w tej turze. Powiedz pracownikowi, że operacji nie wykonano i sprawa wymaga ręcznej weryfikacji.`;
 }
