@@ -143,6 +143,22 @@ npm run typecheck && npm run lint && npm test
 
 Skrypty `dev`, `start`, `db:setup`, `evals` i `langgraph:dev` zadziałają dopiero, gdy powstaną pliki, które uruchamiają. Pliki `.env` są ładowane przez `--env-file`, bez pakietu `dotenv`.
 
+Z `PERSISTENCE=postgres` (wartość domyślna) tickety i ich zwroty są w tabelach `tickets` i `ticket_refunds`. Po `npm run db:setup` wstaw tickety przykładowe tenanta `SEED_TENANT_ID` (domyślnie `t1`):
+
+```
+npm run db:setup
+npm run db:seed
+```
+
+`db:seed` wypisuje `{ "inserted": n }`, czyli liczbę nowych ticketów. Drugie uruchomienie niczego nie dubluje. Z `PERSISTENCE=memory` te same tickety są w pamięci (`src/adapters/seed-tickets.ts`).
+
+Zmienne zwrotów (kwoty w groszach, 1 zł = 100):
+
+- `REFUND_AUTO_APPROVE_LIMIT_MINOR`, domyślnie `10000`: zwrot do tej kwoty wykonuje się bez zatwierdzenia, ale tylko wtedy, gdy pracownik sam podał kwotę i ticket (sekcja 1.4).
+- `REFUND_MAX_AMOUNT_MINOR`, domyślnie `100000`: większego zwrotu nie zapisze nikt, także po zatwierdzeniu (`EXCEEDS_MAX_AMOUNT`).
+
+Aplikacja nie wystartuje, gdy limit automatycznego zwrotu jest większy niż maksimum.
+
 ### 1.2. Wersje indeksu
 
 Baza wiedzy w Postgresie ma wersje indeksu. Każda wersja ma manifest (model embeddingów, wymiar wektora, chunker) i własny indeks HNSW. Aplikacja czyta wersję z `INDEX_VERSION`. `GET /v1/ready` zwraca `503 INDEX_NOT_READY`, gdy tej wersji nie ma w manifeście albo gdy manifest ma inne ustawienia niż `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` i chunker. Powód jest tylko w logu (`warn`, `index not ready`).
@@ -198,7 +214,56 @@ curl -s -X POST localhost:3000/v1/tickets/T-1001/triage/resume \
   -d '{"interruptId":"<interruptId z odpowiedzi triage>","assignee":"lead_1"}'
 ```
 
-Wynik: `{ "status": "completed", "outcome": "escalated", "assignee": "lead_1", "category", "priority" }`. Decyzja trafia do audytu jako `triage.escalated` z hashem identyfikatora leada. Do S-06 audyt jest tylko w pamięci i nie przetrwa restartu.
+Wynik: `{ "status": "completed", "outcome": "escalated", "assignee": "lead_1", "category", "priority" }`. Decyzja trafia do audytu jako `triage.escalated` z hashem identyfikatora leada. Z `PERSISTENCE=postgres` audyt jest w tabeli `audit_events` (`PgAuditLog`), a wpis `triage.escalated` powstaje raz na `interruptId`.
+
+### 1.4. Zwrot z zatwierdzeniem
+
+Agent rozmowy (`POST /v1/conversations/:conversationId/messages`, SSE) ma narzędzie `request_refund`. `POST /v1/chat` go nie ma, bo ten agent nie ma checkpointera i nie może czekać na decyzję. Wszystkie trasy rozmowy wymagają roli `support:agent`.
+
+Zwrot czeka na decyzję człowieka, gdy przekracza `REFUND_AUTO_APPROVE_LIMIT_MINOR` albo gdy pracownik nie podał tej kwoty w ostatniej wiadomości i tego ticketu w żadnej swojej wiadomości (`refundNeedsApproval`). Wtedy strumień wysyła `approval_required` z `{ interruptId, toolName, allowedDecisions }`, a potem `done` bez `final`. Zwrot nie jest jeszcze zapisany.
+
+```
+curl -sN -X POST localhost:3000/v1/conversations/c1/messages \
+  -H "authorization: Bearer $API_KEY" -H "x-tenant-id: t1" -H "x-user-id: agent-1" \
+  -H "x-user-roles: support:agent" -H "content-type: application/json" \
+  -d '{"message":"Zwróć 250 zł dla T-1001, podwójne obciążenie"}'
+```
+
+Argumenty, opis i obecny stan ticketu podaje `GET` rozmowy. Zdarzenie SSE ich nie niesie, bo zawierają tekst od modelu:
+
+```
+curl -s localhost:3000/v1/conversations/c1 \
+  -H "authorization: Bearer $API_KEY" -H "x-tenant-id: t1" -H "x-user-id: agent-1" \
+  -H "x-user-roles: support:agent"
+```
+
+Wynik to `{ "conversationId", "messages", "pendingApprovals": [{ "interruptId", "toolName", "args", "description", "allowedDecisions", "ticketNow": { "status", "remainingMinor" } }] }`. `description` opisuje ticket w chwili propozycji, a `ticketNow` w chwili odczytu. Rozmowa bez zapisanego stanu daje `404 NOT_FOUND`.
+
+Decyzja wymaga nagłówka `idempotency-key`:
+
+```
+curl -s -X POST localhost:3000/v1/conversations/c1/approvals/<interruptId> \
+  -H "authorization: Bearer $API_KEY" -H "x-tenant-id: t1" -H "x-user-id: agent-1" \
+  -H "x-user-roles: support:agent,refund:approve" -H "idempotency-key: approve-c1-0001" \
+  -H "content-type: application/json" -d '{"type":"approve"}'
+```
+
+| Decyzja | Body | Role |
+|---|---|---|
+| zatwierdzenie | `{"type":"approve"}` | `support:agent` i `refund:approve` |
+| edycja | `{"type":"edit","args":{"amountMinor":15000}}` | `support:agent` i `refund:approve` |
+| odrzucenie | `{"type":"reject","message":"..."}`, `message` opcjonalne | `support:agent` |
+
+- Wynik: `{ "status": "completed", "final" }` albo `{ "status": "awaiting_approval", "approvals" }`, gdy bieg czeka na kolejną decyzję.
+- Decyzję podejmuje właściciel rozmowy, bo `thread_id` zawiera tenant i hash użytkownika. Kto może podjąć którą decyzję, mówi `APPROVAL_POLICY` (`src/agents/support/approval-policy.ts`). Bez `refund:approve` zatwierdzenie i edycja dają `403 FORBIDDEN`, a zwrot czeka dalej.
+- Edycja zmienia tylko `amountMinor` i `reason`. Zmiana innego pola (np. `ticketId`) albo argumenty, których nie przyjmie schemat narzędzia (np. `amountMinor: 0`), dają `422 INVALID_DECISION`. Zwrot czeka dalej.
+- Odrzucenie bez `message` wysyła modelowi `defaultRejectMessage`. Druga próba zwrotu w tym samym biegu jest zablokowana (jedno `request_refund` na bieg), a odpowiedź dostaje `TOOL_CALL_LIMIT` i `needsHuman: true`.
+- Powtórzenie z tym samym kluczem zwraca tę samą odpowiedź bez wywołania modelu. Nowy klucz po decyzji albo nieznane `interruptId` dają `409 NO_PENDING_APPROVAL`. Z dwóch równoległych decyzji jedna dostaje `409 THREAD_BUSY` albo `409 NO_PENDING_APPROVAL`. Zwrot wykonuje się raz.
+- Nowa wiadomość w rozmowie z czekającym zatwierdzeniem daje `409 APPROVAL_PENDING` jako JSON, bez otwarcia SSE i bez wywołania modelu.
+
+Zwrot zapisuje `recordRefund` (`src/ports/ticket-repository.ts`). Sprawdza on reguły w chwili zapisu: status ticketu, pozostałą kwotę i `REFUND_MAX_AMOUNT_MINOR`. W Postgresie robi to w jednej transakcji z `SELECT … FOR UPDATE`. Identyfikator zwrotu to identyfikator wywołania narzędzia, więc ponowienie zwraca zapisany wynik zamiast drugiego zwrotu. Model dostaje `REFUND_EXECUTED remaining=<n>` albo `REFUND_REJECTED reason=<powód>`. Odpowiedź, która mówi o wykonanym zwrocie bez `REFUND_EXECUTED` w turze, dostaje `UNBACKED_REFUND_CLAIM` i `needsHuman: true`.
+
+Audyt: `approval.decided` dla każdej decyzji, która doszła do wznowienia, i dla edycji pola spoza `editableArgs` (`outcome: "applied"` albo `"invalid"`), oraz `refund.executed` i `refund.rejected` z workflow (`src/workflows/refund.workflow.ts`). Powód zwrotu jest w audycie zredagowany (`redactText`). Zatwierdzenie nie traci ważności, gdy ticket zmienił się od propozycji (T24). Uzasadnienie: `docs/adr/0004-hitl-per-call.md`.
 
 ---
 
@@ -216,12 +281,15 @@ Wynik: `{ "status": "completed", "outcome": "escalated", "assignee": "lead_1", "
    5. `modelFallbackMiddleware`
    6. `toolRetryMiddleware`
    7. `humanInTheLoopMiddleware`
+
+   Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `toolErrorSanitizerMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL.
 6. **Każde wywołanie grafu lub agenta** dostaje `recursionLimit`, `thread_id` z `memory/thread-id.ts` oraz `runName`, `tags` i `metadata`.
 7. **HITL wymaga dwóch rzeczy:** trwałego checkpointera (`PostgresSaver`) i endpointu wznowienia z autoryzacją.
 8. **Testy importują kod produkcyjny.** Testy, które kopiują kod, nie wykrywają regresji.
 9. **Dane wrażliwe nie trafiają do LangSmith.** Redaguj je przez `anonymizer` albo `hideInputs` / `hideOutputs`.
 10. **Nazwy plików** w kebab-case z sufiksem roli: `.agent.ts`, `.tool.ts`, `.route.ts`.
 11. **Wersje zależności przypięte**, lockfile w repo, `.env` w `.gitignore`.
+12. **Czat jest dla pracowników obsługi z rolą `support:agent`.** Akcje z efektem ubocznym sprawdzają uprawnienia w kodzie narzędzia, nie w prompcie. Role trafiają do narzędzi w kontekście biegu (`toolContextFor` w `src/tools/tool-context.ts`). Kontekst bez `roles`, np. ze Studio, nie ma uprawnień.
 
 ---
 

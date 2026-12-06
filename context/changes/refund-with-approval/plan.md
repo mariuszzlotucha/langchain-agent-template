@@ -631,9 +631,9 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [x] 5.1 Testy API (w tym RF2 i wyścig zatwierdzeń) przechodzą: `npm test`
-- [x] 5.2 Test restartu na Postgresie przechodzi: `npm run test:integration`
-- [x] 5.3 Pełna bramka: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 5.1 Testy API (w tym RF2 i wyścig zatwierdzeń) przechodzą: `npm test` — b0f2136
+- [x] 5.2 Test restartu na Postgresie przechodzi: `npm run test:integration` — b0f2136
+- [x] 5.3 Pełna bramka: `npm run typecheck && npm run lint && npm test && npm run test:integration` — b0f2136
 
 #### Manual
 
@@ -644,7 +644,7 @@ Dokumentacja i śledzenie decyzji odpowiadają temu, co zbudowano.
 
 #### Automated
 
-- [ ] 6.1 Lint dokumentów nie zgłasza błędów: `npm run lint`
+- [x] 6.1 Lint dokumentów nie zgłasza błędów: `npm run lint`
 
 #### Manual
 

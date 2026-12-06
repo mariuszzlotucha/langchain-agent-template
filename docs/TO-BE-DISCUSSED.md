@@ -41,9 +41,9 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T21 | Prompt podsumowania rozmowy | Własny `summaryPrompt`, który przepisuje ticket, kwoty i decyzje dosłownie | Przyjęte, zadanie 11.23 | Zespół |
 | T22 | Evaluator-optimizer dla szkicu w triage | Tylko po pomiarze: eval szkiców, najwyżej 2 rundy | Po evalu szkiców triage | Zespół |
 | T23 | Czas życia czekającego zatwierdzenia | 7 dni, potem odrzucenie z audytem; audyt także przy usuwaniu rozmowy | Przed zadaniem 11.17 | Właściciel produktu |
-| T24 | Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji | Teraz bez unieważniania: reguły przy zapisie (11.25) i stan ticketu w pakiecie decyzji (11.26) | Po pierwszym przypadku zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwych płatności | Właściciel produktu |
+| T24 | Unieważnianie zatwierdzenia, gdy ticket zmienił się od propozycji | Rozstrzygnięte 2026-12-06: opcja 1, zrealizowane w S-06. Bez unieważniania: reguły przy zapisie (11.25) i stan ticketu w pakiecie decyzji (11.26) | Wrócić po pierwszym przypadku zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwych płatności | Właściciel produktu |
 | T25 | Wymagana bramka `ai-review` z własnym agentem-recenzentem | Rozstrzygnięte 2026-12-05: opcja 3, zadanie 11.28; doradczy przegląd Claude'a zostaje obok | Rozstrzygnięte | Właściciel repozytorium |
-| T26 | Odpowiedź bez wyniku `get_ticket` | Ostrzeżenie i `needsHuman: true`, gdy w turze jest `get_ticket` bez wyniku (opcja 2) | Przed S-06 (zwroty) albo po pierwszym takim przypadku w logach | Właściciel produktu |
+| T26 | Odpowiedź bez wyniku `get_ticket` | Rozstrzygnięte 2026-12-06: opcja 2, zrealizowana w `refund-with-approval`. Ostrzeżenie i `needsHuman: true`, gdy w turze jest `get_ticket` bez wyniku | Rozstrzygnięte | Właściciel produktu |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeba rozstrzygnąć przed zadaniem 11.17, bo usuwanie rozmów kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -502,7 +502,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   2. Wersja ticketu (`refunds.length` albo suma zwrotów) zapisana przy propozycji. Inna wersja przy `decide` → wznowienie z odrzuceniem „Ticket zmienił się od propozycji” i `409 APPROVAL_STALE`.
   3. Jak 2, ale tylko wtedy, gdy zmieniła się pozostała kwota do zwrotu albo status.
 - **Rekomendacja:**
-  - **Wybór:** opcja 1 teraz.
+  - **Wybór:** opcja 1 teraz. Zrealizowane w S-06 (`refund-with-approval`, ADR 0004): zatwierdzenie nie traci ważności, `recordRefund` sprawdza reguły przy zapisie, a `GET /v1/conversations/:conversationId` pokazuje `ticketNow` obok opisu.
   - **Dlaczego:** dziś tickety są w repozytorium demonstracyjnym w pamięci, a zwroty z dwóch rozmów dla jednego ticketu są mało prawdopodobne. Reguły przy zapisie chronią przed zwrotem ponad kwotę zamówienia. Osoba zatwierdzająca widzi zmianę w `ticketNow`. Opcja 2 wymaga nowego magazynu stanu propozycji i nowego kodu błędu.
   - **Zmiana w planie:** brak przy opcji 1. Przy opcji 3: tabela `approval_snapshots` (`interrupt_id`, `ticket_id`, `remaining_minor`, `status`), zapis w fabryce opisu z zadania 11.26, porównanie w `decide` między krokiem 1 a 2, kod `APPROVAL_STALE` (409) i audyt `approval.decided` z `outcome: "stale"`.
   - **Wrócić, gdy:** pojawi się pierwszy przypadek zwrotów z dwóch rozmów dla jednego ticketu albo przed podłączeniem prawdziwego systemu płatności. Wtedy opcja 3.
@@ -541,7 +541,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
   2. `finalizeSupportAnswer` dodaje ostrzeżenie (np. `ANSWER_WITHOUT_TOOL_RESULT`) i ustawia `needsHuman: true`, gdy w bieżącej turze jest wywołanie `get_ticket` bez odpowiadającego mu `ToolMessage`.
   3. Middleware odrzuca odpowiedź z `support_answer` obok innych narzędzi i każe modelowi spróbować jeszcze raz, jak przy nieprawidłowym `support_answer` (ustalenie 56).
 - **Rekomendacja:**
-  - **Wybór:** opcja 2.
+  - **Wybór:** opcja 2. Zrealizowana w zmianie `refund-with-approval` (S-06): ostrzeżenie `ANSWER_WITHOUT_TOOL_RESULT` w `finalizeSupportAnswer` (`src/agents/support/finalize.ts`).
   - **Dlaczego:** pracownik nie dostaje zgadywanej odpowiedzi jako pewnej, a koszt to kilka linii w `finalizeSupportAnswer` i test. Opcja 3 dokłada wywołanie modelu i kolejną zależność od wnętrza langchain. Opcja 1 zostawia ochronę tylko w prompcie, a `CODE_REVIEW.md` każe trzymać uprawnienia i zabezpieczenia w kodzie.
   - **Zmiana w planie:** w zadaniu 5.4 `AnswerWarning` dostaje `ANSWER_WITHOUT_TOOL_RESULT`, a `finalizeSupportAnswer` sprawdza wywołania narzędzi bez wyniku w bieżącej turze. Test z jedną odpowiedzią `get_ticket` + `support_answer` oczekuje `needsHuman: true` i ostrzeżenia.
   - **Wrócić, gdy:** model w ewalach albo w logach często łączy oba wywołania (wtedy opcja 3) albo gdy S-06 doda `request_refund`.
@@ -567,8 +567,8 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 trzeb
 | T21 | 5.3, 11.5, 11.19 | `PROMPTS.summary` i eval po podsumowaniu | W planie: zadanie 11.23 |
 | T22 | 6.1, 11.5 | Eval szkiców triage, potem ewaluator bez pętli | Czeka na eval |
 | T23 | 0.2, 7.5, 11.17 | `APPROVAL_TTL_HOURS`, `409 APPROVAL_EXPIRED`, audyt `expired` w `decide` i w usuwaniu rozmów | Czeka na decyzję |
-| T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Opcja 1 nie zmienia planu |
+| T24 | 7.5, 11.26 | Przy opcji 3: `approval_snapshots`, `409 APPROVAL_STALE` | Wybrana opcja 1, zrealizowane w S-06 (`refund-with-approval`): bez unieważniania, `ticketNow` w `GET` rozmowy, ADR 0004. Opcja 3 czeka na warunek z **Wrócić, gdy** |
 | T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review`: osobny pakiet `tools/code-reviewer/` na AI SDK 7, bez `createAgent` | Zrealizowane (2026-12-05) w zmianie `zadanie-11-28-ai-review`. Ruleset `main` ustawia właściciel |
-| T26 | 5.4 | Ostrzeżenie `ANSWER_WITHOUT_TOOL_RESULT` i `needsHuman: true` w `finalizeSupportAnswer` | Czeka na decyzję |
+| T26 | 5.4 | Ostrzeżenie `ANSWER_WITHOUT_TOOL_RESULT` i `needsHuman: true` w `finalizeSupportAnswer` | Zrealizowane (2026-12-06) w zmianie `refund-with-approval`: opcja 2 |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
