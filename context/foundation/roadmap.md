@@ -293,8 +293,8 @@ Foundations below assume these are present and do NOT re-scaffold them.
 | S-03       | streamed-conversation          | Rozmowa ze strumieniem SSE, lease i przerwaniem                  | done                  | Archiwum `2026-12-05-streamed-conversation`          |
 | S-04       | persistent-conversation-memory | Pamięć rozmowy w Postgresie                                      | done                  | Archiwum `2026-12-05-persistent-conversation-memory` |
 | S-05       | knowledge-base-answers         | RAG z wersją indeksu, dokumentami jako danymi i cytowaniami      | done                  | Archiwum `2026-12-05-knowledge-base-answers`         |
-| S-06       | refund-with-approval           | Zwrot z zatwierdzeniem, audytem, idempotencją i testami wyścigów | yes                   | Run `/10x-new-plan refund-with-approval <intencja>`  |
-| S-07       | ticket-triage                  | Graf triage z eskalacją                                          | yes                   | Run `/10x-new-plan ticket-triage <intencja>`         |
+| S-06       | refund-with-approval           | Zwrot z zatwierdzeniem, audytem, idempotencją i testami wyścigów | done                  | Archiwum `2026-12-06-refund-with-approval`           |
+| S-07       | ticket-triage                  | Graf triage z eskalacją                                          | done                  | Archiwum `2026-12-06-ticket-triage`                  |
 | S-10       | agent-guardrails               | PII, ponawianie, model zapasowy, limit żądań, model zagrożeń     | yes                   | Run `/10x-new-plan agent-guardrails <intencja>`      |
 
 ## Open Roadmap Questions
