@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { DEFAULT_REVIEW_TIMEOUT_MS } from "../config.js";
 import { type GhFixture, loadSteps, runStep, type StepResult } from "./helpers/workflow-steps.js";
 
 // The run: blocks of the ai-review gate, executed under gh and npm stubs (tests/helpers/workflow-steps.ts),
@@ -470,5 +474,17 @@ describe("ai-reviewer action", () => {
     expect(runReviewer(2).outputs).toEqual({ outcome: "skipped" });
     expect(runReviewer(3).outputs).toEqual({ outcome: "too-large" });
     expect(runReviewer(4).outputs).toEqual({ outcome: "unreviewable" });
+  });
+});
+
+describe("ai-review job timeout", () => {
+  it("leaves at least 60 s of the job's timeout-minutes after the review timeout", () => {
+    const doc = parse(readFileSync(resolve(import.meta.dirname, "../../..", WORKFLOW), "utf8")) as {
+      jobs: Record<string, { "timeout-minutes"?: number }>;
+    };
+    const minutes = doc.jobs["ai-review"]?.["timeout-minutes"];
+    expect(minutes).toBeTypeOf("number");
+    // Setup (checkout, npm ci) took about 21 s on PR #23; the comment and gate steps run after the review.
+    expect((minutes ?? 0) * 60_000 - DEFAULT_REVIEW_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000);
   });
 });

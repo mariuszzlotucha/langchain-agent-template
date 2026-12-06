@@ -67,9 +67,12 @@ export const MAX_CHANGED_FILES = 300;
  * typical review. The reasoning grows with the diff and the instructions: on a
  * 95,919-character diff (2026-10-14) GLM-5.1 spent about 10,500 reasoning
  * tokens with half of the current instructions, and ran past 16,384 with all
- * of them, three times out of three; a typical review stays under 4,000.
+ * of them, three times out of three; a typical review stays under 4,000. At
+ * 32,768 a review of a 100,393-character diff (PR #23, 2026-12-06) ended with
+ * `finishReason=length` and an unparseable answer, so the cap is now 65,536,
+ * half of GLM-5.1's 131,072 on OpenRouter (T27).
  */
-export const DEFAULT_MAX_OUTPUT_TOKENS = 32_768;
+export const DEFAULT_MAX_OUTPUT_TOKENS = 65_536;
 
 /**
  * Upper bound on the diff length in characters (roughly 4 per token), checked
@@ -135,9 +138,12 @@ export const MAX_PR_BODY_CHARS = 2_000;
  * At 300 s the answer call of a review of a regex-heavy script
  * (`scripts/migration-guard.mjs`, PR #126, 2026-10-15) was aborted three
  * times out of three after an evidence phase of under 2 minutes, so the answer
- * call now has up to 8 minutes after `EVIDENCE_PHASE_MS`.
+ * call now has up to 8 minutes after `EVIDENCE_PHASE_MS`. At 600 s the review
+ * of a 100,393-character diff (PR #23, 2026-12-06) was aborted, so the limit is
+ * now 810 s (T27). The job's `timeout-minutes: 15` keeps 90 s for the setup and
+ * the steps after the review; a test checks this margin.
  */
-export const DEFAULT_REVIEW_TIMEOUT_MS = 600_000;
+export const DEFAULT_REVIEW_TIMEOUT_MS = 810_000;
 
 /**
  * Returns the trimmed `REVIEWER_MODEL` from `env` when it is non-empty, else
