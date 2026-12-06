@@ -99,9 +99,9 @@ export const envSchema = z
     JUDGE_MAX_TOKENS: variable(int(1, 64000).default(1024)),
     MODEL_MAX_RETRIES: variable(int(0, 6).default(2)),
     RUN_TIMEOUT_MS: variable(int(5000).default(120000)),
-    // 80: a support run with refund and fallback takes 20 steps to answer and 15 more per
-    // model-tool loop, 8 of them for the four PII middleware. Three get_ticket calls and an answer
-    // need 65; 80 leaves one more loop.
+    // 80: a support run with refund and fallback takes 13 steps to answer and 8 more per
+    // model-tool loop, one of them for PiiRedaction. Three get_ticket calls and an answer need 37;
+    // 80 also fits the 8 model calls of modelRunLimit (69), so that limit ends a loop first.
     RECURSION_LIMIT: variable(int(5, 100).default(80)),
     EMBEDDING_MODEL: variable(model()),
     // pgvector's HNSW index takes vectors up to 2000 dimensions.

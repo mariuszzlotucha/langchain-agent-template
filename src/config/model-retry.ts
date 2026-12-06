@@ -28,7 +28,9 @@ function maxRetryDelaysMs(): number {
 /**
  * Longest time of one model call of the agent: every attempt of the main model times out, then
  * (when a fallback model is set) every attempt of the fallback model, plus the waits between
- * attempts. A `Retry-After` from the provider can lengthen a wait; it is not counted here.
+ * attempts. A `Retry-After` from the provider does not lengthen a wait: the support stack cuts
+ * `retryAfterMs` to `initialDelayMs` (`capRetryAfter` in `src/middleware/stack.ts`), which is no
+ * more than any backoff wait counted here.
  */
 export function worstCaseModelCallMs(timeouts: {
   modelTimeoutMs: number;

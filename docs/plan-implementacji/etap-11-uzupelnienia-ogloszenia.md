@@ -88,20 +88,19 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 - **Kolejność middleware w stosie agenta obsługi po etapie 11:**
   1. `RunLimitReset` (11.1)
   2. `InputGuardrail`
-  3. `PIIMiddleware[email]`
-  4. `PIIMiddleware[credit_card]`
-  5. `SummarizationMiddleware`
-  6. `ModelCallLimitMiddleware` z `exitBehavior: "error"` (11.1)
-  7. `RunTokenBudget` (11.11)
-  8. `ToolCallLimitMiddleware`
-  9. `ToolCallLimitMiddleware[request_refund]`
-  10. `DynamicSystemPromptMiddleware`
-  11. `TrimMessages`
-  12. `modelFallbackMiddleware` (gdy jest model zapasowy)
-  13. `CircuitBreaker` (11.10)
-  14. `modelRetryMiddleware`
-  15. `HumanInTheLoopMiddleware`
-  16. `toolRetryMiddleware`
+  3. `PiiRedaction` (S-10, przegląd `agent-guardrails`: IBAN PL i NRB, e-mail, karta, telefon PL; ustalenie 86)
+  4. `SummarizationMiddleware`
+  5. `ModelCallLimitMiddleware` z `exitBehavior: "error"` (11.1)
+  6. `RunTokenBudget` (11.11)
+  7. `ToolCallLimitMiddleware`
+  8. `ToolCallLimitMiddleware[request_refund]`
+  9. `DynamicSystemPromptMiddleware`
+  10. `TrimMessages`
+  11. `modelFallbackMiddleware` (gdy jest model zapasowy)
+  12. `CircuitBreaker` (11.10)
+  13. `modelRetryMiddleware`
+  14. `HumanInTheLoopMiddleware`
+  15. `toolRetryMiddleware`
 
 ## Review Focus (uzupełnienie)
 

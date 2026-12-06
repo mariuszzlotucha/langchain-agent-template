@@ -11,7 +11,6 @@ import {
   modelCallLimitMiddleware,
   modelFallbackMiddleware,
   modelRetryMiddleware,
-  piiMiddleware,
   type ToolCallLimitConfig,
   ToolInvocationError,
   type ToolRetryMiddlewareConfig,
@@ -25,10 +24,10 @@ import { refundNeedsApproval } from "../agents/support/refund-approval.js";
 import { MODEL_RETRY } from "../config/model-retry.js";
 import type { RefundPolicy } from "../domain/refund.js";
 import { AppError } from "../errors/app-error.js";
-import { PII_PATTERNS } from "../observability/redact.js";
 import type { TicketRepository } from "../ports/ticket-repository.js";
 import { TOOL_NAMES } from "../tools/tool-names.js";
 import { modelAttemptResetMiddleware } from "./model-attempt-reset.js";
+import { piiRedactionMiddleware } from "./pii-redaction.js";
 import { runLimitResetMiddleware } from "./run-limit-reset.js";
 import { type OnToolError, toolErrorSanitizerMiddleware } from "./tool-error-sanitizer.js";
 
@@ -99,11 +98,22 @@ const NO_RETRY_STATUS: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * `retryOn` of `modelRetryMiddleware`. The retryable marker comes only from `AsyncCaller`; an SDK
- * that does not go through it (or `fakeModel()`) leaves it unset, so the status decides then:
- * `status` (OpenAI, Anthropic) or `statusCode` (OpenRouter). An error without a status is retried.
+ * Error of an aborted run: the client went away (`AbortError`) or `RUN_TIMEOUT_MS` passed
+ * (`TimeoutError`). `raceWithSignal` rejects with the signal's reason, which our services set to a
+ * `DOMException` with one of these names.
+ */
+function isAbortError(error: Error): boolean {
+  return error.name === "AbortError" || error.name === "TimeoutError";
+}
+
+/**
+ * `retryOn` of `modelRetryMiddleware`. An aborted run is never retried. The retryable marker comes
+ * only from `AsyncCaller`; an SDK that does not go through it (or `fakeModel()`) leaves it unset,
+ * so the status decides then: `status` (OpenAI, Anthropic) or `statusCode` (OpenRouter). An error
+ * without a status is retried. `ModelAttemptReset` marks any error after an abort as not retryable.
  */
 export function isRetryableModelError(error: Error): boolean {
+  if (isAbortError(error)) return false;
   const marked = getRetryable(error);
   if (marked !== undefined) return marked;
   const { status, statusCode } = error as { status?: unknown; statusCode?: unknown };
@@ -112,11 +122,28 @@ export function isRetryableModelError(error: Error): boolean {
 }
 
 /**
+ * Cuts a provider's `retryAfterMs` (e.g. `Retry-After` of a 429) to `initialDelayMs`.
+ * `modelRetryMiddleware` reads it from the error right after `retryOn` and waits
+ * `max(backoff, retryAfterMs)`, so a 60 s hint would outlast `RUN_TIMEOUT_MS` and the fallback
+ * would never run. Capped at the first backoff wait, the hint never makes a wait longer than the
+ * backoff that `worstCaseModelCallMs` (`src/config/model-retry.ts`) already counts. The price: a
+ * retry may come sooner than the provider asked and fail again, and then the fallback answers.
+ */
+function capRetryAfter(error: Error, capMs: number): void {
+  const hinted = error as Error & { retryAfterMs?: unknown };
+  if (typeof hinted.retryAfterMs === "number" && hinted.retryAfterMs > capMs) {
+    hinted.retryAfterMs = capMs;
+  }
+}
+
+/**
  * `retryOn` of `toolRetryMiddleware`: an `AppError` is a decision of the app (not found, forbidden,
- * invalid input) and invalid arguments fail the same way again, so neither is retried.
+ * invalid input) and invalid arguments fail the same way again, so neither is retried. Nor is an
+ * aborted run.
  */
 function isRetryableToolError(error: Error): boolean {
   return !(
+    isAbortError(error) ||
     error instanceof AppError ||
     ToolInvocationError.isInstance(error) ||
     error instanceof ToolInputParsingException
@@ -124,37 +151,15 @@ function isRetryableToolError(error: Error): boolean {
 }
 
 /**
- * The four PII types the model never sees, in this order: IBAN before the card, whose rule would
- * match the IBAN digits (same order as `redactText`). Each acts in `beforeModel` on the last
- * employee message and on the tool results after the last AI message, and rewrites them in the
- * state: the history keeps `[REDACTED_EMAIL]`, not the address. No `applyToOutput`: the model
- * never gets the data, and rewriting its reply drops `usage_metadata`. The detectors are strings,
- * not `RegExp`: the middleware compiles a string with `g`, a `RegExp` without `g` loops forever.
- */
-function piiRedactionMiddleware() {
-  const where: { applyToInput: true; applyToToolResults: true } = {
-    applyToInput: true,
-    applyToToolResults: true,
-  };
-  return [
-    piiMiddleware("iban_pl", { detector: PII_PATTERNS.ibanPl, strategy: "redact", ...where }),
-    piiMiddleware("email", { strategy: "redact", ...where }),
-    piiMiddleware("credit_card", { strategy: "mask", ...where }),
-    piiMiddleware("phone_pl", { detector: PII_PATTERNS.phonePl, strategy: "redact", ...where }),
-  ];
-}
-
-/**
  * Middleware of the support agent, in order. With `refund` and `fallbackModel`:
- * `RunLimitReset`, `PIIMiddleware[iban_pl]`, `PIIMiddleware[email]`, `PIIMiddleware[credit_card]`,
- * `PIIMiddleware[phone_pl]`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`,
+ * `RunLimitReset`, `PiiRedaction`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`,
  * `ToolCallLimitMiddleware[request_refund]`, `HumanInTheLoopMiddleware`, `modelFallbackMiddleware`,
  * `modelRetryMiddleware`, `ModelAttemptReset`, `ToolErrorSanitizer`, `toolRetryMiddleware`.
  * Without `fallbackModel` there is no `modelFallbackMiddleware`; without `refund` no refund limit
  * and no HITL. `RunLimitReset` goes first (task 11.1). PII redaction comes next, before the limits,
  * so the refund approval (`when` of HITL) and every model call see the redacted messages: an amount
  * the phone rule hides is no longer an amount the employee ordered, so the refund waits for a human.
- * Each PII middleware adds graph nodes, so a run costs more `recursionLimit` steps.
+ * `PiiRedaction` adds one graph node (`beforeModel`) per model call (ustalenie 87).
  *
  * In `wrapModelCall` and `wrapToolCall` the first middleware in the array is the outermost
  * (ustalenia 1 and 2). Fallback wraps retry, so the main model gets 3 attempts and then the
@@ -213,7 +218,10 @@ export function createSupportMiddlewareStack(deps: {
     backoffFactor: MODEL_RETRY.backoffFactor,
     ...delays,
     onFailure: "error",
-    retryOn: isRetryableModelError,
+    retryOn: (error) => {
+      capRetryAfter(error, delays.initialDelayMs);
+      return isRetryableModelError(error);
+    },
   };
   const toolRetry: {
     maxRetries: number;
@@ -237,7 +245,7 @@ export function createSupportMiddlewareStack(deps: {
   // Runtime is unaffected.
   return [
     runLimitResetMiddleware(),
-    ...piiRedactionMiddleware(),
+    piiRedactionMiddleware(),
     modelCallLimitMiddleware(modelLimits as ModelCallLimitMiddlewareConfig),
     toolCallLimitMiddleware(toolLimits as ToolCallLimitConfig),
     ...(deps.refund === undefined

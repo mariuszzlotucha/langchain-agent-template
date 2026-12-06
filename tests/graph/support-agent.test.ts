@@ -1,3 +1,4 @@
+import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import {
   AIMessage,
   type BaseMessage,
@@ -252,11 +253,11 @@ describe("support agent", () => {
       .catch((e: unknown) => e);
 
     expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
-    // The default RECURSION_LIMIT (80) ends the run after 6 model calls, before modelRunLimit 8:
-    // each loop costs 13 steps, 8 of them for the PII middleware (ustalenie 55).
+    // With one PiiRedaction node a loop costs 6 steps, so the default RECURSION_LIMIT (80) is no
+    // longer tighter than modelRunLimit 8, which ends the run first (ustalenia 55 and 87).
     expect({ name: (error as Error).name, modelCalls: model.callCount }).toEqual({
-      name: "GraphRecursionError",
-      modelCalls: 6,
+      name: "ModelCallLimitMiddlewareError",
+      modelCalls: SUPPORT_LIMITS.modelRunLimit,
     });
   });
 
@@ -925,6 +926,72 @@ describe("support agent with model retry and fallback", () => {
     expect([primary.callCount, fallback.callCount]).toEqual([1, 1]);
   });
 
+  it("stops retrying and skips the fallback once the run is aborted during a model call", async () => {
+    const controller = new AbortController();
+    const starts = vi.fn();
+    /** Aborts the run as the first model call starts, like a client that closes the stream. */
+    class AbortOnStart extends BaseCallbackHandler {
+      name = "abort_on_start";
+      constructor() {
+        super({ _awaitHandler: true });
+      }
+      override handleChatModelStart(): void {
+        starts();
+        controller.abort(new DOMException("Client closed", "AbortError"));
+      }
+    }
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const fallback = answered("Odpowiedź zapasowa");
+    const agent = createSupportAgent({
+      model: primary,
+      fallbackModel: fallback,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const error = await agent
+      .invoke(userSays("x"), {
+        context: TEST_CONTEXT,
+        recursionLimit: RECURSION_LIMIT,
+        signal: controller.signal,
+        callbacks: [new AbortOnStart()],
+      })
+      .catch((e: unknown) => e);
+
+    // The run rejects at once on abort, while the model node goes on in the background: wait for
+    // the retries (1-2 ms each) that would follow before counting the attempts.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((error as Error).name).toBe("AbortError");
+    expect([starts.mock.calls.length, fallback.callCount]).toEqual([1, 0]);
+  });
+
+  it("cuts the provider's retryAfterMs to the first backoff wait, so a 60 s hint does not stall the run", async () => {
+    const tooMany = Object.assign(new Error("Too many requests"), {
+      status: 429,
+      retryAfterMs: 60_000,
+    });
+    const primary = fakeModel()
+      .respond(tooMany)
+      .respondWithTools([answerWith("Po ponowieniu", [])]);
+    const agent = createSupportAgent({
+      model: primary,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const started = performance.now();
+    const result = await agent.invoke(userSays("x"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(tooMany.retryAfterMs).toBe(FAST_RETRY.initialDelayMs);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   it("retries an error with statusCode 429 (OpenRouter)", async () => {
     const primary = fakeModel()
       .respond(Object.assign(new Error("Too many requests"), { statusCode: 429 }))
@@ -983,6 +1050,26 @@ describe("support agent with tool retry", () => {
   it("does not retry get_ticket after an AppError and gives the model TOOL_ERROR", async () => {
     const findById = vi.fn(async () => {
       throw new AppError("NOT_FOUND", "Ticket not found");
+    });
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(ticketMessage(result.messages)?.text).toBe("TOOL_ERROR: get_ticket failed.");
+    expect(findById).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry get_ticket after an AbortError", async () => {
+    const findById = vi.fn(async () => {
+      throw new DOMException("Client closed", "AbortError");
     });
     const agent = createSupportAgent({
       model: ticketTurn(),
@@ -1182,6 +1269,90 @@ describe("support agent with PII redaction", () => {
     expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual([
       "T-1001 jest otwarty",
       4,
+    ]);
+  });
+
+  it("keeps the sources of a knowledge base result with an e-mail, so its citation stays valid", async () => {
+    const [zwroty] = DEFAULT_KB_CHUNKS;
+    if (zwroty === undefined) throw new Error("no default chunk");
+    const chunk: ScoredChunk = {
+      ...zwroty,
+      text: "Masz 14 dni na zwrot. Pytania: zwroty@example.com",
+    };
+    const model = fakeModel()
+      .respondWithTools([search("zwrot towaru", "call_1")])
+      .respondWithTools([answerWith("Masz 14 dni [S1].", ["S1"], "call_2")]);
+    const agent = createSupportAgent({
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever([chunk]),
+    });
+
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(allTextOfCall(model, 1)).not.toContain("zwroty@example.com");
+    expect(allTextOfCall(model, 1)).toContain("Pytania: [REDACTED_EMAIL]");
+    expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1"]);
+    expect(finalizeSupportAnswer(result)).toEqual({
+      answer: "Masz 14 dni [S1].",
+      citations: [ZWROTY],
+      needsHuman: false,
+      warnings: [],
+    });
+  });
+
+  it("keeps status error of a rejected refund whose note has an e-mail", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 25000)])
+      .respondWithTools([
+        answerWith("Wysłałem prośbę o zwrot 250 zł dla T-1001; musi go zatwierdzić pracownik.", []),
+      ]);
+    const { agent, config, refunds, pending, resume } = refundSetup(model);
+    await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+    const approval = await onlyPending(pending);
+
+    const result = await resume(approval.interruptId, {
+      type: "reject",
+      message: "Odrzucone, napisz do jan@example.com",
+    });
+
+    const rejected = result.messages.find(
+      (m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(rejected?.text).toBe("Odrzucone, napisz do [REDACTED_EMAIL]");
+    expect(rejected?.status).toBe("error");
+    expect(await refunds()).toEqual([]);
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      needsHuman: true,
+      warnings: ["PENDING_REFUND_CLAIM"],
+    });
+  });
+
+  it("keeps additional_kwargs and the id of a redacted employee message", async () => {
+    const model = replyOnce();
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+
+    const result = await agent.invoke(
+      {
+        messages: [
+          new HumanMessage({
+            content: "napisz do jan@example.com",
+            id: "h1",
+            additional_kwargs: { source: "panel" },
+          }),
+        ],
+      },
+      { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT },
+    );
+
+    const human = result.messages.find((m) => HumanMessage.isInstance(m));
+    expect([human?.id, human?.text, human?.additional_kwargs]).toEqual([
+      "h1",
+      "napisz do [REDACTED_EMAIL]",
+      { source: "panel" },
     ]);
   });
 });

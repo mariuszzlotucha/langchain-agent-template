@@ -42,6 +42,7 @@ export class ChatService {
         costUsd: result.costUsd,
         durationMs,
         modelCalls: result.modelCalls,
+        failedModelCalls: result.failedModelCalls,
         warnings: result.answer.warnings,
       },
       "chat reply",

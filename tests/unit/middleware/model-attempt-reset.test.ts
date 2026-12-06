@@ -1,3 +1,4 @@
+import { getRetryable } from "@langchain/core/errors";
 import { AIMessage } from "@langchain/core/messages";
 import { describe, expect, it, vi } from "vitest";
 import { modelAttemptResetMiddleware } from "../../../src/middleware/model-attempt-reset.js";
@@ -12,11 +13,14 @@ function wrapModelCall(): Wrap {
 }
 
 /** A hand-built model request whose runtime has `writer` (a stream) or not (`invoke`). */
-const requestWith = (writer?: (chunk: unknown) => void) =>
+const requestWith = (writer?: (chunk: unknown) => void, signal?: AbortSignal) =>
   ({
     messages: [],
     state: { messages: [] },
-    runtime: writer === undefined ? {} : { writer },
+    runtime: {
+      ...(writer === undefined ? {} : { writer }),
+      ...(signal === undefined ? {} : { signal }),
+    },
   }) as unknown as Parameters<Wrap>[0];
 
 describe("modelAttemptResetMiddleware", () => {
@@ -52,5 +56,33 @@ describe("modelAttemptResetMiddleware", () => {
         throw failure;
       }),
     ).rejects.toBe(failure);
+  });
+
+  it("marks the error of an attempt that failed after the run was aborted as not retryable", async () => {
+    const controller = new AbortController();
+    const failure = Object.assign(new Error("503"), { status: 503 });
+
+    await expect(
+      wrapModelCall()(requestWith(undefined, controller.signal), () => {
+        controller.abort();
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+
+    expect(getRetryable(failure)).toBe(false);
+  });
+
+  it("does not start an attempt when the run is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort(new DOMException("Client closed", "AbortError"));
+    const handler = vi.fn();
+
+    const error = await Promise.resolve()
+      .then(() => wrapModelCall()(requestWith(undefined, controller.signal), handler))
+      .catch((e: unknown) => e);
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(error).toBe(controller.signal.reason);
+    expect(getRetryable(error)).toBe(false);
   });
 });

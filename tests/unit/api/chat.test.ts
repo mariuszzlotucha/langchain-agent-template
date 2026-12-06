@@ -121,6 +121,7 @@ describe("POST /v1/chat", () => {
         costUsd: expect.closeTo((2 * (10 * 0.4 + 5 * 1.6)) / 1_000_000, 12),
         durationMs: expect.any(Number),
         modelCalls: 2,
+        failedModelCalls: 0,
         warnings: [],
       });
     } finally {

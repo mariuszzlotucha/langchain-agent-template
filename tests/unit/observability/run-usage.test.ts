@@ -85,7 +85,12 @@ describe("RunUsageCollector", () => {
 
   it("gives null usage and cost and zero calls when no model call ended", () => {
     const { collector } = setup();
-    expect(collector.close()).toEqual({ usage: null, costUsd: null, modelCalls: 0 });
+    expect(collector.close()).toEqual({
+      usage: null,
+      costUsd: null,
+      modelCalls: 0,
+      failedModelCalls: 0,
+    });
   });
 
   it("sums usage and cost over the model calls", () => {
@@ -106,6 +111,7 @@ describe("RunUsageCollector", () => {
       usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
       costUsd: null,
       modelCalls: 2,
+      failedModelCalls: 0,
     });
     expect(usage.missingUsageTotal).toBe(1);
   });
@@ -117,18 +123,34 @@ describe("RunUsageCollector", () => {
       usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
       costUsd: null,
       modelCalls: 1,
+      failedModelCalls: 0,
     });
   });
 
-  it("counts a model error as a call without cost", () => {
+  // Decision 5a changed in the agent-guardrails review (F5): a failed call without usage is
+  // counted, but does not hide the cost of the calls that ended.
+  it("counts a model error as a failed call and keeps the cost of the calls that ended", () => {
     const { collector } = setup();
     collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
     collector.handleLLMError(new Error("provider failed"), "run-2");
-    expect(collector.close()).toEqual({
+    const totals = collector.close();
+    expect(totals).toEqual({
       usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
-      costUsd: null,
+      costUsd: expect.any(Number),
       modelCalls: 2,
+      failedModelCalls: 1,
     });
+    expect(totals.costUsd).toBeCloseTo(cost(1_000, 100), 12);
+  });
+
+  it("gives a null cost after a model error that carries usage (the call may be billed)", () => {
+    const { collector } = setup();
+    collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+    const billed = Object.assign(new Error("stream cut"), {
+      usage: { input_tokens: 500, output_tokens: 20 },
+    });
+    collector.handleLLMError(billed, "run-2");
+    expect(collector.close()).toMatchObject({ costUsd: null, modelCalls: 2, failedModelCalls: 1 });
   });
 
   describe("with a fallback model", () => {
@@ -162,16 +184,30 @@ describe("RunUsageCollector", () => {
       expect(collector.close().costUsd).toBeCloseTo(cost(1_000, 100), 12);
     });
 
-    it("gives a null cost and counts both calls after a failed attempt and a success", () => {
+    it("gives the cost of the successful call and counts both calls after a failed attempt and a success", () => {
       const { collector } = setup("openai:m", "anthropic:f");
       startRun(collector, "run-1", "m");
       collector.handleLLMError(new Error("503"), "run-1");
       startRun(collector, "run-2", "f");
       collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-2");
-      expect(collector.close()).toEqual({
+      const totals = collector.close();
+      expect(totals).toEqual({
         usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
-        costUsd: null,
+        costUsd: expect.any(Number),
         modelCalls: 2,
+        failedModelCalls: 1,
+      });
+      expect(totals.costUsd).toBeCloseTo(fallbackCost(1_000, 100), 12);
+    });
+
+    it("gives a null cost when every call failed", () => {
+      const { collector } = setup("openai:m", "anthropic:f");
+      collector.handleLLMError(new Error("503"), "run-1");
+      expect(collector.close()).toEqual({
+        usage: null,
+        costUsd: null,
+        modelCalls: 1,
+        failedModelCalls: 1,
       });
     });
 

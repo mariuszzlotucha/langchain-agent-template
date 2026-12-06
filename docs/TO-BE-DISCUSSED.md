@@ -47,6 +47,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T27 | Limity recenzenta `ai-review` przy dużych PR | Rozstrzygnięte 2026-12-06: opcja 2, 810 s i 65 536 tokenów (#25) | Rozstrzygnięte | Właściciel repozytorium |
 | T28 | Redakcja PII w grafie triage | `redactText` na temacie ticketu w `load_ticket`, przed modelem, retrieverem i checkpointem | Przed triage na danych prawdziwych klientów | Zespół |
 | T29 | Klasa ryzyka AI Act i umowa powierzenia z dostawcą modelu | Nota o klasie (ograniczone ryzyko) i tabela podmiotów przetwarzających w `docs/DANE-I-RETENCJA.md`; OpenRouter tylko bez zbierania danych | Przed pierwszym wdrożeniem z danymi klientów | Dział prawny |
+| T30 | Limit żądań na tenanta albo globalny przy wycieku klucza API | Drugi licznik na tenanta (`RATE_LIMIT_TENANT_PER_MINUTE`) w tym samym guardzie; limit na klucz dopiero z wieloma kluczami | Przed wdrożeniem z więcej niż jednym klientem API albo po pierwszym alercie kosztu | Zespół |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest rozstrzygnięte, a zadanie 11.17 musi dodać audyt `expired` przy usuwaniu rozmów, bo usuwanie kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -578,7 +579,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 - **Pytanie:** czy graf triage ma usuwać dane osobowe z tematu ticketu, zanim tekst trafi do modelu, retrievera i checkpointu?
 - **Kontekst:**
   - źródło: model zagrożeń `docs/THREAT-MODEL.md` (S-10, zmiana `agent-guardrails`), ryzyko szczątkowe „PII w triage”;
-  - agent obsługi od S-10 redaguje e-mail, kartę, IBAN PL i telefon PL czterema `piiMiddleware` w stosie (`src/middleware/stack.ts`). Graf triage nie używa `createAgent`, więc nie ma stosu middleware;
+  - agent obsługi od S-10 redaguje e-mail, kartę, IBAN PL i telefon PL w stosie middleware (`PiiRedaction` w `src/middleware/pii-redaction.ts`, wcześniej cztery `piiMiddleware`). Graf triage nie używa `createAgent`, więc nie ma stosu middleware;
   - temat ticketu pisze klient. Węzeł `load_ticket` zapisuje go w stanie, `classify` i `draft_reply` wysyłają go do modelu `utility` w bloku `<ticket>`, a `draft_reply` używa go jako zapytania retrievera (embeddingi i multi-query na modelu `utility`). Stan z tematem zostaje w checkpoincie wątku `triage:<tenantId>:<ticketId>`;
   - trace'y maskuje anonymizer (`redactText`), a log triage nie ma tematu ani szkicu. Luka dotyczy więc dostawcy modelu, dostawcy embeddingów i checkpointu;
   - `redactText` (`src/observability/redact.ts`) ma te same reguły co middleware agenta. Reguła telefonu trafia też w 9-cyfrowe kwoty, ale triage nie wykonuje zwrotów.
@@ -614,6 +615,27 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 
 ---
 
+## T30. Limit żądań na tenanta albo globalny przy wycieku klucza API
+
+- **Pytanie:** czy limit żądań ma mieć, oprócz licznika na użytkownika, licznik na tenanta albo globalny, żeby posiadacz `API_KEY` nie omijał go zmianą `x-user-id`?
+- **Kontekst:**
+  - źródło: przegląd implementacji zmiany `agent-guardrails` (F6), wiersz „Nadużycie kosztu przy wycieku klucza API” w `docs/THREAT-MODEL.md`;
+  - `RateLimitGuard` (`src/api/common/rate-limit/rate-limit.guard.ts`) liczy klucz `${tenantId}:${userIdHash}`. Oba pola pochodzą z nagłówków `x-tenant-id` i `x-user-id`, które ustawia klient z kluczem API (`src/api/common/auth/api-key-identity.guard.ts`);
+  - jeden wspólny `API_KEY` na całą usługę: kto go ma, może przy każdym żądaniu podać nowe `x-user-id` i dostać nowy licznik. Liczba kluczy limitu w minucie (mapa w pamięci, wiersze `rate_limits`) nie ma górnej granicy;
+  - szablon zakłada zaufany backend przed usługą (ryzyko szczątkowe „Tożsamość od klienta API”), więc limit na użytkownika chroni przed błędem albo nadużyciem jednego pracownika, a nie przed wyciekiem klucza. Koszt biegu ograniczają też `SUPPORT_LIMITS`, `RECURSION_LIMIT` i `RUN_TIMEOUT_MS`.
+- **Opcje:**
+  1. Bez zmian. Wyciek klucza to incydent: rotacja `API_KEY` i alert kosztu (T16).
+  2. Drugi licznik na tenanta w tym samym guardzie: `hit("tenant:<tenantId>", RATE_LIMIT_TENANT_PER_MINUTE)` po liczniku użytkownika. Ten sam port `RateLimiter`, bez migracji.
+  3. Licznik globalny na całą usługę (`hit("global", …)`): najprostsza górna granica kosztu, ale jeden hałaśliwy tenant blokuje pozostałych.
+  4. Osobne klucze API na klienta i limit na klucz. Wymaga wielu kluczy w konfiguracji albo w bazie i zmiany guarda tożsamości.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2, a opcja 4 dopiero, gdy usługa dostanie więcej niż jednego klienta API.
+  - **Dlaczego:** rotacja `x-user-id` nie zmienia `x-tenant-id` bez wiedzy o innych tenantach, a licznik na tenanta zamyka obejście jednym dodatkowym `hit` i jedną zmienną środowiska. Opcja 3 miesza tenantów. Opcja 4 jest właściwa przy wielu klientach, ale dziś jest jeden klucz. Rotacja `x-tenant-id` nadal omija oba liczniki, więc górną granicę kosztu daje dopiero alert z T16.
+  - **Zmiana w planie:** zadanie 10.4: `RATE_LIMIT_TENANT_PER_MINUTE` (`int 1–100000`, domyślnie 10 × `RATE_LIMIT_PER_MINUTE`) w `src/config/env.ts` i `.env.example`; `RateLimitGuard` wywołuje `hit` dla tenanta po `hit` dla użytkownika i zwraca 429 z większym `Retry-After`. Test w `tests/unit/api/rate-limit.test.ts`: dwóch użytkowników jednego tenanta przy limicie tenanta 1 daje 200 i 429. Wiersz w `docs/THREAT-MODEL.md` dostaje test i lukę „—” albo zostaje przy T16.
+  - **Wrócić, gdy:** usługa dostanie drugiego klienta API (wtedy opcja 4), pojawi się alert kosztu z jednego tenanta albo tożsamość zacznie pochodzić z podpisanego tokenu zamiast z nagłówków.
+
+---
+
 ## Zmiany w planie po przyjęciu rekomendacji
 
 | Punkt | Zadania | Zmiana | Status |
@@ -639,5 +661,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 | T27 | 11.28 | Wyższe `DEFAULT_REVIEW_TIMEOUT_MS` i `DEFAULT_MAX_OUTPUT_TOKENS` w `tools/code-reviewer/config.ts` | Zrealizowane (2026-12-06) w #25. Pomiar na dużym diffie: pierwszy przegląd #22 |
 | T28 | 6.1 | `redactText` na temacie ticketu w `load_ticket` i test w `tests/graph/ticket-triage.test.ts` | Czeka na decyzję |
 | T29 | 11.17, 11.20 | Sekcje „Podmioty przetwarzające” i „Klasa ryzyka AI Act” w `docs/DANE-I-RETENCJA.md`; ustawienia prywatności OpenRoutera w runbooku | Czeka na dział prawny |
+| T30 | 10.4 | `RATE_LIMIT_TENANT_PER_MINUTE` i drugi `hit` na tenanta w `RateLimitGuard`; test dwóch użytkowników jednego tenanta w `tests/unit/api/rate-limit.test.ts` | Czeka na decyzję |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

@@ -297,7 +297,14 @@ async function createPersistence(
       threadLease: overrides.threadLease ?? new PgThreadLease(pool),
       idempotency: overrides.idempotency ?? new PgIdempotencyStore(pool),
       audit: overrides.audit ?? new PgAuditLog(pool),
-      rateLimiter: overrides.rateLimiter ?? new PgRateLimiter(pool),
+      rateLimiter:
+        overrides.rateLimiter ??
+        new PgRateLimiter(pool, {
+          onCleanupError: (error) => {
+            const { stack: _stack, ...fields } = describeErrorForLog(error);
+            logger.warn(fields, "rate limit cleanup failed");
+          },
+        }),
       clock,
     },
     persistence: {

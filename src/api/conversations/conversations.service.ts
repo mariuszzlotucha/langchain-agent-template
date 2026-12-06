@@ -160,6 +160,7 @@ export class ConversationsService {
             usage: turn?.usage ?? null,
             costUsd: turn?.costUsd ?? null,
             modelCalls: turn?.modelCalls ?? null,
+            failedModelCalls: turn?.failedModelCalls ?? null,
           },
           "conversation turn",
         );

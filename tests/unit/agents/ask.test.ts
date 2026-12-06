@@ -192,6 +192,7 @@ describe("askSupportAgent", () => {
       usage: null,
       costUsd: null,
       modelCalls: 1,
+      failedModelCalls: 0,
     });
     expect(usage.missingUsageTotal).toBe(1);
   });
@@ -354,8 +355,8 @@ describe("askSupportAgent", () => {
     );
     expect((error as Error).name).toBe("GraphRecursionError");
     expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
-    // At the default RECURSION_LIMIT (80) the same loop makes 6 model calls (ustalenie 55); 20
-    // allows fewer, but at least one: the PII middleware take 4 steps before each model call.
+    // At the default RECURSION_LIMIT (80) the model call limit ends the same loop after 8 calls
+    // (ustalenie 87); 20 allows fewer, but at least one.
     expect(model.callCount).toBeGreaterThan(0);
     expect(model.callCount).toBeLessThan(6);
   });
@@ -518,12 +519,12 @@ describe("askSupportAgent", () => {
         usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
       });
       // Whether handleLLMError of the aborted call lands before the run rejects depends on
-      // LangGraph's ordering. If it does, the call counts and the total cost is unknown (it may
-      // be billed); if not, only the first call counts, with its known cost.
+      // LangGraph's ordering. If it does, the call counts as failed; its error carries no usage,
+      // so the cost of the first call stays known either way.
       const modelCalls = failed[0]?.modelCalls;
       expect([1, 2]).toContain(modelCalls);
-      if (modelCalls === 2) expect(failed[0]?.costUsd).toBeNull();
-      else expect(failed[0]?.costUsd).toBeCloseTo(cost(1_000, 100), 12);
+      expect(failed[0]?.failedModelCalls).toBe(Number(modelCalls) - 1);
+      expect(failed[0]?.costUsd).toBeCloseTo(cost(1_000, 100), 12);
     });
 
     it("logs late model usage when a model call ends after the run timed out", async () => {
@@ -582,7 +583,7 @@ describe("askSupportAgent", () => {
       expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
     });
 
-    it("counts a model error as a call without cost", async () => {
+    it("counts failed model attempts without hiding the cost of the answered call", async () => {
       const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
       const model = fakeModel()
         .respond(askTicket("c1", { input: 1_000, output: 100 }))
@@ -597,9 +598,10 @@ describe("askSupportAgent", () => {
       expect(logged(lines, "chat run failed")[0]).toMatchObject({
         code: "UPSTREAM_UNAVAILABLE",
         usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
-        costUsd: null,
+        costUsd: expect.closeTo(cost(1_000, 100), 12),
         // One answered call and 3 failed attempts: every attempt counts.
         modelCalls: 4,
+        failedModelCalls: 3,
       });
     });
   });

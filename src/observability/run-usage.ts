@@ -10,9 +10,15 @@ import { describeErrorForLog } from "./redact.js";
 export interface RunTotals {
   /** `null` when none of the calls reported usage. */
   usage: ModelUsage | null;
-  /** `null` when any call has no known cost, or when there was no call. */
+  /**
+   * `null` when any call that ended has no known cost, when a failed call carried usage (it may be
+   * billed), or when no call ended. A failed call without usage adds nothing.
+   */
   costUsd: number | null;
+  /** Every model call, failed ones included. */
   modelCalls: number;
+  /** Calls that ended with an error (retried attempts, the main model before the fallback). */
+  failedModelCalls: number;
 }
 
 export interface RunUsageCollectorDeps {
@@ -51,6 +57,7 @@ export class RunUsageCollector extends BaseCallbackHandler {
   #usage: ModelUsage | null = null;
   #costUsd: number | null = 0;
   #modelCalls = 0;
+  #failedModelCalls = 0;
   #closed: RunTotals | null = null;
   /** Spec of each chat model run between its start and its end or error. */
   readonly #runSpecs = new Map<string, string>();
@@ -96,7 +103,11 @@ export class RunUsageCollector extends BaseCallbackHandler {
       this.#costUsd === null || recorded.costUsd === null ? null : this.#costUsd + recorded.costUsd;
   }
 
-  /** A failed call may still be billed, so its cost is unknown. */
+  /**
+   * A failed call is counted in `failedModelCalls`. Its cost is unknown only when the error
+   * carries usage (the provider got that far and may bill it); a transient error without usage
+   * (503, timeout) is usually not billed and leaves the cost of the other calls as it is.
+   */
   override handleLLMError(error: unknown, runId: string): void {
     const spec = this.#takeSpec(runId);
     if (this.#closed !== null) {
@@ -106,7 +117,8 @@ export class RunUsageCollector extends BaseCallbackHandler {
       return;
     }
     this.#modelCalls += 1;
-    this.#costUsd = null;
+    this.#failedModelCalls += 1;
+    if (carriesUsage(error)) this.#costUsd = null;
   }
 
   /** Spec of the run (the fallback's or `spec`); forgets the run. */
@@ -120,8 +132,9 @@ export class RunUsageCollector extends BaseCallbackHandler {
   close(): RunTotals {
     this.#closed ??= {
       usage: this.#usage,
-      costUsd: this.#modelCalls === 0 ? null : this.#costUsd,
+      costUsd: this.#modelCalls === this.#failedModelCalls ? null : this.#costUsd,
       modelCalls: this.#modelCalls,
+      failedModelCalls: this.#failedModelCalls,
     };
     return this.#closed;
   }
@@ -135,6 +148,16 @@ function modelReply(output: LLMResult): ModelReply {
   const generation = output.generations[0]?.[0];
   const message = generation !== undefined && "message" in generation ? generation.message : null;
   return AIMessage.isInstance(message) ? message : new AIMessage("");
+}
+
+/** Whether a model error has a `usage` or `usage_metadata` object (tokens the provider counted). */
+function carriesUsage(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { usage, usage_metadata } = error as { usage?: unknown; usage_metadata?: unknown };
+  return (
+    (typeof usage === "object" && usage !== null) ||
+    (typeof usage_metadata === "object" && usage_metadata !== null)
+  );
 }
 
 /** `<model>` of `<provider>:<model>`; the model part may itself contain `:`. */

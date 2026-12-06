@@ -24,7 +24,7 @@ src/
   ingestion/load-markdown.ts, split.ts, ingest.ts
   workflows/refund.workflow.ts   Functional API nad domain/
   tools/tool-context.ts, tool-names.ts, *.tool.ts (4 narzędzia)
-  middleware/guardrails.ts, trim-messages.ts, stack.ts, model-attempt-reset.ts
+  middleware/guardrails.ts, trim-messages.ts, stack.ts, model-attempt-reset.ts, pii-redaction.ts
   agents/support/support.prompt.ts, support.schema.ts, support.tools.ts, support.agent.ts,
                  approval-policy.ts, run-config.ts, approvals.ts, finalize.ts, transcript.ts
   graphs/time-travel.ts
@@ -51,7 +51,8 @@ tests/
   unit/ graph/ api/ integration/
              S-10: unit/middleware/model-attempt-reset.test.ts, unit/adapters/in-memory-rate-limiter.test.ts,
              unit/api/rate-limit.test.ts, integration/pg-rate-limiter.test.ts,
-             support/contracts/rate-limiter.contract.ts
+             support/contracts/rate-limiter.contract.ts, unit/middleware/pii-redaction.test.ts,
+             unit/adapters/pg-rate-limiter.test.ts
 evals/       datasets/support-qa.jsonl, fixtures/kb/*.md, evaluators/*.ts, target.ts,
              thresholds.ts, check-thresholds.ts, run-evals.ts
 scripts/     db-setup.ts, ingest.ts, sync-dataset.ts, time-travel.ts

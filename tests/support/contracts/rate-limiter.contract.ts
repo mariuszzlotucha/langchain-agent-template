@@ -3,7 +3,8 @@ import type { RateLimiter } from "../../../src/ports/rate-limiter.js";
 
 /**
  * Cases every `RateLimiter` adapter must pass: `InMemoryRateLimiter` and `PgRateLimiter`. The
- * factory gives a limiter without hits.
+ * factory gives a limiter without hits, early enough in a minute window that the case does not
+ * cross into the next one.
  */
 export function describeRateLimiterContract(
   name: string,
@@ -22,6 +23,16 @@ export function describeRateLimiterContract(
       expect(Number.isInteger(denied.retryAfterSeconds)).toBe(true);
       expect(denied.retryAfterSeconds).toBeGreaterThanOrEqual(1);
       expect(denied.retryAfterSeconds).toBeLessThanOrEqual(60);
+    });
+
+    it("allows exactly the limit out of parallel hits on one key", async () => {
+      const limiter = await factory();
+
+      const decisions = await Promise.all(
+        Array.from({ length: 10 }, () => limiter.hit("t1:h_race", 3)),
+      );
+
+      expect(decisions.filter((d) => d.allowed)).toHaveLength(3);
     });
 
     it("counts each key on its own", async () => {
