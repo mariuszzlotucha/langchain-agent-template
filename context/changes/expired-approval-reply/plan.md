@@ -180,9 +180,9 @@ Bez migracji. Nowy tekst odrzucenia dotyczy tylko decyzji wysłanych po wdrożen
 
 #### Automated
 
-- [x] 1.1 Testy jednostkowe i grafu przechodzą: `npm test`
-- [x] 1.2 Typy i lint: `npm run typecheck && npm run lint`
-- [x] 1.3 Testy integracyjne bez regresji: `npm run test:integration`
+- [x] 1.1 Testy jednostkowe i grafu przechodzą: `npm test` — 8864497
+- [x] 1.2 Typy i lint: `npm run typecheck && npm run lint` — 8864497
+- [x] 1.3 Testy integracyjne bez regresji: `npm run test:integration` — 8864497
 
 #### Manual
 
@@ -192,7 +192,7 @@ Bez migracji. Nowy tekst odrzucenia dotyczy tylko decyzji wysłanych po wdrożen
 
 #### Automated
 
-- [ ] 2.1 Lint przechodzi: `npm run lint`
+- [x] 2.1 Lint przechodzi: `npm run lint`
 
 #### Manual
 
