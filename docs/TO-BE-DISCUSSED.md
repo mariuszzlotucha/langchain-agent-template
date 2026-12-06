@@ -45,6 +45,9 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T25 | Wymagana bramka `ai-review` z własnym agentem-recenzentem | Rozstrzygnięte 2026-12-05: opcja 3, zadanie 11.28; doradczy przegląd Claude'a zostaje obok | Rozstrzygnięte | Właściciel repozytorium |
 | T26 | Odpowiedź bez wyniku `get_ticket` | Rozstrzygnięte 2026-12-06: opcja 2, zrealizowana w `refund-with-approval`. Ostrzeżenie i `needsHuman: true`, gdy w turze jest `get_ticket` bez wyniku | Rozstrzygnięte | Właściciel produktu |
 | T27 | Limity recenzenta `ai-review` przy dużych PR | Rozstrzygnięte 2026-12-06: opcja 2, 810 s i 65 536 tokenów (#25) | Rozstrzygnięte | Właściciel repozytorium |
+| T28 | Redakcja PII w grafie triage | `redactText` na temacie ticketu w `load_ticket`, przed modelem, retrieverem i checkpointem | Przed triage na danych prawdziwych klientów | Zespół |
+| T29 | Klasa ryzyka AI Act i umowa powierzenia z dostawcą modelu | Nota o klasie (ograniczone ryzyko) i tabela podmiotów przetwarzających w `docs/DANE-I-RETENCJA.md`; OpenRouter tylko bez zbierania danych | Przed pierwszym wdrożeniem z danymi klientów | Dział prawny |
+| T30 | Limit żądań na tenanta albo globalny przy wycieku klucza API | Drugi licznik na tenanta (`RATE_LIMIT_TENANT_PER_MINUTE`) w tym samym guardzie; limit na klucz dopiero z wieloma kluczami | Przed wdrożeniem z więcej niż jednym klientem API albo po pierwszym alercie kosztu | Zespół |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest rozstrzygnięte, a zadanie 11.17 musi dodać audyt `expired` przy usuwaniu rozmów, bo usuwanie kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -571,6 +574,68 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 
 ---
 
+## T28. Redakcja PII w grafie triage
+
+- **Pytanie:** czy graf triage ma usuwać dane osobowe z tematu ticketu, zanim tekst trafi do modelu, retrievera i checkpointu?
+- **Kontekst:**
+  - źródło: model zagrożeń `docs/THREAT-MODEL.md` (S-10, zmiana `agent-guardrails`), ryzyko szczątkowe „PII w triage”;
+  - agent obsługi od S-10 redaguje e-mail, kartę, IBAN PL i telefon PL w stosie middleware (`PiiRedaction` w `src/middleware/pii-redaction.ts`, wcześniej cztery `piiMiddleware`). Graf triage nie używa `createAgent`, więc nie ma stosu middleware;
+  - temat ticketu pisze klient. Węzeł `load_ticket` zapisuje go w stanie, `classify` i `draft_reply` wysyłają go do modelu `utility` w bloku `<ticket>`, a `draft_reply` używa go jako zapytania retrievera (embeddingi i multi-query na modelu `utility`). Stan z tematem zostaje w checkpoincie wątku `triage:<tenantId>:<ticketId>`;
+  - trace'y maskuje anonymizer (`redactText`), a log triage nie ma tematu ani szkicu. Luka dotyczy więc dostawcy modelu, dostawcy embeddingów i checkpointu;
+  - `redactText` (`src/observability/redact.ts`) ma te same reguły co middleware agenta. Reguła telefonu trafia też w 9-cyfrowe kwoty, ale triage nie wykonuje zwrotów.
+- **Opcje:**
+  1. Bez zmian. Wystarczy umowa z dostawcą modelu (T29).
+  2. Redakcja w `load_ticket`: stan dostaje `redactText(subject)`, więc model, retriever i checkpoint widzą tekst bez danych osobowych.
+  3. Redakcja tylko w promptach (`buildClassifyMessages`, `buildDraftMessages`) i w zapytaniu retrievera. Stan zostaje z oryginałem.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2.
+  - **Dlaczego:** jedna zmiana w jednym węźle i te same reguły co w agencie i w trace'ach. Klasyfikacja i szkic nie potrzebują e-maila ani telefonu klienta, a pracownik widzi pełny ticket w swoim systemie. Opcja 3 zostawia dane w checkpoincie. Opcja 1 zostawia triage słabiej chroniony niż agenta, który czyta ten sam ticket.
+  - **Zmiana w planie:** zadanie 6.1: `load_ticket` zapisuje w stanie temat po `redactText`. Test w `tests/graph/ticket-triage.test.ts`: ticket z e-mailem i telefonem w temacie daje w wywołaniach modelu `classify` i `draft_reply` oraz w zapytaniu retrievera tekst bez tych danych, a stan grafu nie ma adresu. Wiersz „PII w triage” w `docs/THREAT-MODEL.md` przechodzi z ryzyk szczątkowych do tabeli zagrożeń.
+  - **Wrócić, gdy:** triage zacznie używać danych kontaktowych klienta (np. szkic z imieniem albo adresem e-mail) albo T29 rozstrzygnie, że dostawca modelu może przetwarzać dane klientów bez ograniczeń.
+
+---
+
+## T29. Klasa ryzyka według AI Act i umowa powierzenia z dostawcą modelu
+
+- **Pytanie:** do jakiej klasy ryzyka AI Act należy agent i czy każdy dostawca modelu, w tym OpenRouter jako pośrednik, ma umowę powierzenia, zakaz trenowania na danych i znaną retencję?
+- **Kontekst:**
+  - źródło: audyt `docs/oceny/plan-alternatywny-audyt-checklista-2026-12-04.md`, punkty 9.89 (umowa powierzenia, brak trenowania, zerowa retencja) i 9.92 (klasyfikacja ryzyka, w tym AI Act). Oba z werdyktem „NIE”;
+  - rejestr dostawców (`src/models/providers.ts`) zna `openai`, `anthropic` i `openrouter`. OpenRouter przekazuje żądanie dalej, do dostawcy modelu, więc dane przechodzą przez dwa podmioty przetwarzające;
+  - od S-10 model agenta nie dostaje e-maila, karty, IBAN PL ani telefonu PL. Imiona, adresy i PESEL przechodzą, a triage wysyła temat ticketu bez redakcji (T28). LangSmith to osobny podmiot przetwarzający (T7);
+  - agent pomaga pracownikom obsługi. Zwrot ponad limit albo bez zlecenia pracownika czeka na decyzję człowieka (ADR 0004, zadanie 11.15). Agent nie ocenia osób w obszarach z załącznika III AI Act (np. zatrudnienie, zdolność kredytowa, dostęp do usług publicznych).
+- **Opcje:**
+  1. Bez zmian: warunki dostawców z ich stron.
+  2. Krótka nota o klasie ryzyka i tabela podmiotów przetwarzających w `docs/DANE-I-RETENCJA.md` (zadanie 11.17): dostawca, umowa powierzenia, trenowanie na danych, retencja, region. OpenRouter w produkcji tylko z wyłączonym zbieraniem danych i dostawcami bez retencji.
+  3. W produkcji tylko dostawcy bezpośredni z umową powierzenia, bez OpenRoutera.
+- **Rekomendacja:** propozycja do zatwierdzenia przez dział prawny.
+  - **Wybór:** opcja 2. Propozycja klasy: system ograniczonego ryzyka, nie wysokiego, bo nie działa w obszarach z załącznika III, a decyzje o zwrotach, które mogą zaszkodzić klientowi, zatwierdza człowiek. Obowiązki do potwierdzenia: kompetencje w zakresie AI dla pracowników (art. 4) i informacja, że odpowiada system AI, gdy czat trafi do klientów końcowych (art. 50).
+  - **Dlaczego:** nota kosztuje jedną stronę i odpowiada na pytanie audytora albo klienta korporacyjnego. Tabela podmiotów przetwarzających należy do tego samego dokumentu co retencja (T7). Opcja 3 traci łatwą zmianę modelu i model zapasowy u innego dostawcy przez jeden klucz. Opcja 1 nie daje dowodu, że ktoś sprawdził warunki.
+  - **Zmiana w planie:** zadanie 11.17: w `docs/DANE-I-RETENCJA.md` sekcja „Podmioty przetwarzające” (dostawcy z `src/models/providers.ts`, dostawca embeddingów i LangSmith, z kolumnami: umowa powierzenia, trenowanie, retencja, region) i sekcja „Klasa ryzyka AI Act” z uzasadnieniem. Przed wdrożeniem z OpenRouterem: sprawdzić w typach `@langchain/openrouter`, czy da się przekazać preferencje dostawcy (zbieranie danych, zerowa retencja). Jeśli nie, ustawienia prywatności konta OpenRouter i zapis w runbooku z zadania 11.20.
+  - **Wrócić, gdy:** agent zacznie podejmować decyzje o osobach w obszarze z załącznika III, czat trafi do klientów końcowych, dojdzie nowy dostawca albo zmienią się warunki obecnego.
+
+---
+
+## T30. Limit żądań na tenanta albo globalny przy wycieku klucza API
+
+- **Pytanie:** czy limit żądań ma mieć, oprócz licznika na użytkownika, licznik na tenanta albo globalny, żeby posiadacz `API_KEY` nie omijał go zmianą `x-user-id`?
+- **Kontekst:**
+  - źródło: przegląd implementacji zmiany `agent-guardrails` (F6), wiersz „Nadużycie kosztu przy wycieku klucza API” w `docs/THREAT-MODEL.md`;
+  - `RateLimitGuard` (`src/api/common/rate-limit/rate-limit.guard.ts`) liczy klucz `${tenantId}:${userIdHash}`. Oba pola pochodzą z nagłówków `x-tenant-id` i `x-user-id`, które ustawia klient z kluczem API (`src/api/common/auth/api-key-identity.guard.ts`);
+  - jeden wspólny `API_KEY` na całą usługę: kto go ma, może przy każdym żądaniu podać nowe `x-user-id` i dostać nowy licznik. Liczba kluczy limitu w minucie (mapa w pamięci, wiersze `rate_limits`) nie ma górnej granicy;
+  - szablon zakłada zaufany backend przed usługą (ryzyko szczątkowe „Tożsamość od klienta API”), więc limit na użytkownika chroni przed błędem albo nadużyciem jednego pracownika, a nie przed wyciekiem klucza. Koszt biegu ograniczają też `SUPPORT_LIMITS`, `RECURSION_LIMIT` i `RUN_TIMEOUT_MS`.
+- **Opcje:**
+  1. Bez zmian. Wyciek klucza to incydent: rotacja `API_KEY` i alert kosztu (T16).
+  2. Drugi licznik na tenanta w tym samym guardzie: `hit("tenant:<tenantId>", RATE_LIMIT_TENANT_PER_MINUTE)` po liczniku użytkownika. Ten sam port `RateLimiter`, bez migracji.
+  3. Licznik globalny na całą usługę (`hit("global", …)`): najprostsza górna granica kosztu, ale jeden hałaśliwy tenant blokuje pozostałych.
+  4. Osobne klucze API na klienta i limit na klucz. Wymaga wielu kluczy w konfiguracji albo w bazie i zmiany guarda tożsamości.
+- **Rekomendacja:**
+  - **Wybór:** opcja 2, a opcja 4 dopiero, gdy usługa dostanie więcej niż jednego klienta API.
+  - **Dlaczego:** rotacja `x-user-id` nie zmienia `x-tenant-id` bez wiedzy o innych tenantach, a licznik na tenanta zamyka obejście jednym dodatkowym `hit` i jedną zmienną środowiska. Opcja 3 miesza tenantów. Opcja 4 jest właściwa przy wielu klientach, ale dziś jest jeden klucz. Rotacja `x-tenant-id` nadal omija oba liczniki, więc górną granicę kosztu daje dopiero alert z T16.
+  - **Zmiana w planie:** zadanie 10.4: `RATE_LIMIT_TENANT_PER_MINUTE` (`int 1–100000`, domyślnie 10 × `RATE_LIMIT_PER_MINUTE`) w `src/config/env.ts` i `.env.example`; `RateLimitGuard` wywołuje `hit` dla tenanta po `hit` dla użytkownika i zwraca 429 z większym `Retry-After`. Test w `tests/unit/api/rate-limit.test.ts`: dwóch użytkowników jednego tenanta przy limicie tenanta 1 daje 200 i 429. Wiersz w `docs/THREAT-MODEL.md` dostaje test i lukę „—” albo zostaje przy T16.
+  - **Wrócić, gdy:** usługa dostanie drugiego klienta API (wtedy opcja 4), pojawi się alert kosztu z jednego tenanta albo tożsamość zacznie pochodzić z podpisanego tokenu zamiast z nagłówków.
+
+---
+
 ## Zmiany w planie po przyjęciu rekomendacji
 
 | Punkt | Zadania | Zmiana | Status |
@@ -594,5 +659,8 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 | T25 | 11.28 | Agent-recenzent PR i wymagany check `ai-review`: osobny pakiet `tools/code-reviewer/` na AI SDK 7, bez `createAgent` | Zrealizowane (2026-12-05) w zmianie `zadanie-11-28-ai-review`. Ruleset `main` ustawia właściciel |
 | T26 | 5.4 | Ostrzeżenie `ANSWER_WITHOUT_TOOL_RESULT` i `needsHuman: true` w `finalizeSupportAnswer` | Zrealizowane (2026-12-06) w zmianie `refund-with-approval`: opcja 2 |
 | T27 | 11.28 | Wyższe `DEFAULT_REVIEW_TIMEOUT_MS` i `DEFAULT_MAX_OUTPUT_TOKENS` w `tools/code-reviewer/config.ts` | Zrealizowane (2026-12-06) w #25. Pomiar na dużym diffie: pierwszy przegląd #22 |
+| T28 | 6.1 | `redactText` na temacie ticketu w `load_ticket` i test w `tests/graph/ticket-triage.test.ts` | Czeka na decyzję |
+| T29 | 11.17, 11.20 | Sekcje „Podmioty przetwarzające” i „Klasa ryzyka AI Act” w `docs/DANE-I-RETENCJA.md`; ustawienia prywatności OpenRoutera w runbooku | Czeka na dział prawny |
+| T30 | 10.4 | `RATE_LIMIT_TENANT_PER_MINUTE` i drugi `hit` na tenanta w `RateLimitGuard`; test dwóch użytkowników jednego tenanta w `tests/unit/api/rate-limit.test.ts` | Czeka na decyzję |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

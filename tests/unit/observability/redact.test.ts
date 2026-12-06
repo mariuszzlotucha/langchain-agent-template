@@ -4,6 +4,7 @@ import {
   describeInvalidArgumentsForLog,
   hmacId,
   MAX_REDACT_CHARS,
+  PII_PATTERNS,
   redactText,
 } from "../../../src/observability/redact.js";
 
@@ -15,6 +16,21 @@ describe("redactText", () => {
 
   it("redacts PL IBAN before card numbers", () =>
     expect(redactText("PL61 1090 1014 0000 0712 1981 2874")).toBe("[IBAN]"));
+
+  it.each([
+    ["pl61 1090 1014 0000 0712 1981 2874", "[IBAN]"],
+    ["PL61-1090-1014-0000-0712-1981-2874", "[IBAN]"],
+    ["NRB 61 1090 1014 0000 0712 1981 2874", "NRB [IBAN]"],
+    ["NRB 61-1090-1014-0000-0712-1981-2874", "NRB [IBAN]"],
+    ["NRB 61109010140000071219812874", "NRB [IBAN]"],
+    ["tel. +48600700800", "tel. [PHONE]"],
+    ["tel. 0048 600 700 800", "tel. [PHONE]"],
+    ["tel. 48600700800", "tel. [PHONE]"],
+    ["Zwrot 125,00 zł za T-1001", "Zwrot 125,00 zł za T-1001"],
+    ["Status T-123456789", "Status T-123456789"],
+    ["Status T-48600700800", "Status T-48600700800"],
+    ["Status ABC123456789", "Status ABC123456789"],
+  ])("redacts %s", (text, expected) => expect(redactText(text)).toBe(expected));
 
   it("redacts an API key in text", () => {
     expect(redactText(`key: lsv2_pt_${"a1".repeat(16)}_abc`)).toBe("key: [SECRET_DETECTED]");
@@ -36,6 +52,38 @@ describe("redactText", () => {
 
   it("leaves text without PII or secrets unchanged", () =>
     expect(redactText("Zamówienie T-1 jest w drodze.")).toBe("Zamówienie T-1 jest w drodze."));
+});
+
+describe("PII_PATTERNS", () => {
+  const matches = (pattern: string, text: string) =>
+    [...text.matchAll(new RegExp(pattern, "g"))].map((match) => match[0]);
+
+  it.each([
+    [
+      "ibanPl",
+      "IBAN PL61 1090 1014 0000 0712 1981 2874 i PL611090101400000712198128 koniec",
+      "[IBAN]",
+    ],
+    ["nrbPl", "NRB 61 1090 1014 0000 0712 1981 2874 i 61-1090-1014-0000-0712-1981-2874", "[IBAN]"],
+    [
+      "phonePl",
+      "Dzwoń +48 600 700 800, +48600700800, 0048 600 700 800, 600-700-800 albo 600700800, T-1001 i 125,00 zł",
+      "[PHONE]",
+    ],
+  ] as const)("%s finds what redactText masks", (key, text, placeholder) => {
+    const found = matches(PII_PATTERNS[key], text);
+    expect(found.length).toBeGreaterThan(0);
+    expect(redactText(text).split(placeholder).length - 1).toBe(found.length);
+    expect(found.reduce((rest, match) => rest.replace(match, placeholder), text)).toBe(
+      redactText(text),
+    );
+  });
+
+  it("are regex sources without flags", () => {
+    expect(typeof PII_PATTERNS.ibanPl).toBe("string");
+    expect(typeof PII_PATTERNS.phonePl).toBe("string");
+    expect(typeof PII_PATTERNS.nrbPl).toBe("string");
+  });
 });
 
 describe("hmacId", () => {

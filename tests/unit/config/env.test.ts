@@ -12,7 +12,7 @@ describe("loadEnv", () => {
       3000,
       "openai:gpt-4.1-mini",
       false,
-      25,
+      80,
     ]);
   });
 
@@ -112,6 +112,16 @@ describe("loadEnv", () => {
     ["8761", /APPROVAL_TTL_HOURS: must be <= 8760/],
   ])("rejects APPROVAL_TTL_HOURS=%s", (value, message) =>
     expect(() => loadEnv({ ...base, APPROVAL_TTL_HOURS: value })).toThrow(message),
+  );
+
+  it("defaults RATE_LIMIT_PER_MINUTE to 20", () =>
+    expect(loadEnv(base).RATE_LIMIT_PER_MINUTE).toBe(20));
+
+  it.each([
+    ["0", /RATE_LIMIT_PER_MINUTE: must be >= 1/],
+    ["10001", /RATE_LIMIT_PER_MINUTE: must be <= 10000/],
+  ])("rejects RATE_LIMIT_PER_MINUTE=%s", (value, message) =>
+    expect(() => loadEnv({ ...base, RATE_LIMIT_PER_MINUTE: value })).toThrow(message),
   );
 
   it("rejects auto-approve limit above max", () =>
@@ -237,7 +247,12 @@ describe("loadEnv", () => {
     });
 
     it("requires ANTHROPIC_API_KEY when only FALLBACK_MODEL uses anthropic", () => {
-      const source = { ...dev, FALLBACK_MODEL: "anthropic:claude-sonnet-4-5" };
+      // FALLBACK_TIMEOUT_MS fits the fallback's attempts in the default RUN_TIMEOUT_MS.
+      const source = {
+        ...dev,
+        FALLBACK_MODEL: "anthropic:claude-sonnet-4-5",
+        FALLBACK_TIMEOUT_MS: "8000",
+      };
       expect(issuesOf(source)).toContain("ANTHROPIC_API_KEY: is required for provider anthropic");
       expect(issuesOf({ ...source, ANTHROPIC_API_KEY: "ak-test-key" })).toEqual([]);
     });
@@ -280,6 +295,8 @@ describe("loadEnv", () => {
       const env = loadEnv({
         ...base,
         MODEL_TIMEOUT_MS: "45000",
+        // 3 attempts of 45 s do not fit the default 120 s run.
+        RUN_TIMEOUT_MS: "150000",
         SUMMARY_TIMEOUT_MS: "",
         FALLBACK_TIMEOUT_MS: "",
         JUDGE_TIMEOUT_MS: "",
@@ -299,6 +316,44 @@ describe("loadEnv", () => {
       expect(() => loadEnv({ ...base, JUDGE_MAX_TOKENS: "64001" })).toThrow(/JUDGE_MAX_TOKENS/);
       expect(() => loadEnv({ ...base, FALLBACK_TIMEOUT_MS: "999" })).toThrow(/FALLBACK_TIMEOUT_MS/);
     });
+  });
+
+  describe("model call time budget", () => {
+    it("defaults MODEL_TIMEOUT_MS to 30000 and accepts the default times", () => {
+      const env = loadEnv(base);
+      expect([env.MODEL_TIMEOUT_MS, env.RUN_TIMEOUT_MS]).toEqual([30000, 120000]);
+    });
+
+    it("rejects MODEL_TIMEOUT_MS=60000 with RUN_TIMEOUT_MS=120000, naming both numbers and variables", () => {
+      const error = (() => {
+        try {
+          loadEnv({ ...base, MODEL_TIMEOUT_MS: "60000", RUN_TIMEOUT_MS: "120000" });
+        } catch (e) {
+          return e;
+        }
+        return undefined;
+      })();
+      expect(error).toBeInstanceOf(ConfigError);
+      const [issue] = (error as ConfigError).issues;
+      // 3 × 60000 + 625 + 1250 (waits with +25% jitter).
+      expect(issue).toMatch(/^MODEL_TIMEOUT_MS: .*181875 ms.*RUN_TIMEOUT_MS 120000/);
+      expect(issue).toContain("FALLBACK_TIMEOUT_MS");
+    });
+
+    it("counts the fallback model's attempts: FALLBACK_TIMEOUT_MS=30000 fails, 8000 passes", () => {
+      const withFallback = { ...base, FALLBACK_MODEL: "openai:gpt-4.1" };
+      expect(() => loadEnv({ ...withFallback, FALLBACK_TIMEOUT_MS: "30000" })).toThrow(
+        /MODEL_TIMEOUT_MS: .*RUN_TIMEOUT_MS/,
+      );
+      expect(loadEnv({ ...withFallback, FALLBACK_TIMEOUT_MS: "8000" }).FALLBACK_TIMEOUT_MS).toBe(
+        8000,
+      );
+    });
+
+    it("counts an unset FALLBACK_TIMEOUT_MS as MODEL_TIMEOUT_MS", () =>
+      expect(() => loadEnv({ ...base, FALLBACK_MODEL: "openai:gpt-4.1" })).toThrow(
+        /RUN_TIMEOUT_MS/,
+      ));
   });
 
   it("never echoes values in errors", () => {

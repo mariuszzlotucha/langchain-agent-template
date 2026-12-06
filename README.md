@@ -9,6 +9,7 @@ Stos (wersje przypięte w `package.json`): `langchain` 1.6.10, `@langchain/core`
 Struktura wynika z analiz w folderze `docs/`:
 
 - `docs/plan-implementacji/`: specyfikacja i plan zadań. Odrzucone pozycje są w `docs/REJECTED.md`, a pytania do decyzji w `docs/TO-BE-DISCUSSED.md`.
+- `docs/THREAT-MODEL.md`: model zagrożeń agenta. Zasoby, granice zaufania, zagrożenia z zabezpieczeniami (plik albo test) i luki jako punkty T.
 - `docs/PORÓWNANIE-TRZECH-REPO.md`: `langchainjs-app`, `production-ai-agent` i `support-operations-agent`.
 - `docs/LANGGRAPH-I-LANGSMITH.md`: użycie LangGraph i LangSmith w tych trzech repozytoriach.
 - `docs/adr/`: decyzje architektoniczne. `0001`: NestJS w `src/api/` w jednym pakiecie. `0002`: kompozycja rdzenia poza Nest. `0003`: deduplikacja bez record managera. `0004`: zatwierdzanie zwrotów przez HITL w trybie `per_call`.
@@ -57,7 +58,8 @@ langchain-agent-template/
 │  │  └─ common/             # auth i role, Idempotency-Key, SSE, ZodValidationPipe, filtr AppError, ActiveRuns
 │  │
 │  ├─ config/
-│  │  ├─ env.ts              # Zod + superRefine: dostawca modelu, klucze, PERSISTENCE, limity
+│  │  ├─ env.ts              # Zod + superRefine: dostawca modelu, klucze, PERSISTENCE, limity, budżet czasu modelu
+│  │  ├─ model-retry.ts      # MODEL_RETRY i najgorszy czas wywołania modelu z ponowieniami
 │  │  ├─ refund-policy.ts    # limity zwrotów z env
 │  │  └─ startup-summary.ts  # log konfiguracji bez sekretów
 │  │
@@ -85,7 +87,9 @@ langchain-agent-template/
 │  │     └─ transcript.ts    # rozmowa dla klienta bez wywołań narzędzi
 │  │
 │  ├─ middleware/
-│  │  ├─ stack.ts            # createSupportMiddlewareStack: limity, HITL, sanitizer (zasada 5)
+│  │  ├─ stack.ts            # createSupportMiddlewareStack: limity, HITL, fallback, retry, sanitizer (zasada 5)
+│  │  ├─ model-attempt-reset.ts     # nieudana próba modelu daje zdarzenie SSE retry
+│  │  ├─ pii-redaction.ts           # PiiRedaction: PII z wiadomości i wyników narzędzi przed modelem
 │  │  ├─ dangling-tool-calls.ts     # zamyka wywołania narzędzi przerwane przed wynikiem
 │  │  ├─ run-limit-reset.ts         # zeruje liczniki limitów przed każdym biegiem
 │  │  ├─ tool-error-sanitizer.ts    # błąd narzędzia trafia do modelu jako stały tekst
@@ -262,6 +266,8 @@ Wynik: `{ "status": "completed", "outcome": "escalated", "assignee": "lead_1", "
 
 ### 1.4. Zwrot z zatwierdzeniem
 
+Strumień rozmowy wysyła zdarzenia `token` (surowy tekst modelu), `retry`, `progress`, `tool_call`, `tool_result`, `approval_required`, `final`, `error` i `done`. `retry` (dane `{}`) znaczy, że próba modelu się nie udała i odpowie kolejna próba albo model zapasowy: klient usuwa tekst złożony dotąd z `token`. Klient, który nie zna `retry`, może pokazać sklejony tekst dwóch prób, ale `final` niesie poprawną odpowiedź.
+
 Agent rozmowy (`POST /v1/conversations/:conversationId/messages`, SSE) ma narzędzie `request_refund`. `POST /v1/chat` go nie ma, bo ten agent nie ma checkpointera i nie może czekać na decyzję. Wszystkie trasy rozmowy wymagają roli `support:agent`.
 
 Zwrot czeka na decyzję człowieka, gdy przekracza `REFUND_AUTO_APPROVE_LIMIT_MINOR` albo gdy pracownik nie podał tej kwoty w ostatniej wiadomości i tego ticketu w żadnej swojej wiadomości (`refundNeedsApproval`). Wtedy strumień wysyła `approval_required` z `{ interruptId, toolName, allowedDecisions }`, a potem `done` bez `final`. Zwrot nie jest jeszcze zapisany.
@@ -302,7 +308,7 @@ curl -s -X POST localhost:3000/v1/conversations/c1/approvals/<interruptId> \
 - Decyzję podejmuje właściciel rozmowy, bo `thread_id` zawiera tenant i hash użytkownika. Kto może podjąć którą decyzję, mówi `APPROVAL_POLICY` (`src/agents/support/approval-policy.ts`). Bez `refund:approve` zatwierdzenie i edycja dają `403 FORBIDDEN`, a zwrot czeka dalej.
 - Edycja zmienia tylko `amountMinor` i `reason`. `args` przyjmuje tylko `ticketId`, `amountMinor` (dodatnia liczba całkowita) i `reason` (1–300 znaków). Inny klucz albo zła wartość dają `400 VALIDATION_FAILED` bez wpisu w audycie. Zmiana `ticketId` albo argumenty, których nie przyjmie schemat narzędzia (np. `reason` krótszy niż 5 znaków), dają `422 INVALID_DECISION`. Zwrot czeka dalej.
 - Odrzucenie bez `message` wysyła modelowi `defaultRejectMessage`: wywołania nie wykonano, nic nie czeka na decyzję, nie ponawiaj go w tej turze i powiedz pracownikowi, że operacji nie wykonano, a sprawa wymaga ręcznej weryfikacji. Własne `message` pracownika trafia do modelu bez zmian. Prompt agenta każe po każdym odrzuconym `request_refund` (także po wygaśnięciu) powiedzieć, że zwrotu nie wykonano, i nigdy nie twierdzić, że prośbę wysłano, że czeka albo że ktoś musi ją jeszcze zatwierdzić. Druga próba zwrotu w tym samym biegu jest zablokowana (jedno `request_refund` na bieg), a odpowiedź dostaje `TOOL_CALL_LIMIT` i `needsHuman: true`. Tura zakończona innym błędem narzędzia dostaje ten sam tekst z ostrzeżeniem `TOOL_ERROR`.
-- Powtórzenie z tym samym kluczem zwraca tę samą odpowiedź bez wywołania modelu. Nowy klucz po decyzji albo nieznane `interruptId` dają `409 NO_PENDING_APPROVAL`. Z dwóch równoległych decyzji jedna dostaje `409 THREAD_BUSY` albo `409 NO_PENDING_APPROVAL`. Zwrot wykonuje się raz.
+- Powtórzenie z tym samym kluczem zwraca tę samą odpowiedź bez wywołania modelu. Powtórzenie liczy się jednak do limitu żądań (`RATE_LIMIT_PER_MINUTE`), bo limit działa przed sprawdzeniem klucza: po przekroczeniu dostaje `429 RATE_LIMITED` z `Retry-After` zamiast zapisanej odpowiedzi, więc ponów po tym czasie z tym samym kluczem. Nowy klucz po decyzji albo nieznane `interruptId` dają `409 NO_PENDING_APPROVAL`. Z dwóch równoległych decyzji jedna dostaje `409 THREAD_BUSY` albo `409 NO_PENDING_APPROVAL`. Zwrot wykonuje się raz.
 - Nowa wiadomość w rozmowie z czekającym zatwierdzeniem daje `409 APPROVAL_PENDING` jako JSON, bez otwarcia SSE i bez wywołania modelu. Dotyczy to także wygasłego zatwierdzenia: rozmowę odblokowuje decyzja.
 - Zatwierdzenie wygasa po `APPROVAL_TTL_HOURS` od propozycji. Termin mija ściśle po `expiresAt`, więc decyzja dokładnie w tej chwili jeszcze się liczy. Każda decyzja (`approve`, `edit` albo `reject`) dla wygasłego zatwierdzenia wznawia bieg z odrzuceniem `EXPIRED_REJECT_MESSAGE` (`src/agents/support/approval-ttl.ts`) i daje `409 APPROVAL_EXPIRED`. Ta wiadomość mówi modelowi, że zatwierdzenie wygasło przed decyzją, zwrotu nie wykonano i nic nie czeka na zatwierdzenie. Odpowiedź modelu po wygaśnięciu zostaje w historii rozmowy (`GET`) bez kontroli `PENDING_REFUND_CLAIM`, bo `409` nie niesie odpowiedzi końcowej. Zwrotu nie ma, a przerwanie już nie czeka. Wygaśnięcie sprawdza `decide` przed polityką zatwierdzeń (`APPROVAL_POLICY`) i sprawdzeniem edycji, a politykę pyta wtedy o `reject`, więc osoba bez `refund:approve` też dostaje `409 APPROVAL_EXPIRED`, a nie `403`. Gdy to wznowienie skończy się błędem (np. `RUN_TIMEOUT`), odpowiedź niesie ten błąd.
 
@@ -324,17 +330,23 @@ Do tego `refund.executed` nowego zwrotu zapisany razem ze zwrotem, `refund.execu
 1. **Kierunek zależności.** `api` zależy od rdzenia przez `createCore`. `agents`, `graphs` i `workflows` zależą od `domain` i `ports`. `adapters` implementują `ports`. `tests/unit/architecture.test.ts` pilnuje czterech granic: `@nestjs/*` tylko w `src/api/`, `src/domain/` bez `langchain`, `@langchain/*`, `@nestjs/*`, `langsmith` i `pg`, pakiety dostawców modeli tylko w `src/models/`, a kod produkcyjny nie importuje z `tests/`.
 2. **Fabryki zamiast singletonów.** Agent, graf, węzeł i narzędzie to funkcje `createX(deps)`. Wszystko składa jedno miejsce: `createCore(env, overrides)` w `src/composition.ts` (ADR 0002). Testy podmieniają zależności bez mockowania modułów.
 3. **Stan grafu.** Używaj `StateSchema` ze schematem Zod, a pole z reducerem opisz przez `ReducedValue` (np. `notes` w `src/graphs/ticket-triage/state.ts`). Nie używaj `Annotation`, `Annotation.Root` ani `MessagesAnnotation`: test architektury odrzuca je w `src/graphs/`.
-4. **Bez własnego retry.** Ustaw `timeout` na modelu. Ponawianie i fallback dają `modelRetryMiddleware`, `modelFallbackMiddleware` i `toolRetryMiddleware`.
+4. **Bez własnego retry.** Ustaw `timeout` na modelu. Ponawianie i fallback są w stosie (`src/middleware/stack.ts`): `modelFallbackMiddleware` (gdy ustawiono `FALLBACK_MODEL`), `modelRetryMiddleware` (3 próby, `onFailure: "error"`) i `toolRetryMiddleware` (tylko `search_knowledge_base` i `get_ticket`, bez `AppError` i błędnych argumentów). Model agenta i model zapasowy mają w SDK `maxRetries: 0`. `loadEnv` odrzuca czasy, przy których 3 próby głównego modelu, 3 próby zapasowego i przerwy nie mieszczą się w `RUN_TIMEOUT_MS`.
 5. **Kolejność middleware w `stack.ts`:**
-   1. `piiMiddleware`
-   2. przycinanie wiadomości lub `summarizationMiddleware`
-   3. `modelCallLimitMiddleware`, `toolCallLimitMiddleware`
-   4. `modelRetryMiddleware`
+   1. `runLimitResetMiddleware`
+   2. `PiiRedaction` (`src/middleware/pii-redaction.ts`): `iban_pl` z NRB, `email`, `credit_card` (maska) i `phone_pl`
+   3. `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund`
+   4. `humanInTheLoopMiddleware`
    5. `modelFallbackMiddleware`
-   6. `toolRetryMiddleware`
-   7. `humanInTheLoopMiddleware`
+   6. `modelRetryMiddleware`
+   7. `ModelAttemptReset`
+   8. `toolErrorSanitizerMiddleware`
+   9. `toolRetryMiddleware`
 
-   Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `toolErrorSanitizerMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL.
+   W `wrapModelCall` i `wrapToolCall` pierwsze middleware w tablicy jest najbardziej zewnętrzne, więc fallback obejmuje retry: główny model ma 3 próby, potem model zapasowy, a retry przed fallbackiem dawałby jedną próbę głównego modelu.
+
+   `PiiRedaction` usuwa dane z ostatniej wiadomości pracownika i z nowych wyników narzędzi przed każdym wywołaniem modelu i zapisuje zredagowany tekst w stanie, więc historia rozmowy ma `[REDACTED_EMAIL]`. Podmienia tylko treść: wynik narzędzia zachowuje `artifact` (źródła cytatów) i `status`, a wiadomość pracownika `additional_kwargs`. Wbudowane `piiMiddleware` gubiło te pola (ustalenie 86 w `docs/plan-implementacji/ustalenia.md`). IBAN i NRB idą przed kartą, bo reguła karty trafiłaby w ich cyfry. Wzorce IBAN, NRB i telefonu są wspólne z `redactText` (`PII_PATTERNS` w `src/observability/redact.ts`). Middleware to jeden krok grafu na wywołanie modelu; domyślne `RECURSION_LIMIT=80` mieści 8 wywołań modelu z `modelRunLimit` (ustalenie 87).
+
+   Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, `PiiRedaction`, `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `modelFallbackMiddleware`, `modelRetryMiddleware`, `ModelAttemptReset`, `toolErrorSanitizerMiddleware`, `toolRetryMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `toolRetryMiddleware` stoi za sanitizerem: ponowienia widzą surowy błąd, a model tylko ostateczny `TOOL_ERROR`. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL.
 6. **Każde wywołanie grafu lub agenta** dostaje `recursionLimit`, `thread_id` z `src/memory/thread-id.ts` oraz `runName`, `tags` i `metadata`.
 7. **HITL wymaga dwóch rzeczy:** trwałego checkpointera (`PostgresSaver`) i endpointu wznowienia z autoryzacją.
 8. **Testy importują kod produkcyjny.** Testy, które kopiują kod, nie wykrywają regresji.

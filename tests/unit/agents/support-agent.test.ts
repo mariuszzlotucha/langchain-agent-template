@@ -16,11 +16,29 @@ describe("createSupportAgent", () => {
     expect((agent.options.middleware ?? []).map((m) => m.name)).toEqual([
       "DanglingToolCalls",
       "RunLimitReset",
+      "PiiRedaction",
       "ModelCallLimitMiddleware",
       "ToolCallLimitMiddleware",
+      "modelRetryMiddleware",
+      "ModelAttemptReset",
       "ToolErrorSanitizer",
+      "toolRetryMiddleware",
       "StructuredAnswerRetry",
     ]);
+  });
+
+  it("puts the fallback before model retry when a fallback model is given", () => {
+    const agent = createSupportAgent({
+      model: fakeModel(),
+      fallbackModel: fakeModel(),
+      tickets: new InMemoryTicketRepository([]),
+      retriever: staticRetriever(),
+    });
+
+    const names = (agent.options.middleware ?? []).map((m) => m.name);
+    expect(names.indexOf("modelFallbackMiddleware")).toBe(
+      names.indexOf("modelRetryMiddleware") - 1,
+    );
   });
 
   it("gives the model search_knowledge_base and get_ticket", () => {

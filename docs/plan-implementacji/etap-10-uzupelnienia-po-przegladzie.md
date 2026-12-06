@@ -290,6 +290,15 @@ CREATE INDEX IF NOT EXISTS rate_limits_window_start ON rate_limits (window_start
 - [ ] **Step 6:** Run `npm test && npm run test:integration` → PASS.
 - [ ] **Step 7: Commit** — `feat(api): add per-user rate limiting`
 
+**Stan po S-10 (2026-12-06, zmiana `agent-guardrails`):** zadanie zrealizowane z odstępstwami od opisu wyżej, dopasowanymi do kodu:
+- **Pięć endpointów, nie cztery.** Limit obejmuje też `POST /v1/chat` (`src/api/chat/chat.controller.ts`), który uruchamia model. Wszystkie pięć dzieli jeden licznik na `${tenantId}:${userIdHash}`.
+- **`@UseGuards(RateLimitGuard)`, nie `@UseGuards(ApiKeyIdentityGuard, RateLimitGuard)`.** `ApiKeyIdentityGuard` jest globalny (`APP_GUARD` w `src/api/app.module.ts`) i działa przed guardem handlera, więc `request.identity` jest już ustawione. Guard: `src/api/common/rate-limit/rate-limit.guard.ts`. Dla SSE guard działa przed otwarciem strumienia, więc 429 idzie jako JSON. Przy decyzji o zatwierdzeniu guard działa przed `IdempotencyInterceptor`, więc powtórka z tym samym `Idempotency-Key` też się liczy.
+- **Fałszywka w `src/adapters/`.** `InMemoryRateLimiter` (`src/adapters/in-memory-rate-limiter.ts`) to adapter trybu `PERSISTENCE=memory`, jak inne adaptery w pamięci, a nie plik w `tests/fakes/`. `createCore` wybiera `InMemoryRateLimiter(clock)` albo `PgRateLimiter(pool)` (`src/adapters/pg-rate-limiter.ts`) według trybu trwałości. `createTestCore` nie istnieje.
+- **Migracja `006_rate_limits`, nie `003`.** Numery 003–005 zajęły wcześniejsze migracje (`src/memory/migrations.ts`). SQL tabeli, indeksu, `INSERT … ON CONFLICT` i sprzątania jest dosłownie z opisu wyżej.
+- **Testy przez `startTestApp`.** Test API: `tests/unit/api/rate-limit.test.ts` z `startTestApp({ env: { RATE_LIMIT_PER_MINUTE: "1" } })` (`tests/support/http-app.ts`), a nie `tests/api/rate-limit.test.ts` na `createTestCore`. Kontrakt `tests/support/contracts/rate-limiter.contract.ts` uruchamiają `tests/unit/adapters/in-memory-rate-limiter.test.ts` i `tests/integration/pg-rate-limiter.test.ts`. `FixedClock.set` już istniał. Filtr i `Retry-After`: `tests/unit/api/exception-filter.test.ts`.
+- **Sprzątanie bez czekania (przegląd `agent-guardrails`, F8).** `DELETE` starych okien rusza przy pierwszym trafieniu okna, ale `hit` nie czeka na niego: zapytanie nie jest w ścieżce żądania. Błąd sprzątania idzie do `onCleanupError` (`new PgRateLimiter(pool, { onCleanupError })`), który `createCore` loguje jako `rate limit cleanup failed`. Testy: `tests/unit/adapters/pg-rate-limiter.test.ts`; test integracyjny sprzątania czeka na wynik przez `vi.waitFor`.
+- **Wyścig w kontrakcie (F4).** Kontrakt ma przypadek dziesięciu równoległych `hit` przy limicie 3: dokładnie trzy zgody. Fabryka w `tests/integration/pg-rate-limiter.test.ts` czeka na następną minutę, gdy bieżącej zostało mniej niż 5 s, więc przypadek nie przechodzi przez granicę okna.
+
 ## Zadanie 10.5: Czyszczenie pól jednego biegu triage
 
 **Files:**

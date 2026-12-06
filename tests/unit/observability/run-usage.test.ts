@@ -11,6 +11,7 @@ const prices: ModelPriceTable = {
   source: "test",
   models: {
     "openai:m": { inputUsdPerMTok: 0.4, cachedInputUsdPerMTok: 0.1, outputUsdPerMTok: 1.6 },
+    "anthropic:f": { inputUsdPerMTok: 3, cachedInputUsdPerMTok: 0.3, outputUsdPerMTok: 15 },
   },
 };
 
@@ -24,12 +25,30 @@ function memoryLogger() {
   return { logger, lines };
 }
 
-function setup(spec = "openai:m") {
+function setup(spec = "openai:m", fallbackSpec: string | null = null) {
   const { logger, lines } = memoryLogger();
   const usage = createUsageRecorder({ logger, prices });
-  const collector = new RunUsageCollector({ usage, spec, requestId: "req-1", logger });
+  const collector = new RunUsageCollector({
+    usage,
+    spec,
+    fallbackSpec,
+    requestId: "req-1",
+    logger,
+  });
   return { collector, usage, lines };
 }
+
+/** `handleChatModelStart` of a run whose model reports `ls_model_name`. */
+const startRun = (collector: RunUsageCollector, runId: string, modelName: string) =>
+  collector.handleChatModelStart(
+    { lc: 1, type: "not_implemented", id: ["test"] },
+    [],
+    runId,
+    undefined,
+    undefined,
+    undefined,
+    { ls_model_name: modelName },
+  );
 
 /** What `handleLLMEnd` gets from one chat model call. */
 const llmResult = (usage?: { input: number; output: number }): LLMResult => ({
@@ -55,6 +74,7 @@ const llmResult = (usage?: { input: number; output: number }): LLMResult => ({
 });
 
 const cost = (input: number, output: number) => (input * 0.4 + output * 1.6) / 1_000_000;
+const fallbackCost = (input: number, output: number) => (input * 3 + output * 15) / 1_000_000;
 
 describe("RunUsageCollector", () => {
   it("is named run_usage_collector and awaited by the callback manager", () => {
@@ -65,7 +85,12 @@ describe("RunUsageCollector", () => {
 
   it("gives null usage and cost and zero calls when no model call ended", () => {
     const { collector } = setup();
-    expect(collector.close()).toEqual({ usage: null, costUsd: null, modelCalls: 0 });
+    expect(collector.close()).toEqual({
+      usage: null,
+      costUsd: null,
+      modelCalls: 0,
+      failedModelCalls: 0,
+    });
   });
 
   it("sums usage and cost over the model calls", () => {
@@ -86,6 +111,7 @@ describe("RunUsageCollector", () => {
       usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
       costUsd: null,
       modelCalls: 2,
+      failedModelCalls: 0,
     });
     expect(usage.missingUsageTotal).toBe(1);
   });
@@ -97,17 +123,102 @@ describe("RunUsageCollector", () => {
       usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
       costUsd: null,
       modelCalls: 1,
+      failedModelCalls: 0,
     });
   });
 
-  it("counts a model error as a call without cost", () => {
+  // Decision 5a changed in the agent-guardrails review (F5): a failed call without usage is
+  // counted, but does not hide the cost of the calls that ended.
+  it("counts a model error as a failed call and keeps the cost of the calls that ended", () => {
     const { collector } = setup();
     collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
     collector.handleLLMError(new Error("provider failed"), "run-2");
-    expect(collector.close()).toEqual({
+    const totals = collector.close();
+    expect(totals).toEqual({
       usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
-      costUsd: null,
+      costUsd: expect.any(Number),
       modelCalls: 2,
+      failedModelCalls: 1,
+    });
+    expect(totals.costUsd).toBeCloseTo(cost(1_000, 100), 12);
+  });
+
+  it("gives a null cost after a model error that carries usage (the call may be billed)", () => {
+    const { collector } = setup();
+    collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+    const billed = Object.assign(new Error("stream cut"), {
+      usage: { input_tokens: 500, output_tokens: 20 },
+    });
+    collector.handleLLMError(billed, "run-2");
+    expect(collector.close()).toMatchObject({ costUsd: null, modelCalls: 2, failedModelCalls: 1 });
+  });
+
+  describe("with a fallback model", () => {
+    it("prices a call of the fallback model with the fallback spec", () => {
+      const { collector } = setup("openai:m", "anthropic:f");
+      startRun(collector, "run-1", "f");
+      collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+      const totals = collector.close();
+      expect(totals.costUsd).toBeCloseTo(fallbackCost(1_000, 100), 12);
+      expect(totals.modelCalls).toBe(1);
+    });
+
+    it("prices a call of the main model with spec", () => {
+      const { collector } = setup("openai:m", "anthropic:f");
+      startRun(collector, "run-1", "m");
+      collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+      expect(collector.close().costUsd).toBeCloseTo(cost(1_000, 100), 12);
+    });
+
+    it("prices with spec when the main and the fallback model have the same name", () => {
+      const { collector } = setup("openai:m", "anthropic:m");
+      startRun(collector, "run-1", "m");
+      collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+      expect(collector.close().costUsd).toBeCloseTo(cost(1_000, 100), 12);
+    });
+
+    it("keeps the model part after the first colon of the fallback spec", () => {
+      const { collector } = setup("openai:m", "anthropic:f");
+      startRun(collector, "run-1", "anthropic:f");
+      collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+      expect(collector.close().costUsd).toBeCloseTo(cost(1_000, 100), 12);
+    });
+
+    it("gives the cost of the successful call and counts both calls after a failed attempt and a success", () => {
+      const { collector } = setup("openai:m", "anthropic:f");
+      startRun(collector, "run-1", "m");
+      collector.handleLLMError(new Error("503"), "run-1");
+      startRun(collector, "run-2", "f");
+      collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-2");
+      const totals = collector.close();
+      expect(totals).toEqual({
+        usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+        costUsd: expect.any(Number),
+        modelCalls: 2,
+        failedModelCalls: 1,
+      });
+      expect(totals.costUsd).toBeCloseTo(fallbackCost(1_000, 100), 12);
+    });
+
+    it("gives a null cost when every call failed", () => {
+      const { collector } = setup("openai:m", "anthropic:f");
+      collector.handleLLMError(new Error("503"), "run-1");
+      expect(collector.close()).toEqual({
+        usage: null,
+        costUsd: null,
+        modelCalls: 1,
+        failedModelCalls: 1,
+      });
+    });
+
+    it("logs a late error of the fallback model with the fallback spec", () => {
+      const { collector, lines } = setup("openai:m", "anthropic:f");
+      collector.close();
+      startRun(collector, "run-1", "f");
+      collector.handleLLMError(new Error("late"), "run-1");
+      expect(lines.find((line) => line.msg === "late model error")).toMatchObject({
+        model: "anthropic:f",
+      });
     });
   });
 

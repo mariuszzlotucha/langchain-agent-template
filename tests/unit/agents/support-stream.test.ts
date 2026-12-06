@@ -23,6 +23,7 @@ import type { ModelPriceTable } from "../../../src/observability/model-prices.js
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
+import { testEnv } from "../../support/test-env.js";
 import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
 const prices: ModelPriceTable = {
@@ -95,6 +96,7 @@ function setup(
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
     retriever: staticRetriever(),
+    retryDelays: { initialDelayMs: 1, maxDelayMs: 2 },
     ...agentOptions,
   });
   const usage = createUsageRecorder({ logger: quietLogger, prices });
@@ -107,7 +109,7 @@ function opts(signal: AbortSignal = new AbortController().signal, threadId = "th
     chunks,
     options: {
       signal,
-      recursionLimit: 25,
+      recursionLimit: testEnv().RECURSION_LIMIT,
       context: TEST_CONTEXT,
       threadId,
       onChunk: (chunk: SupportStreamChunk) => void chunks.push(chunk),
@@ -215,7 +217,8 @@ describe("streamSupportAgent", () => {
 
   it("passes a model error through and logs chat run failed with its code", async () => {
     const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
-    const model = fakeModel().respond(rateLimit);
+    // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+    const model = fakeModel().respond(rateLimit).respond(rateLimit).respond(rateLimit);
     const { logger, lines } = memoryLogger();
     const { options } = opts();
     const error = await streamSupportAgent(setup(model, logger), "Cześć", options).catch(
@@ -229,7 +232,8 @@ describe("streamSupportAgent", () => {
       requestId: TEST_REQUEST_ID,
       model: "openai:m",
       code: "UPSTREAM_UNAVAILABLE",
-      modelCalls: 1,
+      // Every one of the 3 failed attempts counts.
+      modelCalls: 3,
     });
   });
 

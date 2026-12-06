@@ -1,9 +1,19 @@
-import { Body, Controller, HttpCode, HttpStatus, Inject, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Post,
+  Req,
+  UseGuards,
+} from "@nestjs/common";
 import type { Request } from "express";
 import type { Core } from "../../composition.js";
 import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
+import { RateLimitGuard } from "../common/rate-limit/rate-limit.guard.js";
 import { CORE } from "../tokens.js";
 import { ChatService } from "./chat.service.js";
 import { type ChatBody, type ChatResponse, chatBodySchema } from "./dto.js";
@@ -22,6 +32,7 @@ export class ChatController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
   async reply(
     @Body() body: unknown,
     @Req() req: Request,

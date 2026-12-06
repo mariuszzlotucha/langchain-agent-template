@@ -121,6 +121,7 @@ describe("POST /v1/chat", () => {
         costUsd: expect.closeTo((2 * (10 * 0.4 + 5 * 1.6)) / 1_000_000, 12),
         durationMs: expect.any(Number),
         modelCalls: 2,
+        failedModelCalls: 0,
         warnings: [],
       });
     } finally {
@@ -147,7 +148,9 @@ describe("POST /v1/chat", () => {
   });
 
   it("maps a provider timeout to 504 RUN_TIMEOUT with the requestId", async () => {
-    model.respond(providerError({ name: "APIConnectionTimeoutError" }));
+    // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+    const timeout = providerError({ name: "APIConnectionTimeoutError" });
+    model.respond(timeout).respond(timeout).respond(timeout);
     const res = await post({ message: "Cześć" });
     expect(res.status).toBe(504);
     const body = (await res.json()) as ErrorBody;
@@ -156,7 +159,9 @@ describe("POST /v1/chat", () => {
   });
 
   it("maps a provider 429 to 503 UPSTREAM_UNAVAILABLE", async () => {
-    model.respond(providerError({ status: 429 }));
+    // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+    const rateLimit = providerError({ status: 429 });
+    model.respond(rateLimit).respond(rateLimit).respond(rateLimit);
     const res = await post({ message: "Cześć" });
     expect(res.status).toBe(503);
     expect(((await res.json()) as ErrorBody).error.code).toBe("UPSTREAM_UNAVAILABLE");

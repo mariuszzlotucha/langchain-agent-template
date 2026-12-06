@@ -94,6 +94,7 @@ export class ConversationsService {
           {
             agent: conversationAgent,
             spec: env.MODEL,
+            fallbackSpec: env.FALLBACK_MODEL ?? null,
             usage,
             callbacks: tracing.callbacks,
             logger,
@@ -159,6 +160,7 @@ export class ConversationsService {
             usage: turn?.usage ?? null,
             costUsd: turn?.costUsd ?? null,
             modelCalls: turn?.modelCalls ?? null,
+            failedModelCalls: turn?.failedModelCalls ?? null,
           },
           "conversation turn",
         );

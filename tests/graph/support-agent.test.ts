@@ -1,3 +1,4 @@
+import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import {
   AIMessage,
   type BaseMessage,
@@ -22,7 +23,8 @@ import {
   SUPPORT_ANSWER_MAX_CHARS,
   SUPPORT_ANSWER_TOOL,
 } from "../../src/agents/support/support.schema.js";
-import { toAppError } from "../../src/errors/app-error.js";
+import type { RefundPolicy } from "../../src/domain/refund.js";
+import { AppError, toAppError } from "../../src/errors/app-error.js";
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { createUsageRecorder } from "../../src/observability/model-usage.js";
@@ -37,8 +39,11 @@ import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
 import { FixedClock } from "../fakes/fixed-clock.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { staticRetriever } from "../support/kb-retriever.js";
+import { testEnv } from "../support/test-env.js";
 import { TEST_CONTEXT } from "../support/test-identity.js";
 
+/** Production passes `env.RECURSION_LIMIT`; LangGraph's own default of 25 is too low for the stack. */
+const RECURSION_LIMIT = testEnv().RECURSION_LIMIT;
 const tickets = () => new InMemoryTicketRepository(seedTickets("t1"));
 const notUsed = async (): Promise<never> => {
   throw new Error("not used");
@@ -66,6 +71,7 @@ describe("support agent", () => {
 
     const result = await agent.invoke(userSays("Jaki jest status T-1001?"), {
       context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
     });
 
     expect(finalizeSupportAnswer(result)).toEqual({
@@ -102,6 +108,7 @@ describe("support agent", () => {
 
     const result = await agent.invoke(userSays("Jaki jest status T-1001?"), {
       context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
     });
 
     expect(finalizeSupportAnswer(result)).toEqual({
@@ -118,7 +125,7 @@ describe("support agent", () => {
     const model = fakeModel().respond(new AIMessage("hej"));
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
-    await agent.invoke(userSays("hej"), { context: TEST_CONTEXT });
+    await agent.invoke(userSays("hej"), { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT });
 
     const first = model.calls[0]?.messages ?? [];
     expect(SystemMessage.isInstance(first[0])).toBe(true);
@@ -150,7 +157,10 @@ describe("support agent", () => {
       ]);
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
-    const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 25 });
+    const result = await agent.invoke(userSays("x"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect([finalizeSupportAnswer(result), model.callCount]).toEqual([
       { answer: "ok", citations: [], needsHuman: false, warnings: [] },
@@ -172,7 +182,10 @@ describe("support agent", () => {
       .respondWithTools([answer("a3")]);
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
-    const result = await agent.invoke(userSays("x"), { context: TEST_CONTEXT });
+    const result = await agent.invoke(userSays("x"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual(["a3", 2]);
   });
@@ -191,7 +204,7 @@ describe("support agent", () => {
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const error = await agent
-      .invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 100 })
+      .invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 200 })
       .catch((e: unknown) => e);
 
     expect({
@@ -217,7 +230,11 @@ describe("support agent", () => {
       checkpointer: new MemorySaver(),
       limits: { modelRunLimit: 2 },
     });
-    const config = { configurable: { thread_id: "t" }, context: TEST_CONTEXT };
+    const config = {
+      configurable: { thread_id: "t" },
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    };
 
     const error = await agent.invoke(userSays("a"), config).catch((e: unknown) => e);
     expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
@@ -232,14 +249,15 @@ describe("support agent", () => {
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const error = await agent
-      .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: 25 })
+      .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT })
       .catch((e: unknown) => e);
 
     expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
-    // recursionLimit 25 ends the run after 5 model calls, before modelRunLimit 8 (ustalenie 55).
+    // With one PiiRedaction node a loop costs 6 steps, so the default RECURSION_LIMIT (80) is no
+    // longer tighter than modelRunLimit 8, which ends the run first (ustalenia 55 and 87).
     expect({ name: (error as Error).name, modelCalls: model.callCount }).toEqual({
-      name: "GraphRecursionError",
-      modelCalls: 5,
+      name: "ModelCallLimitMiddlewareError",
+      modelCalls: SUPPORT_LIMITS.modelRunLimit,
     });
   });
 
@@ -249,7 +267,7 @@ describe("support agent", () => {
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
     const error = await agent
-      .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: 100 })
+      .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: 200 })
       .catch((e: unknown) => e);
 
     // modelRunLimit 8 fires before toolRunLimit 12: eight calls of get_ticket stay under it.
@@ -292,7 +310,11 @@ describe("support agent", () => {
       retriever: staticRetriever(),
       checkpointer: new MemorySaver(),
     });
-    const thread = { configurable: { thread_id: "cut" }, context: TEST_CONTEXT };
+    const thread = {
+      configurable: { thread_id: "cut" },
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    };
 
     const aborted = await agent
       .invoke(userSays("Status T-1001?"), { ...thread, signal: controller.signal })
@@ -348,7 +370,10 @@ describe("support agent with the knowledge base", () => {
       retriever: staticRetriever(),
     });
 
-    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect(finalizeSupportAnswer(result)).toEqual({
       answer: "Masz 14 dni [S1].",
@@ -371,7 +396,10 @@ describe("support agent with the knowledge base", () => {
     });
     const agent = createSupportAgent({ model: scenarioOne(), tickets: tickets(), retriever });
 
-    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect(finalizeSupportAnswer(result)).toEqual({
       answer: "Masz 14 dni [S1].",
@@ -389,7 +417,10 @@ describe("support agent with the knowledge base", () => {
       .respondWithTools([answerWith("Masz 14 dni [S7].", ["S7"])]);
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
-    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect(finalizeSupportAnswer(result)).toMatchObject({
       citations: [],
@@ -404,7 +435,10 @@ describe("support agent with the knowledge base", () => {
       .respondWithTools([answerWith("Nie wiem.", [])]);
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever([]) });
 
-    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), { context: TEST_CONTEXT });
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect(finalizeSupportAnswer(result)).toMatchObject({
       needsHuman: true,
@@ -416,7 +450,10 @@ describe("support agent with the knowledge base", () => {
     const model = fakeModel().respondWithTools([answerWith("Dzień dobry!", [])]);
     const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
 
-    const result = await agent.invoke(userSays("Cześć"), { context: TEST_CONTEXT });
+    const result = await agent.invoke(userSays("Cześć"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
   });
@@ -441,7 +478,10 @@ describe("support agent with the knowledge base", () => {
     };
     const agent = createSupportAgent({ model, tickets: tickets(), retriever });
 
-    const result = await agent.invoke(userSays("Zwrot i dostawa?"), { context: TEST_CONTEXT });
+    const result = await agent.invoke(userSays("Zwrot i dostawa?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
 
     expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1", "S21"]);
     const final = finalizeSupportAnswer(result);
@@ -482,7 +522,11 @@ describe("support agent with the knowledge base", () => {
       retriever,
       checkpointer: new MemorySaver(),
     });
-    const thread = { configurable: { thread_id: "two-turns" }, context: TEST_CONTEXT };
+    const thread = {
+      configurable: { thread_id: "two-turns" },
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    };
 
     const first = await agent.invoke(userSays("Ile mam dni na zwrot?"), thread);
     expect(finalizeSupportAnswer(first).citations).toEqual([ZWROTY]);
@@ -520,7 +564,7 @@ describe("support agent with the knowledge base", () => {
       "Ile mam dni na zwrot?",
       {
         signal: new AbortController().signal,
-        recursionLimit: 25,
+        recursionLimit: RECURSION_LIMIT,
         context: TEST_CONTEXT,
         threadId: "kb-stream",
         onChunk: () => {},
@@ -545,14 +589,14 @@ const refundCall = (id: string, amountMinor: number, ticketId = "T-1001") => ({
 });
 
 /** `conversationAgent` as the core builds it: request_refund behind HITL, with a MemorySaver. */
-function refundSetup(model: ReturnType<typeof fakeModel>) {
+function refundSetup(model: ReturnType<typeof fakeModel>, policy: RefundPolicy = REFUND_POLICY) {
   const audit = new InMemoryAuditLog();
   const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
   const refundWorkflow = createRefundWorkflow({
     tickets: repo,
     audit,
     clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
-    policy: REFUND_POLICY,
+    policy,
     onAuditError: () => {},
   });
   const agent = createSupportAgent({
@@ -562,13 +606,17 @@ function refundSetup(model: ReturnType<typeof fakeModel>) {
     checkpointer: new MemorySaver(),
     refund: {
       refundWorkflow,
-      policy: REFUND_POLICY,
+      policy,
       untrustedToolNames: new Set(),
       callbacks: [],
       recursionLimit: 25,
     },
   });
-  const config = { configurable: { thread_id: "c1" }, context: TEST_CONTEXT };
+  const config = {
+    configurable: { thread_id: "c1" },
+    context: TEST_CONTEXT,
+    recursionLimit: RECURSION_LIMIT,
+  };
   const refunds = async () => (await repo.findById("t1", "T-1001"))?.refunds ?? [];
   const pending = () => getPendingApprovals(agent, config);
   const resume = (interruptId: string, decision: Record<string, unknown>) =>
@@ -810,5 +858,501 @@ describe("support agent with request_refund behind HITL", () => {
       needsHuman: true,
       warnings: ["UNBACKED_REFUND_CLAIM"],
     });
+  });
+});
+
+/** Retry waits of 1-2 ms instead of `MODEL_RETRY`, so the tests do not sleep. */
+const FAST_RETRY = { initialDelayMs: 1, maxDelayMs: 2 };
+const unavailable = () => Object.assign(new Error("Service Unavailable"), { status: 503 });
+
+describe("support agent with model retry and fallback", () => {
+  const answered = (text: string) => fakeModel().respondWithTools([answerWith(text, [])]);
+
+  it("gives the main model 3 attempts on 503 and fails with UPSTREAM_UNAVAILABLE without a fallback", async () => {
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const agent = createSupportAgent({
+      model: primary,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const error = await agent
+      .invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT })
+      .catch((e) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(primary.callCount).toBe(3);
+    expect(toAppError(error).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  it("answers from the fallback model after 3 failed attempts of the main model", async () => {
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const fallback = answered("Odpowiedź zapasowa");
+    const agent = createSupportAgent({
+      model: primary,
+      fallbackModel: fallback,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("x"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect([primary.callCount, fallback.callCount]).toEqual([3, 1]);
+  });
+
+  it("does not retry a 401 without the AsyncCaller marker and goes straight to the fallback", async () => {
+    const primary = fakeModel().alwaysThrow(Object.assign(new Error("401"), { status: 401 }));
+    const fallback = answered("Odpowiedź zapasowa");
+    const agent = createSupportAgent({
+      model: primary,
+      fallbackModel: fallback,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("x"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect([primary.callCount, fallback.callCount]).toEqual([1, 1]);
+  });
+
+  it("stops retrying and skips the fallback once the run is aborted during a model call", async () => {
+    const controller = new AbortController();
+    const starts = vi.fn();
+    /** Aborts the run as the first model call starts, like a client that closes the stream. */
+    class AbortOnStart extends BaseCallbackHandler {
+      name = "abort_on_start";
+      constructor() {
+        super({ _awaitHandler: true });
+      }
+      override handleChatModelStart(): void {
+        starts();
+        controller.abort(new DOMException("Client closed", "AbortError"));
+      }
+    }
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const fallback = answered("Odpowiedź zapasowa");
+    const agent = createSupportAgent({
+      model: primary,
+      fallbackModel: fallback,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const error = await agent
+      .invoke(userSays("x"), {
+        context: TEST_CONTEXT,
+        recursionLimit: RECURSION_LIMIT,
+        signal: controller.signal,
+        callbacks: [new AbortOnStart()],
+      })
+      .catch((e: unknown) => e);
+
+    // The run rejects at once on abort, while the model node goes on in the background: wait for
+    // the retries (1-2 ms each) that would follow before counting the attempts.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect((error as Error).name).toBe("AbortError");
+    expect([starts.mock.calls.length, fallback.callCount]).toEqual([1, 0]);
+  });
+
+  it("cuts the provider's retryAfterMs to the first backoff wait, so a 60 s hint does not stall the run", async () => {
+    const tooMany = Object.assign(new Error("Too many requests"), {
+      status: 429,
+      retryAfterMs: 60_000,
+    });
+    const primary = fakeModel()
+      .respond(tooMany)
+      .respondWithTools([answerWith("Po ponowieniu", [])]);
+    const agent = createSupportAgent({
+      model: primary,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const started = performance.now();
+    const result = await agent.invoke(userSays("x"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(tooMany.retryAfterMs).toBe(FAST_RETRY.initialDelayMs);
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it("retries an error with statusCode 429 (OpenRouter)", async () => {
+    const primary = fakeModel()
+      .respond(Object.assign(new Error("Too many requests"), { statusCode: 429 }))
+      .respondWithTools([answerWith("Po ponowieniu", [])]);
+    const agent = createSupportAgent({
+      model: primary,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("x"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(primary.callCount).toBe(2);
+  });
+});
+
+describe("support agent with tool retry", () => {
+  const ticketTurn = () =>
+    fakeModel()
+      .respondWithTools([askTicket("c1")])
+      .respondWithTools([answerWith("Gotowe.", [])]);
+  const ticketMessage = (messages: BaseMessage[]) =>
+    messages.find((m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "c1");
+
+  it("retries get_ticket after a plain error and gives the model the result", async () => {
+    const repo = tickets();
+    let calls = 0;
+    const findById = vi.fn(async (tenantId: string, ticketId: string) => {
+      calls++;
+      if (calls === 1) throw new Error("connection reset");
+      return repo.findById(tenantId, ticketId);
+    });
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    const message = ticketMessage(result.messages);
+    expect(message?.text).not.toContain("TOOL_ERROR");
+    expect(message?.text).toContain('"status":"open"');
+    expect(findById).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry get_ticket after an AppError and gives the model TOOL_ERROR", async () => {
+    const findById = vi.fn(async () => {
+      throw new AppError("NOT_FOUND", "Ticket not found");
+    });
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(ticketMessage(result.messages)?.text).toBe("TOOL_ERROR: get_ticket failed.");
+    expect(findById).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not retry get_ticket after an AbortError", async () => {
+    const findById = vi.fn(async () => {
+      throw new DOMException("Client closed", "AbortError");
+    });
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(ticketMessage(result.messages)?.text).toBe("TOOL_ERROR: get_ticket failed.");
+    expect(findById).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the model TOOL_ERROR after the last failed retry of get_ticket", async () => {
+    const findById = vi.fn(async () => {
+      throw new Error("connection reset");
+    });
+    const onToolError = vi.fn();
+    const agent = createSupportAgent({
+      model: ticketTurn(),
+      tickets: { findById, recordRefund: notUsed },
+      retriever: staticRetriever(),
+      onToolError,
+      retryDelays: FAST_RETRY,
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(ticketMessage(result.messages)?.text).toBe("TOOL_ERROR: get_ticket failed.");
+    expect(findById).toHaveBeenCalledTimes(3);
+    expect(onToolError).toHaveBeenCalledTimes(1);
+  });
+
+  it("never retries request_refund", async () => {
+    const audit = new InMemoryAuditLog();
+    const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
+    const recordRefund = vi.fn(async () => {
+      throw new Error("connection reset");
+    });
+    const failingRepo = { findById: repo.findById.bind(repo), recordRefund };
+    const refundWorkflow = createRefundWorkflow({
+      tickets: failingRepo,
+      audit,
+      clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
+      policy: REFUND_POLICY,
+      onAuditError: () => {},
+    });
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 5000)])
+      .respondWithTools([answerWith("Nie udało się.", [])]);
+    const agent = createSupportAgent({
+      model,
+      tickets: failingRepo,
+      retriever: staticRetriever(),
+      checkpointer: new MemorySaver(),
+      retryDelays: FAST_RETRY,
+      refund: {
+        refundWorkflow,
+        policy: REFUND_POLICY,
+        untrustedToolNames: new Set(),
+        callbacks: [],
+        recursionLimit: 25,
+      },
+    });
+
+    const result = await agent.invoke(userSays("Zwróć 50 zł za T-1001"), {
+      configurable: { thread_id: "c1" },
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    const message = result.messages.find(
+      (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(message?.text).toBe("TOOL_ERROR: request_refund failed.");
+    expect(recordRefund).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Text of the last employee message the model got in call `index`. */
+const humanTextOfCall = (model: ReturnType<typeof fakeModel>, index: number) =>
+  (model.calls[index]?.messages ?? []).findLast((m) => HumanMessage.isInstance(m))?.text;
+
+/** Every message text the model got in call `index`, joined. */
+const allTextOfCall = (model: ReturnType<typeof fakeModel>, index: number) =>
+  (model.calls[index]?.messages ?? []).map((m) => m.text).join("\n");
+
+describe("support agent with PII redaction", () => {
+  const replyOnce = () => fakeModel().respondWithTools([answerWith("Ok.", [])]);
+  const askAgent = async (text: string) => {
+    const model = replyOnce();
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    await agent.invoke(userSays(text), { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT });
+    return humanTextOfCall(model, 0);
+  };
+
+  it("redacts an e-mail in the employee message before the first model call", async () =>
+    expect(await askAgent("napisz do jan@example.com")).toBe("napisz do [REDACTED_EMAIL]"));
+
+  it("masks a Luhn-valid card number to its last 4 digits", async () =>
+    expect(await askAgent("karta 4111 1111 1111 1111")).toBe("karta ****-****-****-1111"));
+
+  it("keeps a PL IBAN and a PL phone number away from the model", async () => {
+    const text = await askAgent("IBAN PL61 1090 1014 0000 0712 1981 2874, tel. +48 600 700 800");
+
+    expect(text).toBe("IBAN [REDACTED_IBAN_PL], tel. [REDACTED_PHONE_PL]");
+  });
+
+  it("leaves ticket ids and amounts unchanged", async () =>
+    expect(await askAgent("Zwrot 125,00 zł za T-1001")).toBe("Zwrot 125,00 zł za T-1001"));
+
+  it("redacts an e-mail in the subject that get_ticket returns before the next model call", async () => {
+    const repo = new InMemoryTicketRepository([
+      {
+        id: "T-1003",
+        tenantId: "t1",
+        subject: "Proszę o kontakt: anna.nowak@example.com",
+        status: "open",
+        orderTotalMinor: 12500,
+        refunds: [],
+        createdAt: new Date("2026-11-01T09:00:00.000Z"),
+      },
+    ]);
+    const model = fakeModel()
+      .respondWithTools([{ name: TOOL_NAMES.getTicket, args: { ticketId: "T-1003" }, id: "c1" }])
+      .respondWithTools([answerWith("Gotowe.", [])]);
+    const agent = createSupportAgent({ model, tickets: repo, retriever: staticRetriever() });
+
+    await agent.invoke(userSays("Status T-1003?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    const seen = allTextOfCall(model, 1);
+    expect(seen).not.toContain("anna.nowak@example.com");
+    expect(seen).toContain("Proszę o kontakt: [REDACTED_EMAIL]");
+    expect(seen).toContain('"id":"T-1003"');
+    expect(seen).toContain('"orderTotalMinor":12500');
+  });
+
+  // The phone rule also matches a 9-digit amount. The amount is gone from the employee message,
+  // so the refund is not one the employee ordered and waits for a human, even under a high limit.
+  it("makes a refund of 100 000 000 zł wait for approval after the phone rule hits the amount", async () => {
+    const model = fakeModel().respondWithTools([refundCall("r1", 10_000_000_000)]);
+    const highLimits = { autoApproveLimitMinor: 20_000_000_000, maxAmountMinor: 20_000_000_000 };
+    const { agent, config, refunds } = refundSetup(model, highLimits);
+
+    const result = await agent.invoke(userSays("Zwróć 100 000 000 zł za T-1001"), config);
+
+    expect(humanTextOfCall(model, 0)).toBe("Zwróć [REDACTED_PHONE_PL] zł za T-1001");
+    expect(result.__interrupt__).toHaveLength(1);
+    expect(await refunds()).toEqual([]);
+  });
+
+  it("ends a run with the full stack, three get_ticket calls and an answer within the default RECURSION_LIMIT", async () => {
+    const model = fakeModel()
+      .respondWithTools([askTicket("g1")])
+      .respondWithTools([askTicket("g2")])
+      .respondWithTools([askTicket("g3")])
+      .respondWithTools([answerWith("T-1001 jest otwarty", [], "a1")]);
+    const audit = new InMemoryAuditLog();
+    const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
+    const agent = createSupportAgent({
+      model,
+      fallbackModel: fakeModel(),
+      tickets: repo,
+      retriever: staticRetriever(),
+      checkpointer: new MemorySaver(),
+      refund: {
+        refundWorkflow: createRefundWorkflow({
+          tickets: repo,
+          audit,
+          clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
+          policy: REFUND_POLICY,
+          onAuditError: () => {},
+        }),
+        policy: REFUND_POLICY,
+        untrustedToolNames: new Set(),
+        callbacks: [],
+        recursionLimit: 25,
+      },
+    });
+
+    const result = await agent.invoke(userSays("Status T-1001?"), {
+      configurable: { thread_id: "steps" },
+      context: TEST_CONTEXT,
+      recursionLimit: testEnv().RECURSION_LIMIT,
+    });
+
+    expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual([
+      "T-1001 jest otwarty",
+      4,
+    ]);
+  });
+
+  it("keeps the sources of a knowledge base result with an e-mail, so its citation stays valid", async () => {
+    const [zwroty] = DEFAULT_KB_CHUNKS;
+    if (zwroty === undefined) throw new Error("no default chunk");
+    const chunk: ScoredChunk = {
+      ...zwroty,
+      text: "Masz 14 dni na zwrot. Pytania: zwroty@example.com",
+    };
+    const model = fakeModel()
+      .respondWithTools([search("zwrot towaru", "call_1")])
+      .respondWithTools([answerWith("Masz 14 dni [S1].", ["S1"], "call_2")]);
+    const agent = createSupportAgent({
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever([chunk]),
+    });
+
+    const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    });
+
+    expect(allTextOfCall(model, 1)).not.toContain("zwroty@example.com");
+    expect(allTextOfCall(model, 1)).toContain("Pytania: [REDACTED_EMAIL]");
+    expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1"]);
+    expect(finalizeSupportAnswer(result)).toEqual({
+      answer: "Masz 14 dni [S1].",
+      citations: [ZWROTY],
+      needsHuman: false,
+      warnings: [],
+    });
+  });
+
+  it("keeps status error of a rejected refund whose note has an e-mail", async () => {
+    const model = fakeModel()
+      .respondWithTools([refundCall("r1", 25000)])
+      .respondWithTools([
+        answerWith("Wysłałem prośbę o zwrot 250 zł dla T-1001; musi go zatwierdzić pracownik.", []),
+      ]);
+    const { agent, config, refunds, pending, resume } = refundSetup(model);
+    await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+    const approval = await onlyPending(pending);
+
+    const result = await resume(approval.interruptId, {
+      type: "reject",
+      message: "Odrzucone, napisz do jan@example.com",
+    });
+
+    const rejected = result.messages.find(
+      (m): m is ToolMessage => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
+    );
+    expect(rejected?.text).toBe("Odrzucone, napisz do [REDACTED_EMAIL]");
+    expect(rejected?.status).toBe("error");
+    expect(await refunds()).toEqual([]);
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      needsHuman: true,
+      warnings: ["PENDING_REFUND_CLAIM"],
+    });
+  });
+
+  it("keeps additional_kwargs and the id of a redacted employee message", async () => {
+    const model = replyOnce();
+    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+
+    const result = await agent.invoke(
+      {
+        messages: [
+          new HumanMessage({
+            content: "napisz do jan@example.com",
+            id: "h1",
+            additional_kwargs: { source: "panel" },
+          }),
+        ],
+      },
+      { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT },
+    );
+
+    const human = result.messages.find((m) => HumanMessage.isInstance(m));
+    expect([human?.id, human?.text, human?.additional_kwargs]).toEqual([
+      "h1",
+      "napisz do [REDACTED_EMAIL]",
+      { source: "panel" },
+    ]);
   });
 });

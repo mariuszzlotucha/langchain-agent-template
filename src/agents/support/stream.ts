@@ -55,6 +55,7 @@ export async function streamSupportAgent(
   const collector = new RunUsageCollector({
     usage: deps.usage,
     spec: deps.spec,
+    fallbackSpec: deps.fallbackSpec,
     requestId,
     logger: deps.logger,
   });

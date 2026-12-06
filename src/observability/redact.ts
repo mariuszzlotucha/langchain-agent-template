@@ -15,16 +15,38 @@ const SECRET_RULES: ReadonlyArray<readonly [RegExp, string]> = DEFAULT_SECRET_RU
 );
 
 /**
- * PII rules in this order: IBAN runs before the card rule, which would match its digits.
+ * Regex sources (no flags) of the PII types the built-in rules lack: one source for `redactText`
+ * and for the detectors of `PiiRedaction` (`src/middleware/pii-redaction.ts`), which compiles
+ * them with `g` only, so letter case is spelled out (`[Pp][Ll]`). `nrbPl` is the 26-digit account
+ * number without the `PL` prefix; it runs before the card rule, which would match its digits.
+ * The phone rule takes `+48`, `0048` or `48` before 9 digits, with or without a separator, and
+ * also matches any 9-digit number, e.g. the amount in `100 000 000 zł`. Digits right after a
+ * letter, digit, `_` or `-` do not start a number, so ticket ids such as `T-123456789` pass
+ * unchanged (`\b` alone would match after `-`). Landline numbers (`22 123 45 67`) are not matched.
+ */
+export const PII_PATTERNS: {
+  readonly ibanPl: string;
+  readonly nrbPl: string;
+  readonly phonePl: string;
+} = {
+  ibanPl: String.raw`\b[Pp][Ll]\d{2}(?:[\s-]?\d{4}){6}\b`,
+  nrbPl: String.raw`\b\d{2}(?:[\s-]?\d{4}){6}\b`,
+  phonePl: String.raw`(?:\+48[\s-]?|(?<![\w-])(?:00)?48[\s-]?|(?<![\w-]))\d{3}[\s-]?\d{3}[\s-]?\d{3}\b`,
+};
+
+/**
+ * PII rules in this order: IBAN and NRB run before the card rule, which would match their digits,
+ * and the phone rule runs before it too, because `0048 600 700 800` has 13 digits.
  * The e-mail local part is bounded to 64 characters (RFC 5321): with `+` the rule scans to the
  * end of every word-character run from every start, which is quadratic. A longer local part
  * keeps its first characters; the last 64 and the domain are masked.
  */
 const PII_RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[EMAIL]"],
-  [/\bPL\d{2}(?:\s?\d{4}){6}\b/g, "[IBAN]"],
+  [new RegExp(PII_PATTERNS.ibanPl, "g"), "[IBAN]"],
+  [new RegExp(PII_PATTERNS.nrbPl, "g"), "[IBAN]"],
+  [new RegExp(PII_PATTERNS.phonePl, "g"), "[PHONE]"],
   [/\b(?:\d[ -]?){13,19}\b/g, "[CARD]"],
-  [/(?:\+48[\s-]?)?\b\d{3}[\s-]?\d{3}[\s-]?\d{3}\b/g, "[PHONE]"],
 ];
 
 /**
@@ -35,7 +57,7 @@ export const MAX_REDACT_CHARS = 20_000;
 
 /**
  * The one place that masks text for traces and logs: secrets first (`[SECRET_DETECTED]`),
- * then e-mail, PL IBAN, card and phone numbers. Text longer than `MAX_REDACT_CHARS` is cut to
+ * then e-mail, PL IBAN and NRB, phone and card numbers. Text longer than `MAX_REDACT_CHARS` is cut to
  * that length and ends with `[TRUNCATED]`.
  */
 export function redactText(text: string): string {

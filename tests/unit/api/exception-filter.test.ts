@@ -17,6 +17,11 @@ class ErrorTestController {
     throw new AppError(code as AppErrorCode, `msg-${code}`, { secretDetail: "x" });
   }
 
+  @Get("rate-limited")
+  rateLimited(): never {
+    throw new AppError("RATE_LIMITED", "Too many requests", { retryAfterSeconds: 17 });
+  }
+
   @Get("boom")
   boom(): never {
     throw new Error("db password=hunter2");
@@ -53,8 +58,24 @@ describe("AppExceptionFilter and ZodValidationPipe", () => {
       expect(body.error.requestId).toBe(res.headers.get("x-request-id"));
       expect(text).not.toContain("details");
       expect(text).not.toContain("secretDetail");
+      // Only RATE_LIMITED with `details.retryAfterSeconds` gets the header.
+      expect(res.headers.get("retry-after")).toBeNull();
     },
   );
+
+  it("RATE_LIMITED sets Retry-After from details and keeps details out of the body", async () => {
+    const res = await fetch(`${app.url}/v1/test/rate-limited`);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("17");
+    const text = await res.text();
+    const body = JSON.parse(text) as ErrorBody;
+    expect(body.error).toEqual({
+      code: "RATE_LIMITED",
+      message: "Too many requests",
+      requestId: res.headers.get("x-request-id"),
+    });
+    expect(text).not.toContain("retryAfterSeconds");
+  });
 
   it("unknown Error is 500 INTERNAL without its message", async () => {
     const res = await fetch(`${app.url}/v1/test/boom`);

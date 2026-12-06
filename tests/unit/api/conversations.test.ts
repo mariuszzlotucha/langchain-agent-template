@@ -182,16 +182,30 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
   });
 
   it("ends the stream with error (code and requestId) and done when the model fails (RF4)", async () => {
-    model.respond(Object.assign(new Error("provider failed"), { status: 429 }));
+    // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+    const failed = Object.assign(new Error("provider failed"), { status: 429 });
+    model.respond(failed).respond(failed).respond(failed);
     const res = await post("c-fail", { message: "Cześć" });
     expect(res.status).toBe(200);
     const events = parseSse(await res.text());
-    expect(events.map((e) => e.event)).toEqual(["error", "done"]);
-    expect(events[0]?.data).toEqual({
+    // Every failed attempt sends retry (ModelAttemptReset).
+    expect(events.map((e) => e.event)).toEqual(["retry", "retry", "retry", "error", "done"]);
+    expect(events[3]?.data).toEqual({
       code: "UPSTREAM_UNAVAILABLE",
       message: "Upstream service unavailable",
       requestId: res.headers.get("x-request-id"),
     });
+  });
+
+  it("sends retry before final when a model attempt fails with 503 and the retry answers", async () => {
+    model.respond(Object.assign(new Error("Service Unavailable"), { status: 503 }));
+    answerNow(model, "Po ponowieniu");
+    const res = await post("c-retry", { message: "Cześć" });
+    const events = parseSse(await res.text());
+
+    expect(events.map((e) => e.event)).toEqual(["retry", "final", "done"]);
+    expect(events[0]?.data).toEqual({});
+    expect(events[1]?.data).toMatchObject({ answer: "Po ponowieniu" });
   });
 
   it("[RF2] remembers the first message of a conversation in the second turn", async () => {

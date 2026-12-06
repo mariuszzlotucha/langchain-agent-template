@@ -120,13 +120,14 @@ function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
     retriever: staticRetriever(),
+    retryDelays: { initialDelayMs: 1, maxDelayMs: 2 },
   });
   return { deps: { agent, spec: "openai:m", usage, callbacks: [], logger }, usage };
 }
 
 const opts = (signal: AbortSignal = new AbortController().signal) => ({
   signal,
-  recursionLimit: 25,
+  recursionLimit: testEnv().RECURSION_LIMIT,
   context: TEST_CONTEXT,
 });
 
@@ -191,6 +192,7 @@ describe("askSupportAgent", () => {
       usage: null,
       costUsd: null,
       modelCalls: 1,
+      failedModelCalls: 0,
     });
     expect(usage.missingUsageTotal).toBe(1);
   });
@@ -348,13 +350,15 @@ describe("askSupportAgent", () => {
     const model = fakeModel();
     for (let i = 0; i < 10; i++) model.respond(askTicket(`loop${i}`));
     const { deps } = setup(model);
-    const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+    const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 20 }).catch(
       (e: unknown) => e,
     );
     expect((error as Error).name).toBe("GraphRecursionError");
     expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
-    // At 25 the same loop makes 5 model calls (ustalenie 55); 6 allows fewer.
-    expect(model.callCount).toBeLessThan(5);
+    // At the default RECURSION_LIMIT (80) the model call limit ends the same loop after 8 calls
+    // (ustalenie 87); 20 allows fewer, but at least one.
+    expect(model.callCount).toBeGreaterThan(0);
+    expect(model.callCount).toBeLessThan(6);
   });
 
   it("turns an abort caused by the run time limit into RUN_TIMEOUT", async () => {
@@ -420,7 +424,8 @@ describe("askSupportAgent", () => {
   it("keeps a provider error thrown before the run time limit", async () => {
     const controller = new AbortController();
     const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
-    const model = fakeModel().respond(rateLimit);
+    // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+    const model = fakeModel().respond(rateLimit).respond(rateLimit).respond(rateLimit);
     const { deps } = setup(model);
     const error = await askSupportAgent(deps, "Cześć", opts(controller.signal)).catch(
       (e: unknown) => e,
@@ -467,7 +472,7 @@ describe("askSupportAgent", () => {
       for (let i = 0; i < 10; i++) model.respond(askTicket(`loop${i}`, { input: 100, output: 10 }));
       const { logger, lines } = memoryLogger();
       const { deps } = setup(model, recorder(), logger);
-      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 20 }).catch(
         (e: unknown) => e,
       );
       expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
@@ -514,12 +519,12 @@ describe("askSupportAgent", () => {
         usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
       });
       // Whether handleLLMError of the aborted call lands before the run rejects depends on
-      // LangGraph's ordering. If it does, the call counts and the total cost is unknown (it may
-      // be billed); if not, only the first call counts, with its known cost.
+      // LangGraph's ordering. If it does, the call counts as failed; its error carries no usage,
+      // so the cost of the first call stays known either way.
       const modelCalls = failed[0]?.modelCalls;
       expect([1, 2]).toContain(modelCalls);
-      if (modelCalls === 2) expect(failed[0]?.costUsd).toBeNull();
-      else expect(failed[0]?.costUsd).toBeCloseTo(cost(1_000, 100), 12);
+      expect(failed[0]?.failedModelCalls).toBe(Number(modelCalls) - 1);
+      expect(failed[0]?.costUsd).toBeCloseTo(cost(1_000, 100), 12);
     });
 
     it("logs late model usage when a model call ends after the run timed out", async () => {
@@ -572,16 +577,19 @@ describe("askSupportAgent", () => {
         throw new Error("log stream closed");
       };
       const { deps } = setup(model, recorder(), logger);
-      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 6 }).catch(
+      const error = await askSupportAgent(deps, "pętla", { ...opts(), recursionLimit: 20 }).catch(
         (e: unknown) => e,
       );
       expect(toAppError(error).code).toBe("RUN_LIMIT_EXCEEDED");
     });
 
-    it("counts a model error as a call without cost", async () => {
+    it("counts failed model attempts without hiding the cost of the answered call", async () => {
       const rateLimit = Object.assign(new Error("Too many requests"), { status: 429 });
       const model = fakeModel()
         .respond(askTicket("c1", { input: 1_000, output: 100 }))
+        // modelRetryMiddleware gives the model 3 attempts, so all 3 fail.
+        .respond(rateLimit)
+        .respond(rateLimit)
         .respond(rateLimit);
       const { logger, lines } = memoryLogger();
       const { deps } = setup(model, recorder(), logger);
@@ -590,8 +598,10 @@ describe("askSupportAgent", () => {
       expect(logged(lines, "chat run failed")[0]).toMatchObject({
         code: "UPSTREAM_UNAVAILABLE",
         usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
-        costUsd: null,
-        modelCalls: 2,
+        costUsd: expect.closeTo(cost(1_000, 100), 12),
+        // One answered call and 3 failed attempts: every attempt counts.
+        modelCalls: 4,
+        failedModelCalls: 3,
       });
     });
   });
