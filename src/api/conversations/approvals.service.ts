@@ -20,6 +20,7 @@ import { type FinalAnswer, finalizeSupportAnswer } from "../../agents/support/fi
 import { buildSupportRunConfig } from "../../agents/support/run-config.js";
 import { SUPPORT_ANSWER_TOOL } from "../../agents/support/support.schema.js";
 import { structuredOutputOutcome } from "../../agents/support/turn-stats.js";
+import { toTurnUsage } from "../../agents/support/turn-usage.js";
 import type { Core } from "../../composition.js";
 import { type Identity, ROLES } from "../../domain/identity.js";
 import { AppError, runTimeoutError, toAppError } from "../../errors/app-error.js";
@@ -144,7 +145,7 @@ export class ApprovalsService {
    * A decision that reached the resume records `agent_turn` with `timeToFirstEventMs: null` (the
    * response is JSON): `final` for `completed`, `approval_required` for `awaiting_approval`,
    * `aborted` for `RUN_ABORTED`, `error` for any other code. `completed` also records
-   * `structured_output` and `answer`.
+   * `structured_output` and `answer`. Both responses carry `usage`, the token use of the resume.
    */
   async decide(
     identity: Identity,
@@ -255,10 +256,15 @@ export class ApprovalsService {
         throw new AppError("APPROVAL_EXPIRED", "Approval expired; the call was rejected");
       }
       const waiting = toPendingApprovals(result.__interrupt__ ?? []);
+      const turnUsage = toTurnUsage(collector.close(), env.CONTEXT_BUDGET_TOKENS);
       const response: ApprovalResult =
         waiting.length > 0
-          ? { status: "awaiting_approval", approvals: waiting.map(redactApprovalForView) }
-          : { status: "completed", final: finalizeSupportAnswer(result) };
+          ? {
+              status: "awaiting_approval",
+              approvals: waiting.map(redactApprovalForView),
+              usage: turnUsage,
+            }
+          : { status: "completed", final: finalizeSupportAnswer(result), usage: turnUsage };
       outcome = response.status;
       if (response.status === "completed") {
         turnOutcome = "final";

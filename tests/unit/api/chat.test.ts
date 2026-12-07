@@ -86,9 +86,32 @@ describe("POST /v1/chat", () => {
       needsHuman: false,
       citations: [],
       warnings: [],
+      usage: expect.objectContaining({ modelCalls: expect.any(Number) }),
     });
     expect(model.callCount).toBe(before + 2);
     expect(res.headers.get("x-request-id")).toBeTruthy();
+  });
+
+  it("answers with the token use of the turn", async () => {
+    answerAfterTicket(model, "T-1001 jest otwarty");
+    const res = await post({ message: "Jaki jest status T-1001?" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { usage: unknown };
+    expect(body.usage).toEqual({
+      modelCalls: 2,
+      failedModelCalls: 0,
+      inputTokens: 20,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      lastInputTokens: 10,
+      contextBudgetTokens: 12000,
+      contextUsedPercent: 0,
+      estimatedInput: {
+        historyTokens: expect.any(Number),
+        toolResultTokens: expect.any(Number),
+        otherTokens: expect.any(Number),
+      },
+    });
   });
 
   it("answers a knowledge base question with the cited source", async () => {
@@ -216,6 +239,7 @@ describe("POST /v1/chat", () => {
       needsHuman: false,
       citations: [],
       warnings: ["NO_STRUCTURED_RESPONSE"],
+      usage: expect.objectContaining({ modelCalls: expect.any(Number) }),
     });
     expect(app.core.usage.missingUsageTotal).toBe(before + 1);
   });

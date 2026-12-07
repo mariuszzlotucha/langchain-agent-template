@@ -10,6 +10,7 @@ import {
 import type { SupportTurn } from "../../agents/support/ask.js";
 import { streamSupportAgent } from "../../agents/support/stream.js";
 import { toTranscript } from "../../agents/support/transcript.js";
+import { toTurnUsage } from "../../agents/support/turn-usage.js";
 import type { Core } from "../../composition.js";
 import { type Identity, ROLES } from "../../domain/identity.js";
 import { remainingRefundableMinor } from "../../domain/ticket.js";
@@ -46,7 +47,8 @@ export class ConversationsService {
    * `THREAD_BUSY`, `APPROVAL_PENDING`) is thrown before `writer.open()`: after the headers the
    * exception filter can only end the response. A thread that waits on a decision takes no new
    * message: the check runs under the lease, so a decision cannot resume the thread meanwhile.
-   * A run that ends on an interrupt sends `approval_required` and `done`, without `final`.
+   * A run that ends on an interrupt sends `approval_required`, `usage` and `done`, without `final`;
+   * an answer ends with `usage`, `final` and `done`.
    * From the stream on, a run error is an `error` event, then `done`. A client disconnect aborts
    * the run, also one before `writer.open()`. Every path after acquiring the lease releases it and
    * logs one `conversation turn`; the earlier 400, 403 and 409 are logged by the exception filter.
@@ -132,6 +134,8 @@ export class ConversationsService {
             },
           },
         );
+        // After the stream: the totals are known only when the run has ended.
+        sendEvent({ type: "usage", data: toTurnUsage(turn, env.CONTEXT_BUDGET_TOKENS) });
         // The run waits on a decision: its text is no answer yet (the decision route gives it).
         if (interrupted) {
           outcome = "awaiting_approval";

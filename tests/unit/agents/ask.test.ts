@@ -205,6 +205,8 @@ describe("askSupportAgent", () => {
       costUsd: null,
       modelCalls: 1,
       failedModelCalls: 0,
+      lastInputTokens: 0,
+      estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 0 },
     });
     expect(usage.missingUsageTotal).toBe(1);
   });

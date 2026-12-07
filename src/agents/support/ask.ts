@@ -3,7 +3,7 @@ import { HumanMessage } from "@langchain/core/messages";
 import type { Logger } from "pino";
 import { runTimeoutError, toAppError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
-import { RunUsageCollector } from "../../observability/run-usage.js";
+import { type EstimatedInput, RunUsageCollector } from "../../observability/run-usage.js";
 import type { Metrics, StructuredOutputOutcome } from "../../ports/metrics.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
@@ -45,6 +45,10 @@ export interface SupportTurn {
   modelCalls: number;
   /** Model calls of this turn that failed; included in `modelCalls`. */
   failedModelCalls: number;
+  /** Input tokens of the last successful model call with usage; 0 without one. */
+  lastInputTokens: number;
+  /** Estimated composition of `lastInputTokens`; `toTurnUsage` gives the employee's view. */
+  estimatedInput: EstimatedInput;
 }
 
 /**

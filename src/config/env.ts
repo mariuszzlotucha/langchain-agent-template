@@ -139,6 +139,8 @@ export const envSchema = z
     RETRIEVAL_MAX_CONTEXT_TOKENS: variable(
       int(200, 8000).default(DEFAULT_RETRIEVAL_MAX_CONTEXT_TOKENS),
     ),
+    // Denominator of `contextUsedPercent` in the turn usage; nothing enforces it.
+    CONTEXT_BUDGET_TOKENS: variable(int(1000, 1000000).default(12000)),
     // Refund amounts go to `integer` columns (migration 004): above PG_INT_MAX the INSERT overflows.
     REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0, PG_INT_MAX).default(10000)),
     REFUND_MAX_AMOUNT_MINOR: variable(int(1, PG_INT_MAX).default(100000)),

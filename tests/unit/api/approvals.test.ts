@@ -1,4 +1,4 @@
-import { ToolMessage } from "@langchain/core/messages";
+import { AIMessage, type StandardMessageStructure, ToolMessage } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
@@ -178,19 +178,72 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     return (required?.data as { interruptId: string } | undefined)?.interruptId ?? "";
   };
 
-  it("streams approval_required without final when the run waits on a refund of 25000", async () => {
+  it("streams approval_required and usage without final when the run waits on a refund of 25000", async () => {
     await start();
     model.respondWithTools([refundCall(25000)]);
     const res = await send(REFUND_MESSAGE);
     const events = parseSse(await res.text());
 
-    expect(events.map((event) => event.event)).toEqual(["tool_call", "approval_required", "done"]);
+    expect(events.map((event) => event.event)).toEqual([
+      "tool_call",
+      "approval_required",
+      "usage",
+      "done",
+    ]);
     expect(events[1]?.data).toEqual({
       interruptId: expect.stringMatching(/^[0-9a-f]{32}$/),
       toolName: TOOL_NAMES.requestRefund,
       allowedDecisions: ["approve", "edit", "reject"],
     });
     expect(await refunds()).toEqual([]);
+  });
+
+  it("sends the token use of the interrupted turn and of the decision", async () => {
+    await start();
+    /** One model reply with tool calls and `usage_metadata` (`input` input tokens, 10 output). */
+    const replyWithUsage = (
+      toolCall: { name: string; args: Record<string, unknown>; id: string },
+      input: number,
+    ) =>
+      new AIMessage<StandardMessageStructure>({
+        content: "",
+        tool_calls: [{ ...toolCall, type: "tool_call" }],
+        usage_metadata: { input_tokens: input, output_tokens: 10, total_tokens: input + 10 },
+      });
+    /** `usage` of a run with one model call of `input` input tokens. */
+    const usageOf = (input: number) => ({
+      modelCalls: 1,
+      failedModelCalls: 0,
+      inputTokens: input,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      lastInputTokens: input,
+      contextBudgetTokens: 12000,
+      contextUsedPercent: Math.round((input / 12000) * 100),
+      estimatedInput: {
+        historyTokens: expect.any(Number),
+        toolResultTokens: expect.any(Number),
+        otherTokens: expect.any(Number),
+      },
+    });
+
+    model.respond(replyWithUsage(refundCall(25000), 1200));
+    const events = parseSse(await (await send(REFUND_MESSAGE)).text());
+    expect(events.map((event) => event.event)).toEqual([
+      "tool_call",
+      "approval_required",
+      "usage",
+      "done",
+    ]);
+    expect(events[2]?.data).toEqual(usageOf(1200));
+    const { interruptId } = (events[1]?.data ?? {}) as { interruptId: string };
+
+    model.respond(replyWithUsage(answerCall("Zwrot został wykonany."), 3600));
+    const approved = await decide(interruptId, { type: "approve" }, "key-usage-1");
+    expect(approved.status).toBe(200);
+    const completed = (await approved.json()) as { status: string; usage: unknown };
+    expect(completed).toMatchObject({ status: "completed" });
+    expect(completed.usage).toEqual(usageOf(3600));
   });
 
   it("executes one refund after approve with refund:approve and audits the decision", async () => {
@@ -204,6 +257,7 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     expect(await res.json()).toEqual({
       status: "completed",
       final: { answer: "Zwrot został wykonany.", citations: [], needsHuman: false, warnings: [] },
+      usage: expect.objectContaining({ modelCalls: expect.any(Number) }),
     });
     expect(await refunds()).toEqual([
       expect.objectContaining({ id: REFUND_ID, amountMinor: 25000, approvedBy: "human" }),

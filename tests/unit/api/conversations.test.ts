@@ -75,24 +75,90 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     await app?.close();
   });
 
-  it("streams tool_call, tool_result, final and done for a ticket question", async () => {
+  it("streams tool_call, tool_result, usage, final and done for a ticket question", async () => {
     answerAfterTicket(model, "T-1001 jest otwarty");
     const res = await post("c-ticket", { message: "Jaki jest status T-1001?" });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
     const text = await res.text();
     const events = parseSse(text);
-    expect(events.map((e) => e.event)).toEqual(["tool_call", "tool_result", "final", "done"]);
-    expect(events.map((e) => e.id)).toEqual([1, 2, 3, 4]);
+    expect(events.map((e) => e.event)).toEqual([
+      "tool_call",
+      "tool_result",
+      "usage",
+      "final",
+      "done",
+    ]);
+    expect(events.map((e) => e.id)).toEqual([1, 2, 3, 4, 5]);
     expect(events[0]?.data).toEqual({ name: TOOL_NAMES.getTicket });
     expect(events[1]?.data).toEqual({ name: TOOL_NAMES.getTicket, ok: true });
-    expect(events[2]?.data).toEqual({
+    expect(events[3]?.data).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: false,
       warnings: [],
     });
     expect(text).not.toContain("Returning structured response");
+  });
+
+  it("sends the token use of the turn in usage before final", async () => {
+    const withUsage = (message: AIMessage<StandardMessageStructure>, input: number) =>
+      new AIMessage<StandardMessageStructure>({
+        content: message.content,
+        tool_calls: message.tool_calls ?? [],
+        usage_metadata: {
+          input_tokens: input,
+          output_tokens: 20,
+          total_tokens: input + 20,
+          input_token_details: { cache_read: 100 },
+        },
+      });
+    model
+      .respond(withUsage(callTool(TOOL_NAMES.getTicket, { ticketId: "T-1001" }, "c1"), 1000))
+      .respond(
+        withUsage(
+          callTool(
+            SUPPORT_ANSWER_TOOL,
+            { answer: "T-1001 jest otwarty", citations: [], needsHuman: false },
+            "c2",
+          ),
+          3000,
+        ),
+      );
+    const res = await post("c-usage", { message: "Jaki jest status T-1001?" });
+    const events = parseSse(await res.text());
+
+    expect(events.map((e) => e.event)).toEqual([
+      "tool_call",
+      "tool_result",
+      "usage",
+      "final",
+      "done",
+    ]);
+    expect(events[2]?.data).toEqual({
+      modelCalls: 2,
+      failedModelCalls: 0,
+      inputTokens: 4000,
+      outputTokens: 40,
+      cacheReadTokens: 200,
+      lastInputTokens: 3000,
+      contextBudgetTokens: 12000,
+      contextUsedPercent: 25,
+      estimatedInput: {
+        historyTokens: expect.any(Number),
+        toolResultTokens: expect.any(Number),
+        otherTokens: expect.any(Number),
+      },
+    });
+    const { estimatedInput } = (events[2]?.data ?? {}) as {
+      estimatedInput: { historyTokens: number; toolResultTokens: number; otherTokens: number };
+    };
+    // The last call's input has the user message and the get_ticket result.
+    expect(estimatedInput.historyTokens).toBeGreaterThan(0);
+    expect(estimatedInput.toolResultTokens).toBeGreaterThan(0);
+    expect(
+      estimatedInput.historyTokens + estimatedInput.toolResultTokens + estimatedInput.otherTokens,
+    ).toBe(3000);
   });
 
   it("sends the cited source in final and never the raw search result", async () => {
@@ -113,6 +179,7 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
       "tool_call",
       "progress",
       "tool_result",
+      "usage",
       "final",
       "done",
     ]);
@@ -316,9 +383,9 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     const res = await post("c-retry", { message: "Cześć" });
     const events = parseSse(await res.text());
 
-    expect(events.map((e) => e.event)).toEqual(["retry", "final", "done"]);
+    expect(events.map((e) => e.event)).toEqual(["retry", "usage", "final", "done"]);
     expect(events[0]?.data).toEqual({});
-    expect(events[1]?.data).toMatchObject({ answer: "Po ponowieniu" });
+    expect(events[2]?.data).toMatchObject({ answer: "Po ponowieniu" });
   });
 
   it("[RF2] remembers the first message of a conversation in the second turn", async () => {
@@ -328,7 +395,7 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     const res = await post("c1", { message: "Jak mam na imię?" });
     const events = parseSse(await res.text());
 
-    expect(events.map((e) => e.event)).toEqual(["final", "done"]);
+    expect(events.map((e) => e.event)).toEqual(["usage", "final", "done"]);
     expect(lastUserTexts(model)).toEqual(["Mam na imię Ola", "Jak mam na imię?"]);
   });
 

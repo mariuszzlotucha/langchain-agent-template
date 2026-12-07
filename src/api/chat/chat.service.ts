@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { askSupportAgent, type SupportTurn } from "../../agents/support/ask.js";
+import { toTurnUsage } from "../../agents/support/turn-usage.js";
 import type { Core } from "../../composition.js";
 import type { Identity } from "../../domain/identity.js";
 import { toAppError } from "../../errors/app-error.js";
@@ -82,6 +83,7 @@ export class ChatService {
       "chat reply",
     );
     const { answer, needsHuman, citations, warnings } = result.answer;
-    return { reply: answer, needsHuman, citations, warnings };
+    const turnUsage = toTurnUsage(result, env.CONTEXT_BUDGET_TOKENS);
+    return { reply: answer, needsHuman, citations, warnings, usage: turnUsage };
   }
 }

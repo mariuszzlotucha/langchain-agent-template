@@ -1,4 +1,11 @@
-import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
+import {
+  AIMessage,
+  type BaseMessage,
+  HumanMessage,
+  type StandardMessageStructure,
+  SystemMessage,
+  ToolMessage,
+} from "@langchain/core/messages";
 import type { LLMResult } from "@langchain/core/outputs";
 import { describe, expect, it } from "vitest";
 import { createLogger } from "../../../src/observability/logger.js";
@@ -113,6 +120,8 @@ describe("RunUsageCollector", () => {
       costUsd: null,
       modelCalls: 0,
       failedModelCalls: 0,
+      lastInputTokens: 0,
+      estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 0 },
     });
   });
 
@@ -135,6 +144,8 @@ describe("RunUsageCollector", () => {
       costUsd: null,
       modelCalls: 2,
       failedModelCalls: 0,
+      lastInputTokens: 1_000,
+      estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 1_000 },
     });
     expect(usage.missingUsageTotal).toBe(1);
   });
@@ -147,6 +158,8 @@ describe("RunUsageCollector", () => {
       costUsd: null,
       modelCalls: 1,
       failedModelCalls: 0,
+      lastInputTokens: 1_000,
+      estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 1_000 },
     });
   });
 
@@ -162,6 +175,8 @@ describe("RunUsageCollector", () => {
       costUsd: expect.any(Number),
       modelCalls: 2,
       failedModelCalls: 1,
+      lastInputTokens: 1_000,
+      estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 1_000 },
     });
     expect(totals.costUsd).toBeCloseTo(cost(1_000, 100), 12);
   });
@@ -219,6 +234,8 @@ describe("RunUsageCollector", () => {
         costUsd: expect.any(Number),
         modelCalls: 2,
         failedModelCalls: 1,
+        lastInputTokens: 1_000,
+        estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 1_000 },
       });
       expect(totals.costUsd).toBeCloseTo(fallbackCost(1_000, 100), 12);
     });
@@ -231,6 +248,8 @@ describe("RunUsageCollector", () => {
         costUsd: null,
         modelCalls: 1,
         failedModelCalls: 1,
+        lastInputTokens: 0,
+        estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 0 },
       });
     });
 
@@ -279,6 +298,64 @@ describe("RunUsageCollector", () => {
       message: "provider failed for [EMAIL]",
     });
     expect(late[0]).not.toHaveProperty("stack");
+  });
+
+  describe("estimated input of the last call", () => {
+    /** `handleChatModelStart` with the input messages of one call. */
+    const startWith = (collector: RunUsageCollector, runId: string, messages: BaseMessage[]) =>
+      collector.handleChatModelStart(
+        { lc: 1, type: "not_implemented", id: ["test"] },
+        [messages],
+        runId,
+      );
+
+    const input = (): BaseMessage[] => [
+      new SystemMessage("s".repeat(800)),
+      new HumanMessage("h".repeat(400)),
+      new AIMessage<StandardMessageStructure>({
+        content: "",
+        tool_calls: [
+          { name: "get_ticket", args: { ticketId: "T-1" }, id: "c1", type: "tool_call" },
+        ],
+      }),
+      new ToolMessage({ content: "t".repeat(4000), tool_call_id: "c1", name: "get_ticket" }),
+    ];
+
+    it("splits the input tokens of the last call into history, tool results and the rest", () => {
+      const { collector } = setup();
+      startWith(collector, "run-1", [new HumanMessage("h".repeat(40))]);
+      collector.handleLLMEnd(llmResult({ input: 300, output: 20 }), "run-1");
+      startWith(collector, "run-2", input());
+      collector.handleLLMEnd(llmResult({ input: 1_500, output: 20 }), "run-2");
+      expect(collector.close()).toMatchObject({
+        lastInputTokens: 1_500,
+        estimatedInput: { historyTokens: 100, toolResultTokens: 1_000, otherTokens: 400 },
+      });
+    });
+
+    it("keeps the last call with usage when a later call fails or reports none", () => {
+      const { collector } = setup();
+      startWith(collector, "run-1", input());
+      collector.handleLLMEnd(llmResult({ input: 1_500, output: 20 }), "run-1");
+      startWith(collector, "run-2", [new HumanMessage("h".repeat(4000))]);
+      collector.handleLLMError(new Error("503"), "run-2");
+      startWith(collector, "run-3", [new HumanMessage("h".repeat(4000))]);
+      collector.handleLLMEnd(llmResult(), "run-3");
+      expect(collector.close()).toMatchObject({
+        lastInputTokens: 1_500,
+        estimatedInput: { historyTokens: 100, toolResultTokens: 1_000, otherTokens: 400 },
+      });
+    });
+
+    it("gives no negative rest when the estimate is above the reported input", () => {
+      const { collector } = setup();
+      startWith(collector, "run-1", input());
+      collector.handleLLMEnd(llmResult({ input: 500, output: 20 }), "run-1");
+      expect(collector.close()).toMatchObject({
+        lastInputTokens: 500,
+        estimatedInput: { historyTokens: 100, toolResultTokens: 1_000, otherTokens: 0 },
+      });
+    });
   });
 
   describe("model_call metrics", () => {

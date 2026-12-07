@@ -526,8 +526,8 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Automated
 
-- [x] 4.1 Testy budżetu i narzędzia przechodzą: `npm test -- tests/unit/tools`
-- [x] 4.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Testy budżetu i narzędzia przechodzą: `npm test -- tests/unit/tools` — dca06e6
+- [x] 4.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — dca06e6
 
 #### Manual
 
@@ -537,8 +537,8 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Automated
 
-- [ ] 5.1 Testy zużycia i API przechodzą: `npm test -- tests/unit/observability tests/unit/agents tests/unit/api`
-- [ ] 5.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 5.1 Testy zużycia i API przechodzą: `npm test -- tests/unit/observability tests/unit/agents tests/unit/api`
+- [x] 5.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 #### Manual
 

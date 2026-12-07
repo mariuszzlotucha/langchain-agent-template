@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PendingApproval } from "../../agents/support/approvals.js";
 import type { FinalAnswer } from "../../agents/support/finalize.js";
 import type { TranscriptEntry } from "../../agents/support/transcript.js";
+import type { TurnUsage } from "../../agents/support/turn-usage.js";
 import type { TicketStatus } from "../../domain/ticket.js";
 import { ID_SEGMENT } from "../../memory/thread-id.js";
 
@@ -45,10 +46,13 @@ export type ApprovalDecisionBody = z.infer<typeof ApprovalDecisionBodySchema>;
  */
 export const InterruptIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
 
-/** Response of the decision route: the run ended, or it waits on another approval. */
+/**
+ * Response of the decision route: the run ended, or it waits on another approval. `usage` is the
+ * token use of the resumed run.
+ */
 export type ApprovalResult =
-  | { status: "completed"; final: FinalAnswer }
-  | { status: "awaiting_approval"; approvals: PendingApproval[] };
+  | { status: "completed"; final: FinalAnswer; usage: TurnUsage }
+  | { status: "awaiting_approval"; approvals: PendingApproval[]; usage: TurnUsage };
 
 /** Ticket state now, next to an approval proposed earlier (task 11.26). */
 export interface TicketNow {

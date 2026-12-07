@@ -1,11 +1,12 @@
 import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
 import type { Serialized } from "@langchain/core/load/serializable";
-import { AIMessage, type BaseMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import type { LLMResult } from "@langchain/core/outputs";
 import type { Logger } from "pino";
 import type { MetricEvent, Metrics } from "../ports/metrics.js";
 import type { ModelReply, ModelUsage, UsageRecorder } from "./model-usage.js";
 import { describeErrorForLog } from "./redact.js";
+import { estimateTokens } from "./token-estimate.js";
 
 /** Sum over the model calls of one turn. */
 export interface RunTotals {
@@ -20,6 +21,29 @@ export interface RunTotals {
   modelCalls: number;
   /** Calls that ended with an error (retried attempts, the main model before the fallback). */
   failedModelCalls: number;
+  /** `inputTokens` of the last successful call with usage; 0 without one. */
+  lastInputTokens: number;
+  /** Estimated composition of `lastInputTokens`; zeros without a successful call with usage. */
+  estimatedInput: EstimatedInput;
+}
+
+/**
+ * Estimated composition of the input of one model call (`estimateTokens`, not the provider's
+ * count). `otherTokens` is the rest of the reported input: system prompt, tool schemas and the
+ * error of the estimate; never below 0.
+ */
+export interface EstimatedInput {
+  /** Text of the user and assistant messages of the call's input. */
+  historyTokens: number;
+  /** Text of the tool results of the call's input. */
+  toolResultTokens: number;
+  otherTokens: number;
+}
+
+/** What `handleChatModelStart` estimates from the input messages of a call. */
+interface InputEstimate {
+  historyTokens: number;
+  toolResultTokens: number;
 }
 
 export interface RunUsageCollectorDeps {
@@ -40,6 +64,7 @@ export interface RunUsageCollectorDeps {
 interface RunStart {
   spec: string;
   startedMs: number;
+  estimate: InputEstimate;
 }
 
 /**
@@ -74,6 +99,8 @@ export class RunUsageCollector extends BaseCallbackHandler {
   #modelCalls = 0;
   #failedModelCalls = 0;
   #closed: RunTotals | null = null;
+  /** Input of the last successful call with usage: reported tokens and their estimate. */
+  #lastInput: { inputTokens: number; estimate: InputEstimate } | null = null;
   /** Spec and start time of each chat model run between its start and its end or error. */
   readonly #runs = new Map<string, RunStart>();
   readonly #nowMs: () => number;
@@ -86,7 +113,7 @@ export class RunUsageCollector extends BaseCallbackHandler {
 
   override handleChatModelStart(
     _llm: Serialized,
-    _messages: BaseMessage[][],
+    messages: BaseMessage[][],
     runId: string,
     _parentRunId?: string,
     _extraParams?: Record<string, unknown>,
@@ -96,6 +123,7 @@ export class RunUsageCollector extends BaseCallbackHandler {
     this.#runs.set(runId, {
       spec: this.#specOf(metadata?.ls_model_name),
       startedMs: this.#nowMs(),
+      estimate: estimateInput(messages[0] ?? []),
     });
   }
 
@@ -109,7 +137,7 @@ export class RunUsageCollector extends BaseCallbackHandler {
 
   override handleLLMEnd(output: LLMResult, runId: string): void {
     const { usage, requestId, logger } = this.#deps;
-    const { spec, durationMs } = this.#takeRun(runId);
+    const { spec, durationMs, estimate } = this.#takeRun(runId);
     const recorded = usage.record(spec, modelReply(output), requestId);
     this.#recordMetric(spec, {
       outcome: "ok",
@@ -128,6 +156,7 @@ export class RunUsageCollector extends BaseCallbackHandler {
     if (recorded.usage !== null) {
       this.#usage =
         this.#usage === null ? { ...recorded.usage } : addUsage(this.#usage, recorded.usage);
+      this.#lastInput = { inputTokens: recorded.usage.inputTokens, estimate };
     }
     this.#costUsd =
       this.#costUsd === null || recorded.costUsd === null ? null : this.#costUsd + recorded.costUsd;
@@ -153,14 +182,24 @@ export class RunUsageCollector extends BaseCallbackHandler {
   }
 
   /**
-   * Spec of the run (the fallback's or `spec`) and its duration (0 without a known start); forgets
-   * the run.
+   * Spec of the run (the fallback's or `spec`), its duration and its input estimate (0 and zeros
+   * without a known start); forgets the run.
    */
-  #takeRun(runId: string): { spec: string; durationMs: number } {
+  #takeRun(runId: string): { spec: string; durationMs: number; estimate: InputEstimate } {
     const run = this.#runs.get(runId);
     this.#runs.delete(runId);
-    if (run === undefined) return { spec: this.#deps.spec, durationMs: 0 };
-    return { spec: run.spec, durationMs: this.#nowMs() - run.startedMs };
+    if (run === undefined) {
+      return {
+        spec: this.#deps.spec,
+        durationMs: 0,
+        estimate: { historyTokens: 0, toolResultTokens: 0 },
+      };
+    }
+    return {
+      spec: run.spec,
+      durationMs: this.#nowMs() - run.startedMs,
+      estimate: run.estimate,
+    };
   }
 
   /** One `model_call`; a throwing sink is logged on `warn` and never fails the model call. */
@@ -196,9 +235,47 @@ export class RunUsageCollector extends BaseCallbackHandler {
       costUsd: this.#modelCalls === this.#failedModelCalls ? null : this.#costUsd,
       modelCalls: this.#modelCalls,
       failedModelCalls: this.#failedModelCalls,
+      ...lastInputTotals(this.#lastInput),
     };
     return this.#closed;
   }
+}
+
+/**
+ * Estimated tokens of the user and assistant messages (`historyTokens`) and of the tool results
+ * (`toolResultTokens`) of one call's input. Tool call arguments and other messages (the system
+ * prompt) fall into `otherTokens`.
+ */
+function estimateInput(messages: readonly BaseMessage[]): InputEstimate {
+  let historyTokens = 0;
+  let toolResultTokens = 0;
+  for (const message of messages) {
+    if (ToolMessage.isInstance(message)) toolResultTokens += estimateTokens(message.text);
+    else if (HumanMessage.isInstance(message) || AIMessage.isInstance(message)) {
+      historyTokens += estimateTokens(message.text);
+    }
+  }
+  return { historyTokens, toolResultTokens };
+}
+
+/** `lastInputTokens` and `estimatedInput` of the totals; zeros without a call with usage. */
+function lastInputTotals(
+  last: { inputTokens: number; estimate: InputEstimate } | null,
+): Pick<RunTotals, "lastInputTokens" | "estimatedInput"> {
+  if (last === null) {
+    return {
+      lastInputTokens: 0,
+      estimatedInput: { historyTokens: 0, toolResultTokens: 0, otherTokens: 0 },
+    };
+  }
+  const { inputTokens, estimate } = last;
+  return {
+    lastInputTokens: inputTokens,
+    estimatedInput: {
+      ...estimate,
+      otherTokens: Math.max(0, inputTokens - estimate.historyTokens - estimate.toolResultTokens),
+    },
+  };
 }
 
 /**
