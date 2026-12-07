@@ -308,11 +308,11 @@ Brak migracji danych. `createCore` bez nowej opcji działa jak dotąd, więc API
 
 #### Automated
 
-- [x] 2.1 Testy jednostkowe przechodzą, w tym `tests/unit/studio/`: `npm test`
-- [x] 2.2 Typy przechodzą: `npm run typecheck`
-- [x] 2.3 Lint przechodzi: `npm run lint`
-- [x] 2.4 Testy integracyjne przechodzą: `npm run test:integration`
-- [x] 2.5 Test architektury nie zgłasza importu `@nestjs/*` w `src/studio.ts` ani `src/studio/`: `npm test -- tests/unit/architecture.test.ts`
+- [x] 2.1 Testy jednostkowe przechodzą, w tym `tests/unit/studio/`: `npm test` — 6b4e139
+- [x] 2.2 Typy przechodzą: `npm run typecheck` — 6b4e139
+- [x] 2.3 Lint przechodzi: `npm run lint` — 6b4e139
+- [x] 2.4 Testy integracyjne przechodzą: `npm run test:integration` — 6b4e139
+- [x] 2.5 Test architektury nie zgłasza importu `@nestjs/*` w `src/studio.ts` ani `src/studio/`: `npm test -- tests/unit/architecture.test.ts` — 6b4e139
 
 #### Manual
 
