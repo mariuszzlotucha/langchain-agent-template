@@ -28,7 +28,7 @@ function ticketBlock(ticket: PromptTicket): string {
 }
 
 /** System prompt of the classification call. Versioned in `src/prompts/registry.ts`. */
-export const TRIAGE_CLASSIFY_PROMPT = [
+export const TRIAGE_CLASSIFY_PROMPT: string = [
   "You classify customer support tickets of an online shop.",
   "Pick one category: billing (payments, invoices), technical (site, account, delivery tracking), refund (returns and money back), other.",
   "Pick one priority: low, normal, high (customer blocked or upset), urgent (legal threat, safety, many customers).",
@@ -45,7 +45,7 @@ export function buildClassifyMessages(ticket: PromptTicket): Message[] {
 }
 
 /** System prompt of the draft call. Versioned in `src/prompts/registry.ts`. */
-export const TRIAGE_DRAFT_PROMPT = [
+export const TRIAGE_DRAFT_PROMPT: string = [
   "You write a draft reply to a customer support ticket for a support agent to review.",
   "Use only the knowledge base documents below. Do not invent policies, dates or amounts.",
   "In citedSourceIds, list the ids (S1, S2, …) of the documents the reply uses. Cite only ids from the documents below.",

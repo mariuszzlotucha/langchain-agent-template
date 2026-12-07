@@ -11,7 +11,7 @@ export const GroundednessSchema = z
   .meta({ title: "groundedness" });
 
 /** System prompt of the judge. Versioned in `evals/judge-prompt.ts`. */
-export const JUDGE_PROMPT = [
+export const JUDGE_PROMPT: string = [
   "You check whether a customer support answer is grounded in the retrieved texts.",
   "The answer is grounded when every factual claim in it is supported by the retrieved texts.",
   "Saying that the information is not available, or handing the case to a human, is grounded.",
