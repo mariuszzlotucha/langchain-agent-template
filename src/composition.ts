@@ -343,6 +343,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     model: models.agent,
     // Both agents (`/v1/chat` and conversations) fall back to FALLBACK_MODEL after the retries.
     fallbackModel: models.fallback,
+    // Fragments of one knowledge base search are cut to this estimated token budget.
+    maxContextTokens: env.RETRIEVAL_MAX_CONTEXT_TOKENS,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
     // Invalid arguments log no message or stack: both quote the arguments, which may carry PII
     // that redactText does not know (names, addresses).
