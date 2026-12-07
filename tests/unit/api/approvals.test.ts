@@ -19,7 +19,9 @@ import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 import { parseSse } from "../../support/sse.js";
+import { testEnv } from "../../support/test-env.js";
 import { TEST_IDENTITY } from "../../support/test-identity.js";
 
 type ErrorBody = { error: { code: string; message: string; requestId: string } };
@@ -283,6 +285,28 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       { role: "user", text: REFUND_MESSAGE },
       { role: "assistant", text: "Zwrot został wykonany." },
     ]);
+  });
+
+  it("sends the support run versions with the conversation turn and with the resumed run", async () => {
+    const recording = new RecordingCallbackHandler();
+    await start({ tracing: { client: null, callbacks: [recording], flush: async () => {} } });
+    const interruptId = await proposeRefund();
+    const turnStarts = recording.starts.length;
+    model.respondWithTools([answerCall("Zwrot został wykonany.")]);
+    const res = await decide(interruptId, { type: "approve" }, "key-versions-1");
+
+    expect(res.status).toBe(200);
+    // Both runs called the model: the turn before the decision and the resumed run after it.
+    expect(turnStarts).toBeGreaterThan(0);
+    expect(recording.starts.length).toBeGreaterThan(turnStarts);
+    for (const started of recording.starts) {
+      expect(started.metadata).toMatchObject({
+        model: testEnv().MODEL,
+        promptVersion: "support@1,multi_query@1",
+        indexVersion: testEnv().INDEX_VERSION,
+      });
+      expect(started.tags).toContain("prompt:support@1,multi_query@1");
+    }
   });
 
   it("records the interrupted turn as approval_required and the resumed one as final with its answer", async () => {

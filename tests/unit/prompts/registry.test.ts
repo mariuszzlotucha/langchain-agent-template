@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 import { JUDGE_PROMPT } from "../../../evals/evaluators/groundedness.js";
 import { ALL_PROMPTS, JUDGE_PROMPT_DEFINITION } from "../../../evals/judge-prompt.js";
 import { SUPPORT_SYSTEM_PROMPT } from "../../../src/agents/support/support.prompt.js";
@@ -14,6 +13,7 @@ import {
   PROMPTS,
   type PromptDefinition,
   type PromptLockEntry,
+  parsePromptLock,
   promptSha256,
   promptTag,
   supportRunVersions,
@@ -24,18 +24,10 @@ import { testEnv } from "../../support/test-env.js";
 
 const LOCK_FILE = new URL("../../../src/prompts/prompts.lock.json", import.meta.url);
 
-const LockFileSchema = z.record(
-  z.string(),
-  z.strictObject({
-    version: z.number().int().positive(),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  }),
-);
-
 type Lock = Record<string, PromptLockEntry>;
 
 async function readLockFile(): Promise<Lock> {
-  return LockFileSchema.parse(JSON.parse(await readFile(LOCK_FILE, "utf8")));
+  return parsePromptLock(await readFile(LOCK_FILE, "utf8"));
 }
 
 function prompt(id: string, version: number, text: string): PromptDefinition {
@@ -51,10 +43,6 @@ function entry(version: number, text: string): PromptLockEntry {
 function contentOf(result: ReturnType<typeof buildPromptLock>): string {
   if (!result.ok) throw new Error(`buildPromptLock refused: ${result.errors.join("; ")}`);
   return result.content;
-}
-
-function parseLock(content: string): Lock {
-  return LockFileSchema.parse(JSON.parse(content));
 }
 
 describe("prompts.lock.json", () => {
@@ -161,6 +149,27 @@ describe("promptSha256", () => {
   });
 });
 
+describe("parsePromptLock", () => {
+  it("gives the entries of a well-formed lock", () => {
+    const lock = { alpha: entry(2, "Alpha text.") };
+    expect(parsePromptLock(JSON.stringify(lock))).toEqual(lock);
+  });
+
+  it("names the file when the text is not JSON", () => {
+    expect(() => parsePromptLock("{ not json")).toThrow(/^prompts\.lock\.json: niepoprawny JSON/);
+  });
+
+  it.each([
+    ["a version that is not a positive integer", { alpha: { ...entry(1, "x"), version: 0 } }],
+    ["a hash that is not SHA-256 in hex", { alpha: { version: 1, sha256: "ABC" } }],
+    ["an entry without a hash", { alpha: { version: 1 } }],
+    ["an entry with another key", { alpha: { ...entry(1, "x"), text: "x" } }],
+    ["a list instead of an object", [entry(1, "x")]],
+  ])("refuses %s and names the file", (_case, value) => {
+    expect(() => parsePromptLock(JSON.stringify(value))).toThrow(/^prompts\.lock\.json: /);
+  });
+});
+
 describe("checkPromptLock", () => {
   it("gives no messages when every prompt matches its entry", () => {
     const prompts = [prompt("alpha", 1, "Alpha text."), prompt("beta", 3, "Beta text.")];
@@ -209,12 +218,18 @@ describe("checkPromptLock", () => {
     ]);
   });
 
-  it("orders several messages: no entry, changed text, other version, then entries without a prompt in file order", () => {
+  it("reads own keys of the lock only: an id such as constructor has no entry", () => {
+    expect(checkPromptLock([prompt("constructor", 1, "Text.")], {})).toEqual([
+      "constructor: brak wpisu w prompts.lock.json, uruchom npm run prompts:lock",
+    ]);
+  });
+
+  it("gives one message per prompt in the order of the prompts, then entries without a prompt in file order", () => {
     const prompts = [
-      prompt("missing", 1, "Missing text."),
-      prompt("changed", 1, "Changed text, edited."),
       prompt("bumped", 2, "Bumped text."),
       prompt("fine", 1, "Fine text."),
+      prompt("changed", 1, "Changed text, edited."),
+      prompt("missing", 1, "Missing text."),
     ];
     const lock = {
       orphan_z: entry(1, "Orphan z."),
@@ -224,9 +239,9 @@ describe("checkPromptLock", () => {
       changed: entry(1, "Changed text."),
     };
     expect(checkPromptLock(prompts, lock)).toEqual([
-      "missing: brak wpisu w prompts.lock.json, uruchom npm run prompts:lock",
-      "changed: tekst się zmienił, a wersja nadal 1. Podnieś wersję",
       "bumped: wersja 2 różni się od 1 w prompts.lock.json, uruchom npm run prompts:lock",
+      "changed: tekst się zmienił, a wersja nadal 1. Podnieś wersję",
+      "missing: brak wpisu w prompts.lock.json, uruchom npm run prompts:lock",
       "orphan_z: wpis w prompts.lock.json bez promptu",
       "orphan_a: wpis w prompts.lock.json bez promptu",
     ]);
@@ -250,8 +265,31 @@ describe("buildPromptLock", () => {
     });
   });
 
+  it("reads own keys of the lock only: an inherited entry does not refuse the write", () => {
+    const lock: Lock = Object.create({ alpha: entry(2, "Alpha text.") });
+    const written = parsePromptLock(
+      contentOf(buildPromptLock([prompt("alpha", 1, "Alpha text, older.")], lock)),
+    );
+    expect(written).toEqual({ alpha: entry(1, "Alpha text, older.") });
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])("refuses version %s: not a positive integer", (version) => {
+    expect(buildPromptLock([prompt("alpha", version, "Alpha text.")], {})).toEqual({
+      ok: false,
+      errors: [`alpha: wersja ${version} nie jest dodatnią liczbą całkowitą`],
+    });
+  });
+
+  it("refuses an id that repeats", () => {
+    const prompts = [prompt("alpha", 1, "Alpha text."), prompt("alpha", 2, "Other text.")];
+    expect(buildPromptLock(prompts, {})).toEqual({
+      ok: false,
+      errors: ["alpha: id powtarza się w rejestrze"],
+    });
+  });
+
   it("writes five entries for the repository prompts and an empty lock", () => {
-    const written = parseLock(contentOf(buildPromptLock(ALL_PROMPTS, {})));
+    const written = parsePromptLock(contentOf(buildPromptLock(ALL_PROMPTS, {})));
     expect(Object.keys(written)).toHaveLength(5);
     expect(written).toEqual(
       Object.fromEntries(
@@ -262,7 +300,7 @@ describe("buildPromptLock", () => {
 
   it("leaves out an entry without a prompt", () => {
     const lock = { alpha: entry(1, "Alpha text."), gone: entry(1, "Gone text.") };
-    const written = parseLock(
+    const written = parsePromptLock(
       contentOf(buildPromptLock([prompt("alpha", 1, "Alpha text.")], lock)),
     );
     expect(written).toEqual({ alpha: entry(1, "Alpha text.") });
@@ -277,7 +315,7 @@ describe("buildPromptLock", () => {
     const content = contentOf(buildPromptLock(prompts, {}));
     const written: unknown = JSON.parse(content);
     expect(content).toBe(`${JSON.stringify(written, null, 2)}\n`);
-    expect(Object.keys(parseLock(content))).toEqual(["alpha", "beta", "gamma"]);
+    expect(Object.keys(parsePromptLock(content))).toEqual(["alpha", "beta", "gamma"]);
     expect(written).toEqual({
       alpha: entry(2, "Alpha text."),
       beta: entry(1, "Beta text."),
@@ -287,7 +325,7 @@ describe("buildPromptLock", () => {
 
   it("gives the same content when the lock is its own result", () => {
     const first = contentOf(buildPromptLock(ALL_PROMPTS, {}));
-    expect(contentOf(buildPromptLock(ALL_PROMPTS, parseLock(first)))).toBe(first);
+    expect(contentOf(buildPromptLock(ALL_PROMPTS, parsePromptLock(first)))).toBe(first);
   });
 
   it("accepts a raised version with a changed text and writes the new hash", () => {
@@ -295,7 +333,7 @@ describe("buildPromptLock", () => {
     const prompts = [prompt("alpha", 2, "Alpha text, changed."), prompt("beta", 1, "Beta text.")];
     const result = buildPromptLock(prompts, lock);
     expect(result.ok).toBe(true);
-    expect(parseLock(contentOf(result))).toEqual({
+    expect(parsePromptLock(contentOf(result))).toEqual({
       alpha: { version: 2, sha256: promptSha256("Alpha text, changed.") },
       beta: entry(1, "Beta text."),
     });

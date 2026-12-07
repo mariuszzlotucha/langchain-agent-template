@@ -5,19 +5,10 @@
  * error; the file then stays as it was.
  */
 import { readFile, writeFile } from "node:fs/promises";
-import { z } from "zod";
 import { ALL_PROMPTS } from "../evals/judge-prompt.js";
-import { buildPromptLock, type PromptLockEntry } from "../src/prompts/registry.js";
+import { buildPromptLock, type PromptLockEntry, parsePromptLock } from "../src/prompts/registry.js";
 
 const LOCK_FILE = new URL("../src/prompts/prompts.lock.json", import.meta.url);
-
-const LockFileSchema = z.record(
-  z.string(),
-  z.strictObject({
-    version: z.number().int().positive(),
-    sha256: z.string().regex(/^[0-9a-f]{64}$/),
-  }),
-);
 
 /** The lock file as it is now; a missing file is an empty lock (the first write). */
 async function readLock(): Promise<Record<string, PromptLockEntry>> {
@@ -28,9 +19,7 @@ async function readLock(): Promise<Record<string, PromptLockEntry>> {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return {};
     throw error;
   }
-  const parsed = LockFileSchema.safeParse(JSON.parse(text));
-  if (!parsed.success) throw new Error(`prompts.lock.json: ${z.prettifyError(parsed.error)}`);
-  return parsed.data;
+  return parsePromptLock(text);
 }
 
 function describeError(error: unknown): string {

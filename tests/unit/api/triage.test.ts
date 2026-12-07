@@ -9,6 +9,8 @@ import { SchemaRoutedModel } from "../../fakes/schema-routed-model.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
+import { testEnv } from "../../support/test-env.js";
 import { TEST_IDENTITY } from "../../support/test-identity.js";
 
 type ErrorBody = { error: { code: string; message: string; requestId: string } };
@@ -342,5 +344,52 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
     );
     expect(lease).not.toBeNull();
     await lease?.release();
+  });
+});
+
+describe("POST /v1/tickets/:ticketId/triage with tracing callbacks", () => {
+  let app: TestApp;
+  const recording = new RecordingCallbackHandler();
+
+  beforeAll(async () => {
+    // With `usage` set every structured call also goes through the chat model, so the handler
+    // sees a model run for the classification, multi-query and the draft.
+    const model = new SchemaRoutedModel()
+      .usage({ input_tokens: 10, output_tokens: 5, total_tokens: 15 })
+      .answer("triage_classification", classification("billing"))
+      .answer("triage_draft", { draftReply: "Masz 14 dni na zwrot. [S1]", citedSourceIds: ["S1"] });
+    app = await startTestApp({
+      core: {
+        models: { agent: new SchemaRoutedModel(), utility: model },
+        embeddings: new CountingEmbeddings(),
+        vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
+        tracing: { client: null, callbacks: [recording], flush: async () => {} },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it("sends the triage run versions to every model run, multi-query included", async () => {
+    const res = await fetch(`${app.url}/v1/tickets/T-1001/triage`, {
+      method: "POST",
+      headers: agent(),
+    });
+    expect(res.status).toBe(200);
+    expect(recording.starts.map((start) => start.kind)).toEqual([
+      "chat_model",
+      "chat_model",
+      "chat_model",
+    ]);
+    for (const start of recording.starts) {
+      expect(start.metadata).toMatchObject({
+        model: testEnv().MODEL,
+        promptVersion: "triage_classify@1,triage_draft@1,multi_query@1",
+        indexVersion: testEnv().INDEX_VERSION,
+      });
+      expect(start.tags).toContain("prompt:triage_classify@1,triage_draft@1,multi_query@1");
+    }
   });
 });

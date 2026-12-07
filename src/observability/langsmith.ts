@@ -25,6 +25,8 @@ export const anonymizeTraceValues = createAnonymizer((value) => redactText(value
  * and `userIdHash` (an HMAC). Version labels from the configuration, without personal data:
  * `model`, `promptVersion` and `indexVersion`, so a filter by them always works (a digit-only
  * `INDEX_VERSION` would become `[PHONE]` or `[CARD]`).
+ * A value under these keys skips `redactText` in every run: put there only ids and labels from
+ * the configuration, never text from a request.
  */
 const METADATA_ID_KEYS: ReadonlySet<string> = new Set([
   "requestId",
