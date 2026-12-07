@@ -316,11 +316,11 @@ Brak migracji danych. `createCore` bez nowej opcji działa jak dotąd, więc API
 
 #### Manual
 
-- [ ] 2.6 `npm run langgraph:dev` startuje bez otwierania przeglądarki, a `/assistants/search` zwraca dwa asystenty z `graph_id` `support_agent` i `ticket_triage`
-- [ ] 2.7 Bieg `support_agent` przez API serwera, z prawdziwym modelem i bez kontekstu, odpowiada na pytanie o ticket `T-1001`
-- [ ] 2.8 Zwrot w `support_agent`: prośba „Zwróć 50 zł za T-1001” bez ról kończy się `REFUND_REJECTED reason=FORBIDDEN`; z rolą i kwotą ponad limit przerwanie, a po wznowieniu `{ "type": "approve" }` wykonany zwrot
-- [ ] 2.9 Bieg `ticket_triage` kończy się polem `outcome`; eskalacja staje na przerwaniu i po wznowieniu kończy się `escalated`
-- [ ] 2.10 Z `LANGSMITH_TRACING=true` ślad biegu ma `[EMAIL]` zamiast surowego adresu, także z `configurable.langsmith_project`
+- [x] 2.6 `npm run langgraph:dev` startuje bez otwierania przeglądarki, a `/assistants/search` zwraca dwa asystenty z `graph_id` `support_agent` i `ticket_triage` — wyniki: `reviews/manual-checks.md`
+- [x] 2.7 Bieg `support_agent` przez API serwera, z prawdziwym modelem i bez kontekstu, odpowiada na pytanie o ticket `T-1001` — wyniki: `reviews/manual-checks.md`
+- [x] 2.8 Zwrot w `support_agent`: prośba „Zwróć 50 zł za T-1001” bez ról kończy się `REFUND_REJECTED reason=FORBIDDEN`; z rolą i kwotą ponad limit przerwanie, a po wznowieniu `{ "type": "approve" }` wykonany zwrot — wyniki: `reviews/manual-checks.md`
+- [x] 2.9 Bieg `ticket_triage` kończy się polem `outcome`; eskalacja staje na przerwaniu i po wznowieniu kończy się `escalated` — wyniki: `reviews/manual-checks.md`
+- [x] 2.10 Z `LANGSMITH_TRACING=true` ślad biegu ma `[EMAIL]` zamiast surowego adresu, także z `configurable.langsmith_project` — wyniki: `reviews/manual-checks.md`
 - [ ] 2.11 Studio w przeglądarce pokazuje oba grafy i pozwala przejść bieg krok po kroku; README mówi, czy potrzebne jest logowanie do LangSmith
-- [ ] 2.12 README, `ustalenia.md`, zadanie 9.1, mapa plików i model zagrożeń zgadzają się z kodem
-- [ ] 2.13 Bieg `ticket_triage` z `interrupt_before` przez API serwera zatrzymuje się przed węzłem, stan wątku pokazuje go jako następny, a bieg z `input: null` idzie dalej
+- [x] 2.12 README, `ustalenia.md`, zadanie 9.1, mapa plików i model zagrożeń zgadzają się z kodem — wyniki: `reviews/manual-checks.md`
+- [x] 2.13 Bieg `ticket_triage` z `interrupt_before` przez API serwera zatrzymuje się przed węzłem, stan wątku pokazuje go jako następny, a bieg z `input: null` idzie dalej — wyniki: `reviews/manual-checks.md`

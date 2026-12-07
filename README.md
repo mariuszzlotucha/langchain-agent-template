@@ -341,7 +341,7 @@ npm run langgraph:dev
 ```
 
 - Serwer startuje na `http://localhost:2024` i nie otwiera przeglądarki. Studio: `https://smith.langchain.com/studio?baseUrl=http://localhost:2024`.
-- Serwer `langgraphjs dev` nie wymaga klucza LangSmith. Interfejs Studio ładuje się z `smith.langchain.com` i łączy się z serwerem lokalnym z przeglądarki.
+- Serwer `langgraphjs dev` i jego API działają bez klucza i bez konta LangSmith. Interfejs Studio ładuje się z `smith.langchain.com` i łączy się z serwerem lokalnym z przeglądarki. Wymaga zalogowania do LangSmith: bez sesji strona zostaje pusta i nie wysyła żadnego żądania do serwera lokalnego.
 - CLI ładuje `.env` (zmienne powłoki wygrywają) i wymusza `NODE_ENV=development`. `LANGGRAPH_CLI_NO_ANALYTICS=1 npm run langgraph:dev` wyłącza analitykę CLI.
 - Z `PERSISTENCE=memory` baza nie jest potrzebna: tickety są w pamięci, a baza wiedzy jest pusta.
 
