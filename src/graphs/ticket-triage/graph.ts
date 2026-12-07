@@ -21,7 +21,8 @@ export interface TicketTriageGraphDeps {
   audit: AuditLog;
   clock: Clock;
   rule: EscalationRule;
-  checkpointer: BaseCheckpointSaver;
+  /** Unset when the platform brings its own checkpointer (`platformManagedPersistence`). */
+  checkpointer?: BaseCheckpointSaver | undefined;
 }
 
 /**
@@ -54,7 +55,10 @@ export function createTicketTriageGraph(deps: TicketTriageGraphDeps) {
         "escalate",
       ])
       .addEdge("escalate", END)
-      .compile({ checkpointer: deps.checkpointer, name: "ticket-triage" })
+      .compile({
+        name: "ticket-triage",
+        ...(deps.checkpointer === undefined ? {} : { checkpointer: deps.checkpointer }),
+      })
   );
 }
 

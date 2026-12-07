@@ -102,16 +102,23 @@ export interface CorePorts {
  * `checkpointer` a `PostgresSaver` on it and `store` a `PostgresStore` with its own pool. With
  * `PERSISTENCE=memory`, `pool` is `null`, `checkpointer` a `MemorySaver` and `store` an
  * `InMemoryStore`, both lost on restart.
+ *
+ * `checkpointer` and `store` are `null` only with `platformManagedPersistence`: the platform
+ * brings its own. `pool` still follows `PERSISTENCE`.
  */
 export interface CorePersistence {
   readonly pool: pg.Pool | null;
-  readonly checkpointer: BaseCheckpointSaver;
-  readonly store: BaseStore;
+  readonly checkpointer: BaseCheckpointSaver | null;
+  readonly store: BaseStore | null;
 }
 
 /**
  * Framework-free composition root (ADR 0002). Nest, Studio, scripts and evals build the core
  * through `createCore`. Later tasks add fields (models, tracing, persistence) to this interface.
+ *
+ * With `platformManagedPersistence` (Studio) the core has no checkpointer or store, and
+ * `conversationAgent` and `triageGraph` are built without a checkpointer: the platform gives
+ * them its own on every run. Everything else is the same.
  */
 export interface Core {
   readonly env: Env;
@@ -143,12 +150,14 @@ export interface Core {
   readonly supportAgent: SupportAgent;
   /**
    * Agent of the conversation stream: the same model, tools and middleware, with the checkpointer,
-   * plus `request_refund` behind `humanInTheLoopMiddleware` (ADR 0004).
+   * plus `request_refund` behind `humanInTheLoopMiddleware` (ADR 0004). With
+   * `platformManagedPersistence` it keeps the refunds and has no checkpointer of its own.
    */
   readonly conversationAgent: SupportAgent;
   /**
    * Ticket triage graph on `models.utility` (classification and draft), the retriever, the audit
-   * log and the checkpointer; thread `triage:<tenantId>:<ticketId>`.
+   * log and the checkpointer; thread `triage:<tenantId>:<ticketId>`. With
+   * `platformManagedPersistence` it has no checkpointer of its own.
    */
   readonly triageGraph: TriageGraph;
   /** Refund limits from `REFUND_AUTO_APPROVE_LIMIT_MINOR` and `REFUND_MAX_AMOUNT_MINOR`. */
@@ -159,6 +168,10 @@ export interface Core {
   close(): Promise<void>;
 }
 
+/**
+ * Replacements for what `createCore` builds by default, plus options of the build itself
+ * (`platformManagedPersistence`, `tracingFlushTimeoutMs`).
+ */
 export interface CoreOverrides {
   logger?: Logger;
   models?: Partial<CoreModels>;
@@ -173,6 +186,14 @@ export interface CoreOverrides {
   metrics?: Metrics;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
+  /**
+   * The platform (LangGraph dev server, Studio) brings the checkpointer and the store, so the core
+   * creates neither: `persistence.checkpointer` and `persistence.store` are `null`, and
+   * `conversationAgent` and `triageGraph` have no checkpointer of their own. The pool, ports,
+   * tickets, vector index and retriever still follow `PERSISTENCE`. Together with a `checkpointer`
+   * or `store` override `createCore` throws.
+   */
+  platformManagedPersistence?: boolean;
   vectorIndex?: VectorIndex;
   indexVersions?: IndexVersions;
   tracing?: Tracing;
@@ -251,7 +272,10 @@ interface OwnedResources {
   metrics: Metrics | null;
 }
 
-/** Ports and persistence for `env.PERSISTENCE`; each override replaces its default. */
+/**
+ * Ports and persistence for `env.PERSISTENCE`; each override replaces its default. With
+ * `platformManagedPersistence` no checkpointer or store is created, only the pool and the ports.
+ */
 async function createPersistence(
   env: Env,
   overrides: CoreOverrides,
@@ -260,6 +284,7 @@ async function createPersistence(
   const clock = overrides.clock ?? systemClock;
   const metrics = overrides.metrics ?? new PrometheusMetrics();
   const ownedMetrics = overrides.metrics === undefined ? metrics : null;
+  const platformManaged = overrides.platformManagedPersistence === true;
   if (env.PERSISTENCE === "memory") {
     return {
       ports: {
@@ -272,8 +297,8 @@ async function createPersistence(
       },
       persistence: {
         pool: null,
-        checkpointer: overrides.checkpointer ?? new MemorySaver(),
-        store: overrides.store ?? new InMemoryStore(),
+        checkpointer: platformManaged ? null : (overrides.checkpointer ?? new MemorySaver()),
+        store: platformManaged ? null : (overrides.store ?? new InMemoryStore()),
       },
       owned: { pool: null, store: null, metrics: ownedMetrics },
     };
@@ -290,9 +315,11 @@ async function createPersistence(
     },
   };
   const pool = createPgPool(databaseUrl, options);
-  let store: BaseStore;
+  let store: BaseStore | null = overrides.store ?? null;
   let ownedStore: BaseStore | null = null;
-  if (overrides.store === undefined) {
+  // With platformManagedPersistence the platform brings the store: none is created or started
+  // here, so `close()` ends only the pool.
+  if (!platformManaged && overrides.store === undefined) {
     const postgresStore = createPostgresStore(databaseUrl, options);
     try {
       await postgresStore.start();
@@ -304,8 +331,6 @@ async function createPersistence(
     }
     store = postgresStore;
     ownedStore = postgresStore;
-  } else {
-    store = overrides.store;
   }
   return {
     ports: {
@@ -325,7 +350,9 @@ async function createPersistence(
     },
     persistence: {
       pool,
-      checkpointer: overrides.checkpointer ?? createPostgresCheckpointer(pool),
+      checkpointer: platformManaged
+        ? null
+        : (overrides.checkpointer ?? createPostgresCheckpointer(pool)),
       store,
     },
     owned: { pool, store: ownedStore, metrics: ownedMetrics },
@@ -333,6 +360,14 @@ async function createPersistence(
 }
 
 export async function createCore(env: Env, overrides: CoreOverrides = {}): Promise<Core> {
+  // A configuration error: checked first, before anything is built and before the pool opens.
+  if (
+    overrides.platformManagedPersistence === true &&
+    (overrides.checkpointer !== undefined || overrides.store !== undefined)
+  )
+    throw new Error(
+      "platformManagedPersistence cannot be combined with a checkpointer or store override",
+    );
   const logger = overrides.logger ?? createLogger(env);
   // Models and embeddings may throw (provider SDKs check keys), so they come first. Tracing only
   // buffers runs and needs no release. The pool and store open late, in createPersistence; the
@@ -412,11 +447,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       logger,
     });
     supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever });
+    // `null` (platformManagedPersistence): both get no checkpointer, the platform sets its own.
+    const checkpointer = persistence.checkpointer ?? undefined;
     conversationAgent = createSupportAgent({
       ...agentDeps,
       tickets,
       retriever,
-      checkpointer: persistence.checkpointer,
+      checkpointer,
       // MCP tools do not exist yet (task 11.15), so no tool output is untrusted.
       refund: {
         refundWorkflow,
@@ -437,7 +474,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
         categories: env.TRIAGE_ESCALATE_CATEGORIES,
         priorities: env.TRIAGE_ESCALATE_PRIORITIES,
       },
-      checkpointer: persistence.checkpointer,
+      checkpointer,
     });
   } catch (error: unknown) {
     // Best effort: the original error is the one to report.

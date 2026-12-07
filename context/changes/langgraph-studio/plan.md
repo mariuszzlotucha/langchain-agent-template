@@ -299,10 +299,10 @@ Brak migracji danych. `createCore` bez nowej opcji działa jak dotąd, więc API
 
 #### Automated
 
-- [ ] 1.1 Testy jednostkowe przechodzą, w tym nowe przypadki `platformManagedPersistence`: `npm test`
-- [ ] 1.2 Typy przechodzą: `npm run typecheck`
-- [ ] 1.3 Lint przechodzi: `npm run lint`
-- [ ] 1.4 Testy integracyjne przechodzą bez zmian: `npm run test:integration`
+- [x] 1.1 Testy jednostkowe przechodzą, w tym nowe przypadki `platformManagedPersistence`: `npm test`
+- [x] 1.2 Typy przechodzą: `npm run typecheck`
+- [x] 1.3 Lint przechodzi: `npm run lint`
+- [x] 1.4 Testy integracyjne przechodzą bez zmian: `npm run test:integration`
 
 ### Phase 2: Wejście Studio i dokumentacja
 

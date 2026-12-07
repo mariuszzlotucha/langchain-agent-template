@@ -35,7 +35,7 @@ const fakes = vi.hoisted(() => ({
   onErrors: [] as Array<((error: Error) => void) | undefined>,
   /** Makes `createSupportAgent` throw, to check cleanup after the pool and store are open. */
   agentError: null as Error | null,
-  /** Which agent `agentError` breaks: the conversation agent (with a checkpointer) or the chat one. */
+  /** Which agent `agentError` breaks: the conversation agent (with refunds) or the chat one. */
   agentErrorFor: "conversation" as "conversation" | "chat",
 }));
 
@@ -45,7 +45,9 @@ vi.mock("../../src/agents/support/support.agent.js", async (importOriginal) => {
   return {
     ...original,
     createSupportAgent: (...args: Parameters<typeof original.createSupportAgent>) => {
-      const conversation = args[0].checkpointer !== undefined;
+      // Refunds mark the conversation agent: with `platformManagedPersistence` neither agent has
+      // a checkpointer.
+      const conversation = args[0].refund !== undefined;
       if (fakes.agentError !== null && conversation === (fakes.agentErrorFor === "conversation"))
         throw fakes.agentError;
       return original.createSupportAgent(...args);
@@ -342,6 +344,25 @@ describe("createCore", () => {
     await core.close();
   });
 
+  it("builds no checkpointer or store with platformManagedPersistence and keeps refunds on conversationAgent", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv({ PERSISTENCE: "memory" }), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      platformManagedPersistence: true,
+    });
+    expect(core.persistence.pool).toBeNull();
+    expect(core.persistence.checkpointer).toBeNull();
+    expect(core.persistence.store).toBeNull();
+    expect(core.conversationAgent.graph.checkpointer).toBeUndefined();
+    expect(core.triageGraph.checkpointer).toBeUndefined();
+    const toolNames = (agent: typeof core.supportAgent) =>
+      (agent.options.tools ?? []).map((t) => (t as { name: string }).name);
+    expect(toolNames(core.conversationAgent)).toContain(TOOL_NAMES.requestRefund);
+    expect(toolNames(core.supportAgent)).not.toContain(TOOL_NAMES.requestRefund);
+    await core.close();
+  });
+
   describe("PERSISTENCE=postgres", () => {
     beforeEach(() => {
       fakes.events.length = 0;
@@ -460,5 +481,39 @@ describe("createCore", () => {
 
       expect(fakes.events).toEqual(["store.start", "store.stop", "pool.end"]);
     });
+
+    it("with platformManagedPersistence opens only the pool and close ends only the pool", async () => {
+      const core = await postgresCore({ platformManagedPersistence: true });
+      expect(fakes.events).not.toContain("store.start");
+      // One `onError`: the pool's. The store was never created.
+      expect(fakes.onErrors).toHaveLength(1);
+      expect(core.persistence.pool).not.toBeNull();
+      expect(core.persistence.checkpointer).toBeNull();
+      expect(core.persistence.store).toBeNull();
+      expect(core.conversationAgent.graph.checkpointer).toBeUndefined();
+      expect(core.triageGraph.checkpointer).toBeUndefined();
+      expect(core.ports.threadLease).toBeInstanceOf(PgThreadLease);
+      expect(core.vectorIndex).toBeInstanceOf(PgVectorIndex);
+      fakes.events.length = 0;
+
+      await core.close();
+
+      expect(fakes.events).toEqual(["flush", "pool.end", "core closed"]);
+    });
+
+    it.each([
+      ["checkpointer", { checkpointer: new MemorySaver() }],
+      ["store", { store: new InMemoryStore() }],
+    ])(
+      "rejects platformManagedPersistence with a %s override before opening the pool",
+      async (_name, override) => {
+        await expect(
+          postgresCore({ platformManagedPersistence: true, ...override }),
+        ).rejects.toThrow("platformManagedPersistence");
+
+        expect(fakes.events).toEqual([]);
+        expect(fakes.onErrors).toHaveLength(0);
+      },
+    );
   });
 });
