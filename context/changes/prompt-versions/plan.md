@@ -303,7 +303,7 @@ Bez migracji danych. Biegi sprzed zmiany nie mają `promptVersion`, więc filtr 
 
 #### Manual
 
-- [ ] 1.4 Zmiana tekstu `TRIAGE_DRAFT_PROMPT` bez wersji: `npm test` i `npm run prompts:lock` kończą się błędem z komunikatem o niezmienionej wersji
+- [x] 1.4 Zmiana tekstu `TRIAGE_DRAFT_PROMPT` bez wersji: `npm test` i `npm run prompts:lock` kończą się błędem z komunikatem o niezmienionej wersji — `reviews/manual-checks.md`
 
 ### Phase 2: Wersje w metadanych biegów
 
@@ -317,4 +317,4 @@ Bez migracji danych. Biegi sprzed zmiany nie mają `promptVersion`, więc filtr 
 
 - [ ] 2.4 Biegi `support-agent`, ich bieg modelu i `ticket-triage` w LangSmith mają `model`, `promptVersion`, `indexVersion` i tag `prompt:…`
 - [ ] 2.5 Eksperyment `npm run evals` ma `metadata` z `model`, `judgeModel`, `prompts` (5 tagów), `indexVersion` i `datasetSha256`
-- [ ] 2.6 Opis zadania 11.5 uwzględnia ustalenia z planowania
+- [x] 2.6 Opis zadania 11.5 uwzględnia ustalenia z planowania — `reviews/manual-checks.md`
