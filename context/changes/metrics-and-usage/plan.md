@@ -502,7 +502,7 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Manual
 
-- [ ] 1.3 `npm run dev` z `METRICS_TOKEN`: `/metrics` po `GET /v1/health` pokazuje `route="/v1/health"`; bez nagłówka 401
+- [x] 1.3 `npm run dev` z `METRICS_TOKEN`: `/metrics` po `GET /v1/health` pokazuje `route="/v1/health"`; bez nagłówka 401 — [manual-checks.md](reviews/manual-checks.md)
 
 ### Phase 2: Metryki wywołań modelu w `RunUsageCollector`
 
@@ -520,7 +520,7 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Manual
 
-- [ ] 3.3 Z kluczami i bazą: po pytaniu przez SSE `/metrics` ma `llm_tokens_total` z `provider` i `model`, `agent_turn_duration_seconds_count{agent="support",outcome="final"}`, niezerowe `llm_cost_usd_total` i żadnego identyfikatora tenanta ani rozmowy
+- [x] 3.3 Z kluczami i bazą: po pytaniu przez SSE `/metrics` ma `llm_tokens_total` z `provider` i `model`, `agent_turn_duration_seconds_count{agent="support",outcome="final"}`, niezerowe `llm_cost_usd_total` i żadnego identyfikatora tenanta ani rozmowy — [manual-checks.md](reviews/manual-checks.md)
 
 ### Phase 4: Limit kontekstu RAG
 
@@ -542,5 +542,5 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Manual
 
-- [ ] 5.3 `curl -N` rozmowy pokazuje `event: usage` przed `event: final`; drugie pytanie ma wyższe `historyTokens`
-- [ ] 5.4 Zwrot powyżej limitu: `usage` po `approval_required`; decyzja zwraca JSON z polem `usage`
+- [x] 5.3 `curl -N` rozmowy pokazuje `event: usage` przed `event: final`; drugie pytanie ma wyższe `historyTokens` — [manual-checks.md](reviews/manual-checks.md)
+- [x] 5.4 Zwrot powyżej limitu: `usage` po `approval_required`; decyzja zwraca JSON z polem `usage` — [manual-checks.md](reviews/manual-checks.md)
