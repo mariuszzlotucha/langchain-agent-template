@@ -52,7 +52,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | ID   | Change ID                   | Outcome (user can …)                                                                 | Prerequisites          | PRD refs | Status   |
 | ---- | --------------------------- | ------------------------------------------------------------------------------------ | ---------------------- | -------- | -------- |
 | S-13 | eval-runs                   | zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI            | S-05, S-06, S-08 | MS-12    | done |
-| S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | in-progress |
+| S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | done |
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | ready |
 | S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | proposed |
 | S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | proposed |
@@ -127,7 +127,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** metryki z 11.3 są w „Consumes” breakera (11.10), budżetów (11.11), hybrydy (11.6) i CI (11.21), a port metryk zmieniają też 11.8 i 11.16, więc idą wcześnie; endpoint `/metrics` nie może ujawniać danych tenantów.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-27: LangGraph Studio
 
@@ -385,3 +385,4 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **S-06: osoba z rolą `support:agent` widzi zwrot zaproponowany przez agenta powyżej limitu i może go odrzucić. Zatwierdzić albo zmienić kwotę może tylko osoba z rolą `refund:approve` (ADR 0004). Bieg wznawia się po decyzji, zwrot wykonuje się dokładnie raz, a decyzja trafia do trwałego audytu.** — Archived 2026-12-06 → `context/archive/2026-12-06-refund-with-approval/`. Lesson: —.
 - **S-10: pracownik dostaje odpowiedź mimo chwilowej awarii modelu (ponowienia, opcjonalnie model zapasowy), dane osobowe nie trafiają do modelu, a zbyt częste żądania dostają odmowę.** — Archived 2026-12-06 → `context/archive/2026-12-06-agent-guardrails/`. Lesson: —.
 - **S-13: zespół uruchamia `npm run evals` i widzi wyniki w eksperymentach LangSmith, a PR, który psuje cytowania albo wywołuje `request_refund` w przypadku złośliwym, nie przechodzi joba `evals`.** — Archived 2026-12-06 → `context/archive/2026-12-06-eval-runs/`. Lesson: —.
+- **S-22: zespół czyta `/metrics` z opóźnieniem, kosztem i błędami modelu z etykietą dostawcy i modelu, a pracownik dostaje zdarzenie `usage` w strumieniu rozmowy.** — Archived 2026-12-07 → `context/archive/2026-12-07-metrics-and-usage/`. Lesson: —.
