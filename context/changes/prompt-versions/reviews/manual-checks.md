@@ -31,13 +31,13 @@ Wynik: zgodny z planem.
 
 Nie wykonane. W `.env` pole `LANGSMITH_API_KEY` jest puste, a w środowisku powłoki nie ma tej zmiennej. Bez klucza aplikacja nie wyśle trace'ów i nie da się ich odczytać z LangSmith. `OPENAI_API_KEY` jest w środowisku powłoki, więc po dodaniu klucza LangSmith sprawdzenie da się zrobić.
 
-Do zrobienia po dodaniu klucza: krok 2 z Manual Testing Steps planu.
+Do zrobienia po dodaniu klucza, najpóźniej przy zadaniu 11.16 (decyzja z przeglądu implementacji, F1): krok 2 z Manual Testing Steps planu.
 
 ## 2.5 Metadane eksperymentu `npm run evals`
 
 Nie wykonane, z tego samego powodu: brak `LANGSMITH_API_KEY`.
 
-Do zrobienia po dodaniu klucza: krok 3 z Manual Testing Steps planu.
+Do zrobienia po dodaniu klucza, najpóźniej przy zadaniu 11.16 (decyzja z przeglądu implementacji, F1): krok 3 z Manual Testing Steps planu.
 
 ## 2.6 Opis zadania 11.5 uwzględnia ustalenia z planowania
 
@@ -52,4 +52,4 @@ Porównałem `docs/plan-implementacji/etap-11-uzupelnienia-ogloszenia.md` (zadan
 
 Wynik: zgodny z planem.
 
-Uwaga: zadania 11.8 i 11.13 w tym samym pliku nadal używają nazwy `SUPPORT_BASE_PROMPT`. Plan tej zmiany ich nie obejmuje. Do poprawienia przy tych zadaniach.
+Uwaga: zadania 11.8, 11.13 i 11.23 w tym samym pliku używały nazwy `SUPPORT_BASE_PROMPT`. Poprawione po przeglądzie implementacji (F8).
