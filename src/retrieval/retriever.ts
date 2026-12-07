@@ -1,6 +1,8 @@
 import type { EmbeddingsInterface } from "@langchain/core/embeddings";
 import type { Client } from "langsmith";
 import { traceable } from "langsmith/traceable";
+import type { Logger } from "pino";
+import { describeErrorForLog } from "../observability/redact.js";
 import type { MetricEvent, Metrics } from "../ports/metrics.js";
 import type { RetrievalResult, Retriever } from "../ports/retriever.js";
 import type { VectorIndex } from "../ports/vector-index.js";
@@ -19,6 +21,8 @@ export interface RetrieverDeps {
   tracingClient: Client | null;
   /** Gets one `retrieval` per call: its status and duration, never the query or the tenant. */
   metrics: Metrics;
+  /** Gets `retrieval metric failed` on `warn` when `metrics` throws; without it, nothing is logged. */
+  logger?: Logger;
 }
 
 /**
@@ -69,8 +73,15 @@ export function createRetriever(deps: RetrieverDeps): Retriever {
         mode: "dense",
         durationMs: performance.now() - started,
       });
-    } catch {
-      // The retriever has no logger: a broken metrics sink must not fail the search.
+    } catch (error: unknown) {
+      // A broken metrics sink must not fail the search: the error is only logged, without the
+      // stack and without the query or the tenant.
+      try {
+        const { stack: _stack, ...fields } = describeErrorForLog(error);
+        deps.logger?.warn(fields, "retrieval metric failed");
+      } catch {
+        // A failing logger must not fail the search either.
+      }
     }
   };
 

@@ -54,9 +54,10 @@ export class ConversationsService {
    * logs one `conversation turn`; the earlier 400, 403 and 409 are logged by the exception filter.
    *
    * A turn whose stream opened records `agent_turn` (`final`, `approval_required`, `aborted` for
-   * `RUN_ABORTED`, `error` for any other code) with the time from the request to the first event
-   * other than `error` and `done` (`null` when none was written); a `final` turn also records
-   * `structured_output` and `answer`. An error before `writer.open()` is no turn.
+   * `RUN_ABORTED`, `error` for any other code) with its duration and the time to the first event
+   * other than `error` and `done` (`null` when none was written), both from the start of the
+   * request, before the thread lease; the `conversation turn` log counts from the lease. A `final`
+   * turn also records `structured_output` and `answer`. An error before `writer.open()` is no turn.
    */
   async streamMessage(
     identity: Identity,
@@ -68,6 +69,8 @@ export class ConversationsService {
     const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
     assertRole(identity, ROLES.supportAgent);
     const threadId = threadIds.conversation(identity, conversationId);
+    // The metrics count from the request, the lease included; the log keeps its own `started`.
+    const requestStarted = performance.now();
     const lease = await ports.threadLease.acquire(threadId, env.RUN_TIMEOUT_MS + LEASE_MARGIN_MS);
     if (lease === null) throw new AppError("THREAD_BUSY", "Conversation is busy");
 
@@ -83,7 +86,7 @@ export class ConversationsService {
     let firstEventMs: number | null = null;
     const sendEvent = (event: Parameters<SseWriter["send"]>[0]) => {
       if (writer.closed) return;
-      firstEventMs ??= performance.now() - started;
+      firstEventMs ??= performance.now() - requestStarted;
       writer.send(event);
     };
     try {
@@ -166,7 +169,7 @@ export class ConversationsService {
             type: "agent_turn",
             agent: "support",
             outcome: turnOutcome,
-            durationMs: performance.now() - started,
+            durationMs: performance.now() - requestStarted,
             timeToFirstEventMs: firstEventMs,
           },
         ];

@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PrometheusMetrics } from "../../../src/adapters/prometheus-metrics.js";
+import type { Metrics } from "../../../src/ports/metrics.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 
@@ -116,5 +117,38 @@ describe("GET /metrics", () => {
     const body = await (await scrape(url)).text();
 
     expect(body).not.toContain('route="/metrics"');
+  });
+});
+
+describe("HTTP metrics middleware", () => {
+  let app: TestApp | undefined;
+  const uncaught: unknown[] = [];
+  const onUncaught = (error: unknown) => void uncaught.push(error);
+
+  afterEach(async () => {
+    process.off("uncaughtException", onUncaught);
+    await app?.close();
+    app = undefined;
+  });
+
+  it("serves the request and does not crash the process when the metrics sink throws", async () => {
+    process.on("uncaughtException", onUncaught);
+    let calls = 0;
+    const metrics: Metrics = {
+      record: () => {
+        calls += 1;
+        throw new Error("sink down");
+      },
+    };
+    app = await startTestApp({ core: { metrics } });
+
+    const res = await fetch(`${app.url}/v1/health`);
+
+    expect(res.status).toBe(200);
+    // `close` of the response comes after the body: wait for it and for any exception it throws.
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(0));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(uncaught).toEqual([]);
+    expect((await fetch(`${app.url}/v1/health`)).status).toBe(200);
   });
 });

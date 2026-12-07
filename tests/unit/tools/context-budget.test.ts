@@ -26,8 +26,28 @@ describe("fitToTokenBudget", () => {
     expect(result.items.map((item) => item.id)).toEqual(["a", "b", "c"]);
     expect(result.items[0]).toBe(items[0]);
     expect(result.items[1]).toBe(items[1]);
-    expect(result.items[2]?.text).toBe(`${"c".repeat(800)} […]`);
-    expect(estimateTokens(result.items[2]?.text.replace(" […]", "") ?? "")).toBe(200);
+    // 200 tokens left: 199 of text (796 characters) and 1 of the mark.
+    expect(result.items[2]?.text).toBe(`${"c".repeat(796)} […]`);
+    expect(estimateTokens(result.items[2]?.text ?? "")).toBeLessThanOrEqual(200);
+  });
+
+  it("keeps the shortened item with its mark within the tokens left", () => {
+    for (const maxTokens of [850, 901, 1000, 1137]) {
+      const left = maxTokens - 800;
+      const result = fitToTokenBudget(items, maxTokens);
+      expect(estimateTokens(result.items[2]?.text ?? "")).toBeLessThanOrEqual(left);
+    }
+  });
+
+  it("does not split an emoji at the cut", () => {
+    // 99 tokens of text fit before the mark: the cut at 396 falls inside the emoji at 395-396.
+    const text = `${"a".repeat(395)}${"😀".repeat(100)}`;
+    const result = fitToTokenBudget([{ text }], 100);
+    const shortened = result.items[0]?.text ?? "";
+    expect(shortened.endsWith(" […]")).toBe(true);
+    expect(shortened).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    expect(shortened).toBe(`${"a".repeat(395)} […]`);
+    expect(estimateTokens(shortened)).toBeLessThanOrEqual(100);
   });
 
   it("drops the item over the budget when fewer than 50 tokens are left", () => {

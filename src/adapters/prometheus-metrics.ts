@@ -155,4 +155,14 @@ export class PrometheusMetrics implements Metrics {
   async render(): Promise<{ contentType: string; body: string }> {
     return { contentType: this.#registry.contentType, body: await this.#registry.metrics() };
   }
+
+  /**
+   * Empties the registry, so `render` gives nothing and the metrics can be collected. prom-client
+   * 15.1.3 has no API to stop `collectDefaultMetrics`: its `monitorEventLoopDelay` histogram and
+   * GC `PerformanceObserver` are local to the library (`lib/metrics/eventLoopLag.js`, `gc.js`) and
+   * keep running until the process ends. Neither keeps the event loop alive.
+   */
+  close(): void {
+    this.#registry.clear();
+  }
 }

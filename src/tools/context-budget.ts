@@ -9,7 +9,8 @@ const CUT_MARK = " […]";
 
 /**
  * Keeps `items` in order while their estimated tokens fit in `maxTokens`. The first item that does
- * not fit is shortened to the tokens left (with `" […]"`) when at least 50 are left, otherwise
+ * not fit is shortened to the tokens left, `" […]"` included and never inside a surrogate pair,
+ * when at least 50 are left, otherwise
  * dropped; every item after it is dropped. `truncated`: anything was shortened or dropped.
  */
 export function fitToTokenBudget<T extends { text: string }>(
@@ -27,7 +28,12 @@ export function fitToTokenBudget<T extends { text: string }>(
     }
     const left = maxTokens - used;
     if (left >= MIN_SHORTENED_TOKENS) {
-      kept.push({ ...item, text: `${item.text.slice(0, left * 4)}${CUT_MARK}` });
+      // The mark counts too, so the shortened item stays within `left`.
+      let end = (left - estimateTokens(CUT_MARK)) * 4;
+      // Never end on the high half of a surrogate pair (e.g. an emoji): step back before it.
+      const last = item.text.charCodeAt(end - 1);
+      if (last >= 0xd800 && last <= 0xdbff) end -= 1;
+      kept.push({ ...item, text: `${item.text.slice(0, end)}${CUT_MARK}` });
     }
     return { items: kept, truncated: true };
   }

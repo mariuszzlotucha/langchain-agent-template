@@ -20,7 +20,7 @@ function routeLabel(req: Request): string {
 /**
  * Records `http_request` for every request until the response closes (sent, failed or the client
  * went away). Registered before the routes, so it sees each one; `req.route` is read on close,
- * after routing has set it.
+ * after routing has set it. A sink that throws loses the measurement and never fails the request.
  */
 export function httpMetricsMiddleware(metrics: Metrics): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
@@ -28,13 +28,18 @@ export function httpMetricsMiddleware(metrics: Metrics): RequestHandler {
     res.on("close", () => {
       const route = routeLabel(req);
       if (route === METRICS_ROUTE) return;
-      metrics.record({
-        type: "http_request",
-        method: req.method,
-        route,
-        statusCode: res.statusCode,
-        durationMs: performance.now() - start,
-      });
+      try {
+        metrics.record({
+          type: "http_request",
+          method: req.method,
+          route,
+          statusCode: res.statusCode,
+          durationMs: performance.now() - start,
+        });
+      } catch {
+        // A throw in an EventEmitter listener is an uncaught exception that ends the process. The
+        // response is already sent, so a broken metrics sink only loses this one measurement.
+      }
     });
     next();
   };

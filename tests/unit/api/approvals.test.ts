@@ -335,6 +335,54 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     expect(metrics.events.slice(before).some((e) => e.type === "agent_turn")).toBe(false);
   });
 
+  it("records no turn for an edit HITL refuses on resume", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+    const before = metrics.events.length;
+
+    const res = await decide(
+      interruptId,
+      { type: "edit", args: { reason: "abc" } },
+      "key-metrics-3",
+    );
+
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("INVALID_DECISION");
+    expect(metrics.events.slice(before).some((e) => e.type === "agent_turn")).toBe(false);
+  });
+
+  it("records an expired decision with the outcome of its resume: final with its answer", async () => {
+    const metrics = new RecordingMetrics();
+    const clock = new FixedClock(new Date());
+    await start({ metrics, clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    model.respondWithTools([answerCall("Sprawa wymaga ręcznej weryfikacji.")]);
+    const before = metrics.events.length;
+
+    const res = await decide(interruptId, { type: "approve" }, "key-metrics-4");
+
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("APPROVAL_EXPIRED");
+    const events = metrics.events.slice(before);
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "final",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: null,
+      },
+    ]);
+    expect(events).toContainEqual({
+      type: "structured_output",
+      agent: "support",
+      outcome: "valid_first_try",
+    });
+    expect(events).toContainEqual({ type: "answer", agent: "support", needsHuman: false });
+  });
+
   it("answers 403 to approve without refund:approve and keeps the approval waiting", async () => {
     await start();
     const interruptId = await proposeRefund();

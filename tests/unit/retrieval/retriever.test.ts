@@ -1,5 +1,6 @@
 import type { Client } from "langsmith";
 import { describe, expect, it, vi } from "vitest";
+import { createLogger } from "../../../src/observability/logger.js";
 import type { Metrics } from "../../../src/ports/metrics.js";
 import type { ScoredChunk } from "../../../src/ports/vector-index.js";
 import { createRetriever } from "../../../src/retrieval/retriever.js";
@@ -151,6 +152,37 @@ describe("createRetriever metrics", () => {
       metrics,
     ).retrieve("q", { tenantId: "t1" });
     expect(out.status).toBe("ok");
+  });
+
+  it("logs a failing metrics sink at warn without the stack and still returns the result", async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const logger = createLogger(
+      { LOG_LEVEL: "info" },
+      { write: (line: string) => void lines.push(JSON.parse(line)) },
+    );
+    const retriever = createRetriever({
+      vectorIndex: new StaticVectorIndex([chunk("zwroty.md#1", 0.9)]),
+      embeddings: new CountingEmbeddings(),
+      minScore: 0.3,
+      topK: 3,
+      tracingClient: null,
+      metrics: {
+        record: () => {
+          throw new Error("sink down");
+        },
+      },
+      logger,
+    });
+
+    const out = await retriever.retrieve("tajne pytanie", { tenantId: "t1" });
+
+    expect(out.status).toBe("ok");
+    const warnings = lines.filter((line) => line.msg === "retrieval metric failed");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ level: 40, message: "sink down" });
+    expect(warnings[0]).not.toHaveProperty("stack");
+    expect(JSON.stringify(warnings[0])).not.toContain("tajne pytanie");
+    expect(JSON.stringify(warnings[0])).not.toContain("t1");
   });
 });
 

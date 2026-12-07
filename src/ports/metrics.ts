@@ -1,4 +1,9 @@
-import type { ModelUsage } from "../observability/model-prices.js";
+/** Token counts of one model call. `cacheReadTokens` are part of `inputTokens`. */
+export interface ModelUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+}
 
 /** How an agent turn ended. `aborted` is only `RUN_ABORTED`; a timeout is `error`. */
 export type TurnOutcome = "final" | "approval_required" | "error" | "aborted";
@@ -39,9 +44,11 @@ export type MetricEvent =
 
 /**
  * Metrics sink of the core. `render` gives the scrape body of `GET /metrics`; a sink without it
- * (e.g. a test fake) makes the endpoint answer 404.
+ * (e.g. a test fake) makes the endpoint answer 404. `close` releases what the sink holds; the core
+ * calls it only for the sink it created itself, never for an override.
  */
 export interface Metrics {
   record(event: MetricEvent): void;
   render?(): Promise<{ contentType: string; body: string }>;
+  close?(): Promise<void> | void;
 }

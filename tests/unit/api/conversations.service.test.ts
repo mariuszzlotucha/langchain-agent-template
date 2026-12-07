@@ -227,6 +227,42 @@ describe("ConversationsService.streamMessage", () => {
     expect(lines.filter((line) => line.msg === "conversation turn")).toHaveLength(1);
   });
 
+  it("times the turn metric from before the thread lease, the log from after it", async () => {
+    const { logger, lines } = memoryLogger();
+    const metrics = new RecordingMetrics();
+    const LEASE_DELAY_MS = 300;
+    const threadLease: ThreadLease = {
+      acquire: async () => {
+        await new Promise((resolve) => setTimeout(resolve, LEASE_DELAY_MS));
+        return { release: async () => {} };
+      },
+    };
+    const core = await createCore(testEnv(), {
+      logger,
+      threadLease,
+      models: { agent: fakeModel() },
+      metrics,
+    });
+    cores.push(core);
+    const service = new ConversationsService(
+      { ...core, conversationAgent: waitingAgent().agent },
+      new ActiveRuns(),
+    );
+    const target = new FakeTarget();
+    const run = service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+    await runStarted(target);
+    target.emit("close");
+    await run;
+
+    const [turn] = metrics.events.filter((e) => e.type === "agent_turn");
+    expect(turn?.type === "agent_turn" && turn.durationMs).toBeGreaterThanOrEqual(LEASE_DELAY_MS);
+    expect(turn?.type === "agent_turn" && turn.timeToFirstEventMs).toBeGreaterThanOrEqual(
+      LEASE_DELAY_MS,
+    );
+    const [logged] = lines.filter((line) => line.msg === "conversation turn");
+    expect(logged?.durationMs).toBeLessThan(LEASE_DELAY_MS);
+  });
+
   it("clears the run timeout timer when the run ends early", async () => {
     const runTimeoutMs = 987_654;
     const { service } = await setup({ RUN_TIMEOUT_MS: runTimeoutMs });

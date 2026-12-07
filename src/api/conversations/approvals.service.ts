@@ -145,7 +145,10 @@ export class ApprovalsService {
    * A decision that reached the resume records `agent_turn` with `timeToFirstEventMs: null` (the
    * response is JSON): `final` for `completed`, `approval_required` for `awaiting_approval`,
    * `aborted` for `RUN_ABORTED`, `error` for any other code. `completed` also records
-   * `structured_output` and `answer`. Both responses carry `usage`, the token use of the resume.
+   * `structured_output` and `answer`. Two exceptions (ustalenie 102): edited arguments HITL
+   * refuses on resume (`INVALID_DECISION`) record no turn, and `APPROVAL_EXPIRED` after a resume
+   * that ran records the outcome of that resume, `final` with `structured_output` and `answer` or
+   * `approval_required`. Both responses carry `usage`, the token use of the resume.
    */
   async decide(
     identity: Identity,
@@ -212,6 +215,8 @@ export class ApprovalsService {
     let auditExtra: DecisionAuditExtra = editedArgs === undefined ? {} : { editedArgs };
     let outcome = "unknown";
     let resumeStarted = false;
+    // HITL refused the edited arguments on resume: a client error, not a turn of the agent.
+    let refusedOnResume = false;
     let turnOutcome: TurnOutcome = "error";
     let answered: { final: FinalAnswer; structuredOutput: StructuredOutputOutcome } | undefined;
     try {
@@ -244,6 +249,7 @@ export class ApprovalsService {
         );
       } catch (error: unknown) {
         if (isInvalidDecision(error)) {
+          refusedOnResume = true;
           auditOutcome = "invalid";
           // Names only: the refused values are not kept in the audit.
           auditExtra = { rejectedArgs: refusedArgNames(error) };
@@ -252,10 +258,20 @@ export class ApprovalsService {
         }
         throw runTimeoutError(signal, error);
       }
+      const waiting = toPendingApprovals(result.__interrupt__ ?? []);
       if (expired) {
+        // The forced rejection ran: the turn gets the outcome of that resume (ustalenie 102).
+        if (waiting.length > 0) {
+          turnOutcome = "approval_required";
+        } else {
+          turnOutcome = "final";
+          answered = {
+            final: finalizeSupportAnswer(result),
+            structuredOutput: structuredOutputOutcome(result.messages, SUPPORT_ANSWER_TOOL),
+          };
+        }
         throw new AppError("APPROVAL_EXPIRED", "Approval expired; the call was rejected");
       }
-      const waiting = toPendingApprovals(result.__interrupt__ ?? []);
       const turnUsage = toTurnUsage(collector.close(), env.CONTEXT_BUDGET_TOKENS);
       const response: ApprovalResult =
         waiting.length > 0
@@ -279,7 +295,11 @@ export class ApprovalsService {
     } catch (error: unknown) {
       const { code } = toAppError(error);
       outcome = code;
-      turnOutcome = failedTurnOutcome(code);
+      // `APPROVAL_EXPIRED` keeps the outcome of its resume, set above.
+      if (code !== "APPROVAL_EXPIRED") {
+        turnOutcome = failedTurnOutcome(code);
+        answered = undefined;
+      }
       // `APPROVAL_EXPIRED` comes after a resume that ran: the entry stays `expired` without a code.
       if (code !== "INVALID_DECISION" && code !== "APPROVAL_EXPIRED") {
         auditExtra = { ...auditExtra, errorCode: code };
@@ -296,7 +316,7 @@ export class ApprovalsService {
       // Only a decision that reached the resume: a check under the lease that found nothing is
       // `NO_PENDING_APPROVAL` without an entry.
       if (resumed !== undefined) await audit(auditOutcome, resumed, auditExtra);
-      if (resumeStarted) {
+      if (resumeStarted && !refusedOnResume) {
         const events: MetricEvent[] = [
           {
             type: "agent_turn",

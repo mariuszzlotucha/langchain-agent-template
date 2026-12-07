@@ -248,6 +248,7 @@ export function buildEmbeddings(env: Env): EmbeddingsInterface {
 interface OwnedResources {
   pool: pg.Pool | null;
   store: BaseStore | null;
+  metrics: Metrics | null;
 }
 
 /** Ports and persistence for `env.PERSISTENCE`; each override replaces its default. */
@@ -258,6 +259,7 @@ async function createPersistence(
 ): Promise<{ ports: CorePorts; persistence: CorePersistence; owned: OwnedResources }> {
   const clock = overrides.clock ?? systemClock;
   const metrics = overrides.metrics ?? new PrometheusMetrics();
+  const ownedMetrics = overrides.metrics === undefined ? metrics : null;
   if (env.PERSISTENCE === "memory") {
     return {
       ports: {
@@ -273,7 +275,7 @@ async function createPersistence(
         checkpointer: overrides.checkpointer ?? new MemorySaver(),
         store: overrides.store ?? new InMemoryStore(),
       },
-      owned: { pool: null, store: null },
+      owned: { pool: null, store: null, metrics: ownedMetrics },
     };
   }
   // loadEnv requires DATABASE_URL with PERSISTENCE=postgres; Env still types it as optional.
@@ -326,7 +328,7 @@ async function createPersistence(
       checkpointer: overrides.checkpointer ?? createPostgresCheckpointer(pool),
       store,
     },
-    owned: { pool, store: ownedStore },
+    owned: { pool, store: ownedStore, metrics: ownedMetrics },
   };
 }
 
@@ -407,6 +409,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       topK: env.RETRIEVAL_TOP_K,
       tracingClient: tracing.client,
       metrics: ports.metrics,
+      logger,
     });
     supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever });
     conversationAgent = createSupportAgent({
@@ -493,6 +496,14 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
         } catch (error: unknown) {
           const { stack: _stack, ...fields } = describeErrorForLog(error);
           logger.warn(fields, "pool end failed");
+        }
+      }
+      if (owned.metrics !== null) {
+        try {
+          await owned.metrics.close?.();
+        } catch (error: unknown) {
+          const { stack: _stack, ...fields } = describeErrorForLog(error);
+          logger.warn(fields, "metrics close failed");
         }
       }
       logger.info({ missingUsageTotal: usage.missingUsageTotal }, "core closed");

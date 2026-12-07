@@ -48,6 +48,15 @@ describe("PrometheusMetrics", () => {
     expect(body).toContain("process_cpu_user_seconds_total");
   });
 
+  it("renders nothing after close", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({ type: "answer", agent: "support", needsHuman: false });
+
+    metrics.close();
+
+    expect((await metrics.render()).body.trim()).toBe("");
+  });
+
   it("keeps a separate registry per instance", async () => {
     const first = new PrometheusMetrics();
     const second = new PrometheusMetrics();
