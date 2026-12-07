@@ -309,9 +309,9 @@ Bez migracji danych. Biegi sprzed zmiany nie mają `promptVersion`, więc filtr 
 
 #### Automated
 
-- [x] 2.1 Nowe i zmienione testy najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/agents/run-config.test.ts tests/unit/graphs/triage-run-config.test.ts`
-- [x] 2.2 Bramka: `npm run typecheck && npm run lint && npm test`
-- [x] 2.3 `npm run test:integration` przechodzi
+- [x] 2.1 Nowe i zmienione testy najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/agents/run-config.test.ts tests/unit/graphs/triage-run-config.test.ts` — e298344
+- [x] 2.2 Bramka: `npm run typecheck && npm run lint && npm test` — e298344
+- [x] 2.3 `npm run test:integration` przechodzi — e298344
 
 #### Manual
 
