@@ -152,7 +152,13 @@ export class TriageService {
     if (lease === null) throw new AppError("THREAD_BUSY", "Ticket triage is busy");
 
     const started = performance.now();
-    const collector = new RunUsageCollector({ usage, spec: env.MODEL, requestId, logger });
+    const collector = new RunUsageCollector({
+      usage,
+      spec: env.MODEL,
+      requestId,
+      logger,
+      metrics: ports.metrics,
+    });
     const controller = new AbortController();
     const unregister = this.activeRuns.register(controller);
     // Own timer instead of `AbortSignal.timeout`, so `finally` can clear it when the run ends early.

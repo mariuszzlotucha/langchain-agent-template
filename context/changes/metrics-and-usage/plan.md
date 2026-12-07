@@ -497,8 +497,8 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Automated
 
-- [x] 1.1 Testy adaptera, `/metrics`, porównania i architektury przechodzą: `npm test -- tests/unit/adapters tests/unit/api/metrics.test.ts tests/unit/architecture.test.ts`
-- [x] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy adaptera, `/metrics`, porównania i architektury przechodzą: `npm test -- tests/unit/adapters tests/unit/api/metrics.test.ts tests/unit/architecture.test.ts` — 8a2567d
+- [x] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — 8a2567d
 
 #### Manual
 
@@ -508,8 +508,8 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Automated
 
-- [ ] 2.1 Testy collectora i adaptera przechodzą: `npm test -- tests/unit/observability tests/unit/adapters`
-- [ ] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy collectora i adaptera przechodzą: `npm test -- tests/unit/observability tests/unit/adapters`
+- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 3: Metryki tur i retrievalu
 

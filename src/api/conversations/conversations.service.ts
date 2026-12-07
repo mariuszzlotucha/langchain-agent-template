@@ -98,6 +98,7 @@ export class ConversationsService {
             usage,
             callbacks: tracing.callbacks,
             logger,
+            metrics: ports.metrics,
           },
           message,
           {

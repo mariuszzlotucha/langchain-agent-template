@@ -6,10 +6,12 @@ import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.
 import { threadIds } from "../../../src/memory/thread-id.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 import { parseSse } from "../../support/sse.js";
+import { testEnv } from "../../support/test-env.js";
 import { TEST_IDENTITY } from "../../support/test-identity.js";
 
 const MAX_INPUT_CHARS = 200;
@@ -39,6 +41,7 @@ const lastUserTexts = (model: FakeBuiltModel) =>
 describe("POST /v1/conversations/:conversationId/messages", () => {
   let app: TestApp;
   let model: FakeBuiltModel;
+  const metrics = new RecordingMetrics();
 
   const post = (
     conversationId: string,
@@ -59,6 +62,7 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
         models: { agent: model, utility: fakeModel() },
         embeddings: new CountingEmbeddings(),
         vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
+        metrics,
       },
     });
   });
@@ -115,6 +119,19 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     expect(final.citations[0]).toMatchObject({ id: "S1", sourceId: "zwroty.md" });
     expect(final.warnings).toEqual([]);
     expect(text).not.toContain("Masz 14 dni na zwrot towaru");
+  });
+
+  it("records a model_call per model call with the provider and model of MODEL", async () => {
+    const [provider, modelName] = testEnv().MODEL.split(/:(.*)/s);
+    const before = metrics.events.length;
+    answerAfterTicket(model, "ok");
+    const res = await post("c-metrics", { message: "Status T-1001?" });
+    await res.text();
+    const modelCalls = metrics.events.slice(before).filter((e) => e.type === "model_call");
+    expect(modelCalls).toHaveLength(2);
+    for (const call of modelCalls) {
+      expect(call).toMatchObject({ provider, model: modelName, outcome: "ok" });
+    }
   });
 
   it("frees the lease of the conversation after the run", async () => {

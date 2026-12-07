@@ -4,6 +4,7 @@ import type { Logger } from "pino";
 import { runTimeoutError, toAppError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
+import type { Metrics } from "../../ports/metrics.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
 import { buildSupportRunConfig } from "./run-config.js";
@@ -20,6 +21,8 @@ export interface AskSupportAgentDeps {
   callbacks: BaseCallbackHandler[];
   /** Gets `chat run failed` and `late model usage`. */
   logger: Logger;
+  /** `core.ports.metrics`: one `model_call` per model call of the turn. */
+  metrics: Metrics;
 }
 
 export interface AskSupportAgentOptions {
@@ -58,6 +61,7 @@ export async function askSupportAgent(
     fallbackSpec: deps.fallbackSpec,
     requestId,
     logger: deps.logger,
+    metrics: deps.metrics,
   });
   let state: Awaited<ReturnType<SupportAgent["invoke"]>>;
   try {

@@ -12,7 +12,7 @@ export class ChatService {
 
   /** Errors reach `AppExceptionFilter` unwrapped; `RUN_TIMEOUT_MS` aborts the whole run. */
   async reply(message: string, identity: Identity, requestId: string): Promise<ChatResponse> {
-    const { env, logger, supportAgent, tracing, usage } = this.core;
+    const { env, logger, supportAgent, tracing, usage, ports } = this.core;
     const started = performance.now();
     const result = await askSupportAgent(
       {
@@ -22,6 +22,7 @@ export class ChatService {
         usage,
         callbacks: tracing.callbacks,
         logger,
+        metrics: ports.metrics,
       },
       message,
       {

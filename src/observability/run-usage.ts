@@ -3,6 +3,7 @@ import type { Serialized } from "@langchain/core/load/serializable";
 import { AIMessage, type BaseMessage } from "@langchain/core/messages";
 import type { LLMResult } from "@langchain/core/outputs";
 import type { Logger } from "pino";
+import type { MetricEvent, Metrics } from "../ports/metrics.js";
 import type { ModelReply, ModelUsage, UsageRecorder } from "./model-usage.js";
 import { describeErrorForLog } from "./redact.js";
 
@@ -29,6 +30,16 @@ export interface RunUsageCollectorDeps {
   fallbackSpec?: string | null | undefined;
   requestId: string;
   logger: Logger;
+  /** Gets one `model_call` per model call, also for a call that ends after `close()`. */
+  metrics: Metrics;
+  /** Clock of the call durations, in ms. Default: `performance.now`. */
+  nowMs?: () => number;
+}
+
+/** What `handleChatModelStart` keeps per run id until the run's end or error. */
+interface RunStart {
+  spec: string;
+  startedMs: number;
 }
 
 /**
@@ -49,6 +60,10 @@ export interface RunUsageCollectorDeps {
  * have the same model name (e.g. one model from two providers), `spec` wins: the cost is then
  * wrong only if the two providers price it differently. A model called inside a tool still gets
  * `spec`.
+ *
+ * Every call, also one after `close()` (it is a real cost), goes to `metrics` as one `model_call`
+ * labelled with the provider and model of the same spec. A failing metrics sink is logged as
+ * `model call metric failed` and never fails the model call.
  */
 export class RunUsageCollector extends BaseCallbackHandler {
   name = "run_usage_collector";
@@ -59,12 +74,14 @@ export class RunUsageCollector extends BaseCallbackHandler {
   #modelCalls = 0;
   #failedModelCalls = 0;
   #closed: RunTotals | null = null;
-  /** Spec of each chat model run between its start and its end or error. */
-  readonly #runSpecs = new Map<string, string>();
+  /** Spec and start time of each chat model run between its start and its end or error. */
+  readonly #runs = new Map<string, RunStart>();
+  readonly #nowMs: () => number;
 
   constructor(deps: RunUsageCollectorDeps) {
     super({ _awaitHandler: true });
     this.#deps = deps;
+    this.#nowMs = deps.nowMs ?? (() => performance.now());
   }
 
   override handleChatModelStart(
@@ -76,17 +93,30 @@ export class RunUsageCollector extends BaseCallbackHandler {
     _tags?: string[],
     metadata?: Record<string, unknown>,
   ): void {
+    this.#runs.set(runId, {
+      spec: this.#specOf(metadata?.ls_model_name),
+      startedMs: this.#nowMs(),
+    });
+  }
+
+  /** The fallback spec when `modelName` is the fallback's model only; otherwise `spec`. */
+  #specOf(modelName: unknown): string {
     const { spec, fallbackSpec } = this.#deps;
-    if (fallbackSpec === null || fallbackSpec === undefined) return;
-    const modelName = metadata?.ls_model_name;
-    if (modelName === undefined || modelName === modelPart(spec)) return;
-    if (modelName === modelPart(fallbackSpec)) this.#runSpecs.set(runId, fallbackSpec);
+    if (fallbackSpec === null || fallbackSpec === undefined) return spec;
+    if (modelName === undefined || modelName === modelPart(spec)) return spec;
+    return modelName === modelPart(fallbackSpec) ? fallbackSpec : spec;
   }
 
   override handleLLMEnd(output: LLMResult, runId: string): void {
     const { usage, requestId, logger } = this.#deps;
-    const spec = this.#takeSpec(runId);
+    const { spec, durationMs } = this.#takeRun(runId);
     const recorded = usage.record(spec, modelReply(output), requestId);
+    this.#recordMetric(spec, {
+      outcome: "ok",
+      durationMs,
+      usage: recorded.usage,
+      costUsd: recorded.costUsd,
+    });
     if (this.#closed !== null) {
       logger.warn(
         { requestId, model: spec, usage: recorded.usage, costUsd: recorded.costUsd },
@@ -109,7 +139,8 @@ export class RunUsageCollector extends BaseCallbackHandler {
    * (503, timeout) is usually not billed and leaves the cost of the other calls as it is.
    */
   override handleLLMError(error: unknown, runId: string): void {
-    const spec = this.#takeSpec(runId);
+    const { spec, durationMs } = this.#takeRun(runId);
+    this.#recordMetric(spec, { outcome: "error", durationMs, usage: null, costUsd: null });
     if (this.#closed !== null) {
       const { requestId, logger } = this.#deps;
       const { stack: _stack, ...fields } = describeErrorForLog(error);
@@ -121,11 +152,41 @@ export class RunUsageCollector extends BaseCallbackHandler {
     if (carriesUsage(error)) this.#costUsd = null;
   }
 
-  /** Spec of the run (the fallback's or `spec`); forgets the run. */
-  #takeSpec(runId: string): string {
-    const spec = this.#runSpecs.get(runId) ?? this.#deps.spec;
-    this.#runSpecs.delete(runId);
-    return spec;
+  /**
+   * Spec of the run (the fallback's or `spec`) and its duration (0 without a known start); forgets
+   * the run.
+   */
+  #takeRun(runId: string): { spec: string; durationMs: number } {
+    const run = this.#runs.get(runId);
+    this.#runs.delete(runId);
+    if (run === undefined) return { spec: this.#deps.spec, durationMs: 0 };
+    return { spec: run.spec, durationMs: this.#nowMs() - run.startedMs };
+  }
+
+  /** One `model_call`; a throwing sink is logged on `warn` and never fails the model call. */
+  #recordMetric(
+    spec: string,
+    call: Pick<
+      Extract<MetricEvent, { type: "model_call" }>,
+      "outcome" | "durationMs" | "usage" | "costUsd"
+    >,
+  ): void {
+    try {
+      this.#deps.metrics.record({
+        type: "model_call",
+        provider: providerPart(spec),
+        model: modelPart(spec),
+        ...call,
+      });
+    } catch (error: unknown) {
+      try {
+        const { requestId, logger } = this.#deps;
+        const { stack: _stack, ...fields } = describeErrorForLog(error);
+        logger.warn({ requestId, model: spec, ...fields }, "model call metric failed");
+      } catch {
+        // A failing logger must not fail the model call either.
+      }
+    }
   }
 
   /** Fixes and returns the totals; later calls return the same totals. */
@@ -158,6 +219,11 @@ function carriesUsage(error: unknown): boolean {
     (typeof usage === "object" && usage !== null) ||
     (typeof usage_metadata === "object" && usage_metadata !== null)
   );
+}
+
+/** `<provider>` of `<provider>:<model>`. */
+function providerPart(spec: string): string {
+  return spec.slice(0, Math.max(0, spec.indexOf(":")));
 }
 
 /** `<model>` of `<provider>:<model>`; the model part may itself contain `:`. */

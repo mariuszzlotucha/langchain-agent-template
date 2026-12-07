@@ -58,6 +58,7 @@ export async function streamSupportAgent(
     fallbackSpec: deps.fallbackSpec,
     requestId,
     logger: deps.logger,
+    metrics: deps.metrics,
   });
   const messages: BaseMessage[] = [];
   let structuredResponse: SupportAnswer | undefined;

@@ -58,4 +58,68 @@ describe("PrometheusMetrics", () => {
     );
     expect((await second.render()).body).not.toContain('needs_human="false"');
   });
+
+  it("counts the tokens and the cost of a model call per provider, model and kind", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({
+      type: "model_call",
+      provider: "openai",
+      model: "m",
+      outcome: "ok",
+      durationMs: 250,
+      usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 50 },
+      costUsd: 0.5,
+    });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('llm_tokens_total{provider="openai",model="m",kind="input"} 100');
+    expect(body).toContain('llm_tokens_total{provider="openai",model="m",kind="output"} 20');
+    expect(body).toContain('llm_tokens_total{provider="openai",model="m",kind="cache_read"} 50');
+    expect(body).toContain('llm_cost_usd_total{provider="openai",model="m"} 0.5');
+    expect(body).toContain(
+      'llm_call_duration_seconds_count{provider="openai",model="m",outcome="ok"} 1',
+    );
+    expect(body).not.toContain("llm_price_missing_total{");
+    expect(body).not.toContain("llm_usage_missing_total{");
+  });
+
+  it("counts a model call with usage but without a price in llm_price_missing_total", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({
+      type: "model_call",
+      provider: "openai",
+      model: "unknown",
+      outcome: "ok",
+      durationMs: 10,
+      usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 0 },
+      costUsd: null,
+    });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('llm_price_missing_total{provider="openai",model="unknown"} 1');
+    expect(body).not.toContain("llm_cost_usd_total{");
+  });
+
+  it("counts a successful call without usage_metadata in llm_usage_missing_total", async () => {
+    const metrics = new PrometheusMetrics();
+    const call = {
+      type: "model_call",
+      provider: "openai",
+      model: "m",
+      durationMs: 10,
+      usage: null,
+      costUsd: null,
+    } as const;
+    metrics.record({ ...call, outcome: "ok" });
+    metrics.record({ ...call, outcome: "error" });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('llm_usage_missing_total{provider="openai",model="m"} 1');
+    expect(body).toContain(
+      'llm_call_duration_seconds_count{provider="openai",model="m",outcome="error"} 1',
+    );
+  });
 });

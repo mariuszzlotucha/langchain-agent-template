@@ -5,6 +5,8 @@ import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { RunUsageCollector } from "../../../src/observability/run-usage.js";
+import type { Metrics } from "../../../src/ports/metrics.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 
 const prices: ModelPriceTable = {
   asOf: "2026-12-05",
@@ -25,17 +27,35 @@ function memoryLogger() {
   return { logger, lines };
 }
 
-function setup(spec = "openai:m", fallbackSpec: string | null = null) {
+/** Test clock: `advance(ms)` moves the time `nowMs` returns. */
+function testClock() {
+  let now = 1_000;
+  return {
+    nowMs: () => now,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+function setup(
+  spec = "openai:m",
+  fallbackSpec: string | null = null,
+  metrics: Metrics = new RecordingMetrics(),
+) {
   const { logger, lines } = memoryLogger();
   const usage = createUsageRecorder({ logger, prices });
+  const clock = testClock();
   const collector = new RunUsageCollector({
     usage,
     spec,
     fallbackSpec,
     requestId: "req-1",
     logger,
+    metrics,
+    nowMs: clock.nowMs,
   });
-  return { collector, usage, lines };
+  return { collector, usage, lines, metrics, clock };
 }
 
 /** `handleChatModelStart` of a run whose model reports `ls_model_name`. */
@@ -51,7 +71,7 @@ const startRun = (collector: RunUsageCollector, runId: string, modelName: string
   );
 
 /** What `handleLLMEnd` gets from one chat model call. */
-const llmResult = (usage?: { input: number; output: number }): LLMResult => ({
+const llmResult = (usage?: { input: number; output: number; cacheRead?: number }): LLMResult => ({
   generations: [
     [
       {
@@ -64,6 +84,9 @@ const llmResult = (usage?: { input: number; output: number }): LLMResult => ({
                   input_tokens: usage.input,
                   output_tokens: usage.output,
                   total_tokens: usage.input + usage.output,
+                  ...(usage.cacheRead !== undefined
+                    ? { input_token_details: { cache_read: usage.cacheRead } }
+                    : {}),
                 },
               }
             : {}),
@@ -256,5 +279,94 @@ describe("RunUsageCollector", () => {
       message: "provider failed for [EMAIL]",
     });
     expect(late[0]).not.toHaveProperty("stack");
+  });
+
+  describe("model_call metrics", () => {
+    const modelCalls = (metrics: Metrics) =>
+      (metrics as RecordingMetrics).events.filter((event) => event.type === "model_call");
+
+    it("records a model_call with the spec labels, the duration, the usage and the cost", () => {
+      const { collector, metrics, clock } = setup();
+      startRun(collector, "run-1", "m");
+      clock.advance(250);
+      collector.handleLLMEnd(llmResult({ input: 100, output: 20, cacheRead: 50 }), "run-1");
+      expect(modelCalls(metrics)).toEqual([
+        {
+          type: "model_call",
+          provider: "openai",
+          model: "m",
+          outcome: "ok",
+          durationMs: 250,
+          usage: { inputTokens: 100, outputTokens: 20, cacheReadTokens: 50 },
+          costUsd: expect.any(Number),
+        },
+      ]);
+      expect(modelCalls(metrics)[0]?.costUsd).toBeCloseTo(
+        (50 * 0.4 + 50 * 0.1 + 20 * 1.6) / 1_000_000,
+        12,
+      );
+    });
+
+    it("gives a duration of 0 when the start of the run is unknown", () => {
+      const { collector, metrics, clock } = setup();
+      clock.advance(250);
+      collector.handleLLMEnd(llmResult({ input: 100, output: 20 }), "run-1");
+      expect(modelCalls(metrics)[0]).toMatchObject({ durationMs: 0 });
+    });
+
+    it("labels a call of the fallback model with the fallback spec", () => {
+      const { collector, metrics } = setup("openai:m", "anthropic:f");
+      startRun(collector, "run-1", "f");
+      collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+      expect(modelCalls(metrics)[0]).toMatchObject({ provider: "anthropic", model: "f" });
+    });
+
+    it("records a failed call with outcome error and no usage or cost", () => {
+      const { collector, metrics, clock } = setup();
+      startRun(collector, "run-1", "m");
+      clock.advance(40);
+      collector.handleLLMError(new Error("503"), "run-1");
+      expect(modelCalls(metrics)).toEqual([
+        {
+          type: "model_call",
+          provider: "openai",
+          model: "m",
+          outcome: "error",
+          durationMs: 40,
+          usage: null,
+          costUsd: null,
+        },
+      ]);
+    });
+
+    it("records a call that ends after close and keeps the turn totals", () => {
+      const { collector, metrics } = setup();
+      collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+      const totals = collector.close();
+      collector.handleLLMEnd(llmResult({ input: 2_000, output: 300 }), "run-2");
+      collector.handleLLMError(new Error("late failure"), "run-3");
+      expect(collector.close()).toEqual(totals);
+      expect(modelCalls(metrics).map((event) => event.outcome)).toEqual(["ok", "ok", "error"]);
+      expect(modelCalls(metrics)[1]).toMatchObject({
+        usage: { inputTokens: 2_000, outputTokens: 300, cacheReadTokens: 0 },
+      });
+    });
+
+    it("does not throw from the model call when the metrics sink throws, and logs a warning", () => {
+      const failing: Metrics = {
+        record() {
+          throw new Error("sink down");
+        },
+      };
+      const { collector, lines } = setup("openai:m", null, failing);
+      expect(() =>
+        collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1"),
+      ).not.toThrow();
+      expect(() => collector.handleLLMError(new Error("503"), "run-2")).not.toThrow();
+      expect(collector.close()).toMatchObject({ modelCalls: 2, failedModelCalls: 1 });
+      const warnings = lines.filter((line) => line.msg === "model call metric failed");
+      expect(warnings).toHaveLength(2);
+      expect(warnings[0]).toMatchObject({ level: 40, requestId: "req-1", message: "sink down" });
+    });
   });
 });

@@ -182,6 +182,7 @@ export class ApprovalsService {
       fallbackSpec: env.FALLBACK_MODEL ?? null,
       requestId,
       logger,
+      metrics: ports.metrics,
     });
     const controller = new AbortController();
     const unregister = this.activeRuns.register(controller);

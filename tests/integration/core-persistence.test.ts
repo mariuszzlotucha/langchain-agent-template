@@ -9,6 +9,7 @@ import type { Env } from "../../src/config/env.js";
 import { setupDatabase } from "../../src/memory/postgres.js";
 import { threadIds } from "../../src/memory/thread-id.js";
 import { createLogger } from "../../src/observability/logger.js";
+import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { testEnv } from "../support/test-env.js";
 import { TEST_CONTEXT, TEST_IDENTITY } from "../support/test-identity.js";
 import { createTestDatabase } from "./support/postgres.js";
@@ -35,6 +36,7 @@ const turn = (core: Core, threadId: string, message: string) =>
       usage: core.usage,
       callbacks: core.tracing.callbacks,
       logger: core.logger,
+      metrics: new RecordingMetrics(),
     },
     message,
     {

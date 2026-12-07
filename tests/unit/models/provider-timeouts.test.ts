@@ -11,6 +11,7 @@ import { toAppError } from "../../../src/errors/app-error.js";
 import { TimedChatOpenRouter } from "../../../src/models/timed-chat-openrouter.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
 import { TEST_CONTEXT } from "../../support/test-identity.js";
 
@@ -78,11 +79,15 @@ async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<strin
     retriever: staticRetriever(),
   });
   try {
-    await askSupportAgent({ agent, spec: "test:m", usage, callbacks: [], logger }, "Cześć", {
-      signal,
-      recursionLimit: 25,
-      context: TEST_CONTEXT,
-    });
+    await askSupportAgent(
+      { agent, spec: "test:m", usage, callbacks: [], logger, metrics: new RecordingMetrics() },
+      "Cześć",
+      {
+        signal,
+        recursionLimit: 25,
+        context: TEST_CONTEXT,
+      },
+    );
   } catch (error) {
     return toAppError(error).code;
   }

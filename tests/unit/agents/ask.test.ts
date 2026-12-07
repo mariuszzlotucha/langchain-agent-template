@@ -26,6 +26,7 @@ import type { ModelPriceTable } from "../../../src/observability/model-prices.js
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 import { testEnv } from "../../support/test-env.js";
@@ -122,7 +123,17 @@ function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
     retriever: staticRetriever(),
     retryDelays: { initialDelayMs: 1, maxDelayMs: 2 },
   });
-  return { deps: { agent, spec: "openai:m", usage, callbacks: [], logger }, usage };
+  return {
+    deps: {
+      agent,
+      spec: "openai:m",
+      usage,
+      callbacks: [],
+      logger,
+      metrics: new RecordingMetrics(),
+    },
+    usage,
+  };
 }
 
 const opts = (signal: AbortSignal = new AbortController().signal) => ({
@@ -310,7 +321,14 @@ describe("askSupportAgent", () => {
       retriever: staticRetriever(),
     });
     await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [recording], logger: quietLogger },
+      {
+        agent,
+        spec: "openai:m",
+        usage: recorder(),
+        callbacks: [recording],
+        logger: quietLogger,
+        metrics: new RecordingMetrics(),
+      },
       "Status T-1001?",
       opts(),
     );
@@ -384,7 +402,14 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.reject(aborted),
     } as unknown as SupportAgent;
     const error = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [], logger: quietLogger },
+      {
+        agent,
+        spec: "openai:m",
+        usage: recorder(),
+        callbacks: [],
+        logger: quietLogger,
+        metrics: new RecordingMetrics(),
+      },
       "Cześć",
       opts(controller.signal),
     ).catch((e: unknown) => e);
@@ -402,7 +427,14 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.reject(rateLimit),
     } as unknown as SupportAgent;
     const error = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [], logger: quietLogger },
+      {
+        agent,
+        spec: "openai:m",
+        usage: recorder(),
+        callbacks: [],
+        logger: quietLogger,
+        metrics: new RecordingMetrics(),
+      },
       "Cześć",
       opts(controller.signal),
     ).catch((e: unknown) => e);
@@ -414,7 +446,14 @@ describe("askSupportAgent", () => {
       invoke: () => Promise.resolve({ messages: [new HumanMessage("Cześć")] }),
     } as unknown as SupportAgent;
     const result = await askSupportAgent(
-      { agent, spec: "openai:m", usage: recorder(), callbacks: [], logger: quietLogger },
+      {
+        agent,
+        spec: "openai:m",
+        usage: recorder(),
+        callbacks: [],
+        logger: quietLogger,
+        metrics: new RecordingMetrics(),
+      },
       "Cześć",
       opts(),
     );
@@ -625,7 +664,14 @@ describe("askSupportAgent", () => {
       });
       try {
         const turn = await askSupportAgent(
-          { agent: core.supportAgent, spec: "openai:m", usage: recorder(), callbacks: [], logger },
+          {
+            agent: core.supportAgent,
+            spec: "openai:m",
+            usage: recorder(),
+            callbacks: [],
+            logger,
+            metrics: new RecordingMetrics(),
+          },
           "Status T-1001?",
           opts(),
         );
@@ -667,7 +713,14 @@ describe("askSupportAgent", () => {
       });
       try {
         await askSupportAgent(
-          { agent: core.supportAgent, spec: "openai:m", usage: recorder(), callbacks: [], logger },
+          {
+            agent: core.supportAgent,
+            spec: "openai:m",
+            usage: recorder(),
+            callbacks: [],
+            logger,
+            metrics: new RecordingMetrics(),
+          },
           "Status zgłoszenia?",
           opts(),
         );
