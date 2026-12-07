@@ -200,6 +200,7 @@ describe("askSupportAgent", () => {
         needsHuman: false,
         warnings: ["NO_STRUCTURED_RESPONSE"],
       },
+      structuredOutput: "missing",
       usage: null,
       costUsd: null,
       modelCalls: 1,

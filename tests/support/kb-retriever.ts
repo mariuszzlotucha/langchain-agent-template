@@ -3,6 +3,7 @@ import type { ScoredChunk } from "../../src/ports/vector-index.js";
 import type { QueryTransform } from "../../src/retrieval/query-transforms.js";
 import { createRetriever } from "../../src/retrieval/retriever.js";
 import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 
 /**
@@ -20,5 +21,6 @@ export function staticRetriever(
     minScore: 0.3,
     topK: 5,
     tracingClient: null,
+    metrics: new RecordingMetrics(),
   });
 }

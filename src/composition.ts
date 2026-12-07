@@ -404,6 +404,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       minScore: env.RETRIEVAL_MIN_SCORE,
       topK: env.RETRIEVAL_TOP_K,
       tracingClient: tracing.client,
+      metrics: ports.metrics,
     });
     supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever });
     conversationAgent = createSupportAgent({

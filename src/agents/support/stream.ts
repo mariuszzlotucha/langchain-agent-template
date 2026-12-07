@@ -9,7 +9,8 @@ import {
 } from "./ask.js";
 import { finalizeSupportAnswer } from "./finalize.js";
 import { buildSupportRunConfig } from "./run-config.js";
-import type { SupportAnswer } from "./support.schema.js";
+import { SUPPORT_ANSWER_TOOL, type SupportAnswer } from "./support.schema.js";
+import { structuredOutputOutcome } from "./turn-stats.js";
 
 /** One raw element of the agent stream: `[streamMode, data]`. */
 export type SupportStreamChunk = readonly ["updates" | "messages" | "custom", unknown];
@@ -99,7 +100,13 @@ export async function streamSupportAgent(
     throw logFailedRun(deps, requestId, collector, abortError(opts.signal, error));
   }
 
-  return { answer: finalizeSupportAnswer({ messages, structuredResponse }), ...collector.close() };
+  return {
+    answer: finalizeSupportAnswer({ messages, structuredResponse }),
+    // `messages` may repeat the thread (the `model_request` update of a valid answer carries it
+    // all): `structuredOutputOutcome` looks only after the last `HumanMessage`.
+    structuredOutput: structuredOutputOutcome(messages, SUPPORT_ANSWER_TOOL),
+    ...collector.close(),
+  };
 }
 
 /**

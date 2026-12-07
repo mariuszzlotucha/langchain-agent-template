@@ -16,8 +16,10 @@ import {
   redactApprovalForView,
   toPendingApprovals,
 } from "../../agents/support/approvals.js";
-import { finalizeSupportAnswer } from "../../agents/support/finalize.js";
+import { type FinalAnswer, finalizeSupportAnswer } from "../../agents/support/finalize.js";
 import { buildSupportRunConfig } from "../../agents/support/run-config.js";
+import { SUPPORT_ANSWER_TOOL } from "../../agents/support/support.schema.js";
+import { structuredOutputOutcome } from "../../agents/support/turn-stats.js";
 import type { Core } from "../../composition.js";
 import { type Identity, ROLES } from "../../domain/identity.js";
 import { AppError, runTimeoutError, toAppError } from "../../errors/app-error.js";
@@ -25,11 +27,17 @@ import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog, redactText } from "../../observability/redact.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
 import type { AuditDetails, JsonValue } from "../../ports/audit-log.js";
+import type { MetricEvent, StructuredOutputOutcome, TurnOutcome } from "../../ports/metrics.js";
 import { refundIdFor } from "../../tools/request-refund.tool.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import { TOOL_NAMES } from "../../tools/tool-names.js";
 import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
+import {
+  failedTurnOutcome,
+  recordTurnMetrics,
+  supportAnswerEvents,
+} from "../common/metrics/turn-metrics.js";
 import { CORE } from "../tokens.js";
 import type { ApprovalDecisionBody, ApprovalResult } from "./dto.js";
 
@@ -132,6 +140,11 @@ export class ApprovalsService {
    * resume error `applied` with `errorCode` when the `request_refund` call's refund
    * (`refundIdFor`) is on the ticket and `failed` with `errorCode` otherwise. `NO_PENDING_APPROVAL`,
    * `FORBIDDEN`, `THREAD_BUSY` and a body the DTO refuses (400) get none.
+   *
+   * A decision that reached the resume records `agent_turn` with `timeToFirstEventMs: null` (the
+   * response is JSON): `final` for `completed`, `approval_required` for `awaiting_approval`,
+   * `aborted` for `RUN_ABORTED`, `error` for any other code. `completed` also records
+   * `structured_output` and `answer`.
    */
   async decide(
     identity: Identity,
@@ -197,6 +210,9 @@ export class ApprovalsService {
     let auditOutcome: DecisionOutcome = expired ? "expired" : "applied";
     let auditExtra: DecisionAuditExtra = editedArgs === undefined ? {} : { editedArgs };
     let outcome = "unknown";
+    let resumeStarted = false;
+    let turnOutcome: TurnOutcome = "error";
+    let answered: { final: FinalAnswer; structuredOutput: StructuredOutputOutcome } | undefined;
     try {
       resumed = findApproval(
         await getPendingApprovals(conversationAgent, stateConfig),
@@ -214,6 +230,7 @@ export class ApprovalsService {
             : { type: "approve" };
       let result: Awaited<ReturnType<typeof conversationAgent.invoke>>;
       try {
+        resumeStarted = true;
         result = await conversationAgent.invoke(
           new Command({ resume: { [interruptId]: decision } }),
           buildSupportRunConfig({
@@ -243,10 +260,20 @@ export class ApprovalsService {
           ? { status: "awaiting_approval", approvals: waiting.map(redactApprovalForView) }
           : { status: "completed", final: finalizeSupportAnswer(result) };
       outcome = response.status;
+      if (response.status === "completed") {
+        turnOutcome = "final";
+        answered = {
+          final: response.final,
+          structuredOutput: structuredOutputOutcome(result.messages, SUPPORT_ANSWER_TOOL),
+        };
+      } else {
+        turnOutcome = "approval_required";
+      }
       return response;
     } catch (error: unknown) {
       const { code } = toAppError(error);
       outcome = code;
+      turnOutcome = failedTurnOutcome(code);
       // `APPROVAL_EXPIRED` comes after a resume that ran: the entry stays `expired` without a code.
       if (code !== "INVALID_DECISION" && code !== "APPROVAL_EXPIRED") {
         auditExtra = { ...auditExtra, errorCode: code };
@@ -263,6 +290,21 @@ export class ApprovalsService {
       // Only a decision that reached the resume: a check under the lease that found nothing is
       // `NO_PENDING_APPROVAL` without an entry.
       if (resumed !== undefined) await audit(auditOutcome, resumed, auditExtra);
+      if (resumeStarted) {
+        const events: MetricEvent[] = [
+          {
+            type: "agent_turn",
+            agent: "support",
+            outcome: turnOutcome,
+            durationMs: performance.now() - started,
+            timeToFirstEventMs: null,
+          },
+        ];
+        if (answered !== undefined) {
+          events.push(...supportAnswerEvents(answered.final, answered.structuredOutput));
+        }
+        recordTurnMetrics(ports.metrics, events, logger, requestId);
+      }
       try {
         await lease.release();
       } catch (error: unknown) {

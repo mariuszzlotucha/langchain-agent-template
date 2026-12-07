@@ -1,8 +1,10 @@
 import type { Client } from "langsmith";
 import { describe, expect, it, vi } from "vitest";
+import type { Metrics } from "../../../src/ports/metrics.js";
 import type { ScoredChunk } from "../../../src/ports/vector-index.js";
 import { createRetriever } from "../../../src/retrieval/retriever.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { StaticVectorIndex } from "../../fakes/static-vector-index.js";
 
 const chunk = (chunkId: string, similarity: number): ScoredChunk => ({
@@ -25,6 +27,7 @@ describe("createRetriever", () => {
       minScore: 0.3,
       topK: 3,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     const out = await r.retrieve("q", { tenantId: "t1" });
     expect(embeddings.embeddedTexts).toEqual(["q", "q 2"]);
@@ -46,6 +49,7 @@ describe("createRetriever", () => {
       minScore: 0.3,
       topK: 2,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     await r.retrieve("q", { tenantId: "t1" });
     expect(embeddings.embeddedTexts).toEqual(["q"]);
@@ -65,6 +69,7 @@ describe("createRetriever", () => {
       minScore: 0.3,
       topK: 2,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     const out = await r.retrieve("q", { tenantId: "t1" });
     expect(out.chunks.map((c) => c.chunkId)).toEqual(["b.md#1", "a.md#1"]);
@@ -78,11 +83,74 @@ describe("createRetriever", () => {
       minScore: 0.3,
       topK: 3,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     expect(await r.retrieve("q", { tenantId: "t1" })).toEqual({
       status: "no_relevant_context",
       chunks: [],
     });
+  });
+});
+
+describe("createRetriever metrics", () => {
+  const retrieverOn = (index: StaticVectorIndex, metrics: Metrics) =>
+    createRetriever({
+      vectorIndex: index,
+      embeddings: new CountingEmbeddings(),
+      minScore: 0.3,
+      topK: 3,
+      tracingClient: null,
+      metrics,
+    });
+
+  it("records retrieval ok in dense mode with its duration", async () => {
+    const metrics = new RecordingMetrics();
+    await retrieverOn(new StaticVectorIndex([chunk("zwroty.md#1", 0.9)]), metrics).retrieve("q", {
+      tenantId: "t1",
+    });
+    expect(metrics.events).toEqual([
+      { type: "retrieval", status: "ok", mode: "dense", durationMs: expect.any(Number) },
+    ]);
+  });
+
+  it("records no_relevant_context when nothing passes minScore", async () => {
+    const metrics = new RecordingMetrics();
+    await retrieverOn(new StaticVectorIndex([chunk("zwroty.md#1", 0.1)]), metrics).retrieve("q", {
+      tenantId: "t1",
+    });
+    expect(metrics.events).toEqual([
+      {
+        type: "retrieval",
+        status: "no_relevant_context",
+        mode: "dense",
+        durationMs: expect.any(Number),
+      },
+    ]);
+  });
+
+  it("records error and rethrows when the search fails", async () => {
+    const metrics = new RecordingMetrics();
+    const index = new StaticVectorIndex([]);
+    vi.spyOn(index, "search").mockRejectedValue(new Error("index down"));
+    await expect(retrieverOn(index, metrics).retrieve("q", { tenantId: "t1" })).rejects.toThrow(
+      "index down",
+    );
+    expect(metrics.events).toEqual([
+      { type: "retrieval", status: "error", mode: "dense", durationMs: expect.any(Number) },
+    ]);
+  });
+
+  it("returns the result when the metrics sink throws", async () => {
+    const metrics: Metrics = {
+      record: () => {
+        throw new Error("sink down");
+      },
+    };
+    const out = await retrieverOn(
+      new StaticVectorIndex([chunk("zwroty.md#1", 0.9)]),
+      metrics,
+    ).retrieve("q", { tenantId: "t1" });
+    expect(out.status).toBe("ok");
   });
 });
 
@@ -103,6 +171,7 @@ describe("createRetriever tracing", () => {
       minScore: 0.3,
       topK: 3,
       tracingClient: client,
+      metrics: new RecordingMetrics(),
     });
 
     await r.retrieve("q", { tenantId: "t1" });

@@ -122,4 +122,40 @@ describe("PrometheusMetrics", () => {
       'llm_call_duration_seconds_count{provider="openai",model="m",outcome="error"} 1',
     );
   });
+
+  it("counts an answer that needs a human with needs_human true", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({ type: "answer", agent: "support", needsHuman: true });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('agent_answers_total{agent="support",needs_human="true"} 1');
+  });
+
+  it("renders agent_turn per agent and outcome and time to first event only when known", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({
+      type: "agent_turn",
+      agent: "support",
+      outcome: "final",
+      durationMs: 1200,
+      timeToFirstEventMs: 300,
+    });
+    metrics.record({
+      type: "agent_turn",
+      agent: "triage",
+      outcome: "approval_required",
+      durationMs: 800,
+      timeToFirstEventMs: null,
+    });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('agent_turn_duration_seconds_count{agent="support",outcome="final"} 1');
+    expect(body).toContain(
+      'agent_turn_duration_seconds_count{agent="triage",outcome="approval_required"} 1',
+    );
+    expect(body).toContain('agent_time_to_first_event_seconds_count{agent="support"} 1');
+    expect(body).not.toContain('agent_time_to_first_event_seconds_count{agent="triage"}');
+  });
 });

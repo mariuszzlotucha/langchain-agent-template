@@ -4,11 +4,13 @@ import type { Logger } from "pino";
 import { runTimeoutError, toAppError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
-import type { Metrics } from "../../ports/metrics.js";
+import type { Metrics, StructuredOutputOutcome } from "../../ports/metrics.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
 import { buildSupportRunConfig } from "./run-config.js";
 import type { SupportAgent } from "./support.agent.js";
+import { SUPPORT_ANSWER_TOOL } from "./support.schema.js";
+import { structuredOutputOutcome } from "./turn-stats.js";
 
 export interface AskSupportAgentDeps {
   agent: SupportAgent;
@@ -34,6 +36,8 @@ export interface AskSupportAgentOptions {
 
 export interface SupportTurn {
   answer: FinalAnswer;
+  /** Whether `support_answer` was valid on the first try of this turn, after a retry, or missing. */
+  structuredOutput: StructuredOutputOutcome;
   /** Sum over the model calls of this turn; `null` when none of them reported usage. */
   usage: ModelUsage | null;
   /** Sum over the model calls of this turn; `null` when any of them has no known cost. */
@@ -78,7 +82,11 @@ export async function askSupportAgent(
     throw logFailedRun(deps, requestId, collector, runTimeoutError(opts.signal, error));
   }
 
-  return { answer: finalizeSupportAnswer(state), ...collector.close() };
+  return {
+    answer: finalizeSupportAnswer(state),
+    structuredOutput: structuredOutputOutcome(state.messages, SUPPORT_ANSWER_TOOL),
+    ...collector.close(),
+  };
 }
 
 /**

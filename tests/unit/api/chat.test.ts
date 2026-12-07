@@ -5,6 +5,7 @@ import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.
 import { hmacId } from "../../../src/observability/redact.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
@@ -42,6 +43,7 @@ const providerError = (fields: { name?: string; status?: number }) =>
 describe("POST /v1/chat", () => {
   let app: TestApp;
   let model: FakeBuiltModel;
+  const metrics = new RecordingMetrics();
 
   const post = (body: unknown) =>
     fetch(`${app.url}/v1/chat`, {
@@ -58,6 +60,7 @@ describe("POST /v1/chat", () => {
         models: { agent: model, utility: fakeModel() },
         embeddings: new CountingEmbeddings(),
         vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
+        metrics,
         prices: {
           asOf: "2026-12-05",
           source: "test",
@@ -139,6 +142,42 @@ describe("POST /v1/chat", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as ErrorBody).error.code).toBe("VALIDATION_FAILED");
     expect(model.callCount).toBe(before);
+  });
+
+  it("records the support turn as final with its structured output and answer", async () => {
+    const before = metrics.events.length;
+    answerAfterTicket(model, "T-1001 jest otwarty");
+    expect((await post({ message: "Jaki jest status T-1001?" })).status).toBe(200);
+    const events = metrics.events.slice(before);
+
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "final",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: null,
+      },
+    ]);
+    expect(events).toContainEqual({
+      type: "structured_output",
+      agent: "support",
+      outcome: "valid_first_try",
+    });
+    expect(events).toContainEqual({ type: "answer", agent: "support", needsHuman: false });
+  });
+
+  it("records a failed support turn as error without an answer", async () => {
+    const before = metrics.events.length;
+    const rateLimit = providerError({ status: 429 });
+    model.respond(rateLimit).respond(rateLimit).respond(rateLimit);
+    expect((await post({ message: "Cześć" })).status).toBe(503);
+    const events = metrics.events.slice(before);
+
+    expect(events.filter((e) => e.type === "agent_turn")).toMatchObject([
+      { agent: "support", outcome: "error", timeToFirstEventMs: null },
+    ]);
+    expect(events.some((e) => e.type === "structured_output" || e.type === "answer")).toBe(false);
   });
 
   it("accepts a message of exactly MAX_INPUT_CHARS", async () => {

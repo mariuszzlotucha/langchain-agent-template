@@ -16,6 +16,9 @@ import { TEST_IDENTITY } from "../../support/test-identity.js";
 
 const MAX_INPUT_CHARS = 200;
 
+/** Keys that would identify a tenant, a user, a conversation, a thread or a ticket. */
+const ID_KEY = /tenant|user|conversation|thread|ticket/i;
+
 type ErrorBody = { error: { code: string; message: string; requestId: string } };
 
 const callTool = (name: string, args: Record<string, unknown>, id: string) =>
@@ -57,7 +60,8 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
   beforeAll(async () => {
     model = fakeModel();
     app = await startTestApp({
-      env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS) },
+      // The metric tests add requests: the default 20 per minute would refuse the last ones.
+      env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS), RATE_LIMIT_PER_MINUTE: "100" },
       core: {
         models: { agent: model, utility: fakeModel() },
         embeddings: new CountingEmbeddings(),
@@ -132,6 +136,98 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     for (const call of modelCalls) {
       expect(call).toMatchObject({ provider, model: modelName, outcome: "ok" });
     }
+  });
+
+  it("records the turn, the structured answer, the retrieval and the answer of a knowledge base question", async () => {
+    const before = metrics.events.length;
+    model
+      .respond(callTool(TOOL_NAMES.searchKnowledgeBase, { query: "zwrot towaru" }, "s1"))
+      .respond(
+        callTool(
+          SUPPORT_ANSWER_TOOL,
+          { answer: "Masz 14 dni [S1].", citations: ["S1"], needsHuman: false },
+          "c2",
+        ),
+      );
+    const res = await post("c-kb-metrics", { message: "Ile mam dni na zwrot?" });
+    await res.text();
+    const events = metrics.events.slice(before);
+
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "agent_turn", agent: "support", outcome: "final" }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "structured_output", outcome: "valid_first_try" }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "retrieval", status: "ok", mode: "dense" }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "answer", agent: "support", needsHuman: false }),
+    );
+    const turns = events.filter((e) => e.type === "agent_turn");
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.timeToFirstEventMs).toEqual(expect.any(Number));
+    expect(turns[0]?.durationMs).toEqual(expect.any(Number));
+    for (const event of events) {
+      expect(Object.keys(event)).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(ID_KEY)]),
+      );
+    }
+  });
+
+  it("records valid_after_retry for a turn with an invalid answer and valid_first_try for the next turn", async () => {
+    const structured = () =>
+      metrics.events.filter((e) => e.type === "structured_output").map((e) => e.outcome);
+    const before = structured().length;
+    model
+      .respond(
+        callTool(SUPPORT_ANSWER_TOOL, { answer: "", citations: [], needsHuman: false }, "r1"),
+      )
+      .respond(
+        callTool(
+          SUPPORT_ANSWER_TOOL,
+          { answer: "Druga próba", citations: [], needsHuman: false },
+          "r2",
+        ),
+      );
+    await (await post("c-retry-metrics", { message: "Cześć" })).text();
+    answerNow(model, "Kolejna tura");
+    await (await post("c-retry-metrics", { message: "A teraz?" })).text();
+
+    expect(structured().slice(before)).toEqual(["valid_after_retry", "valid_first_try"]);
+  });
+
+  it("records a turn that ends with a run error as error, without structured_output or answer", async () => {
+    const failed = Object.assign(new Error("provider failed"), { status: 429 });
+    model.respond(failed).respond(failed).respond(failed);
+    const before = metrics.events.length;
+    await (await post("c-fail-metrics", { message: "Cześć" })).text();
+    const events = metrics.events.slice(before);
+
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "error",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: expect.any(Number),
+      },
+    ]);
+    expect(events.some((e) => e.type === "structured_output" || e.type === "answer")).toBe(false);
+  });
+
+  it("records no turn for a message refused before the stream opens", async () => {
+    const threadId = threadIds.conversation(TEST_IDENTITY, "c-busy-metrics");
+    const lease = await app.core.ports.threadLease.acquire(threadId, 60_000);
+    const before = metrics.events.length;
+    try {
+      const res = await post("c-busy-metrics", { message: "Cześć" });
+      expect(res.status).toBe(409);
+    } finally {
+      await lease?.release();
+    }
+    expect(metrics.events.slice(before).some((e) => e.type === "agent_turn")).toBe(false);
   });
 
   it("frees the lease of the conversation after the run", async () => {

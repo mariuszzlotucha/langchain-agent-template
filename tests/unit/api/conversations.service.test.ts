@@ -15,6 +15,7 @@ import { createLogger } from "../../../src/observability/logger.js";
 import { hmacId } from "../../../src/observability/redact.js";
 import type { ThreadLease } from "../../../src/ports/thread-lease.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { parseSse } from "../../support/sse.js";
 import { testEnv } from "../../support/test-env.js";
 import { TEST_IDENTITY, TEST_REQUEST_ID } from "../../support/test-identity.js";
@@ -96,12 +97,17 @@ let cores: Core[] = [];
 
 async function setup(env: Partial<Env> = {}) {
   const { logger, lines } = memoryLogger();
-  const core = await createCore(testEnv(env), { logger, models: { agent: fakeModel() } });
+  const metrics = new RecordingMetrics();
+  const core = await createCore(testEnv(env), {
+    logger,
+    models: { agent: fakeModel() },
+    metrics,
+  });
   cores.push(core);
   const stub = waitingAgent();
   const activeRuns = new ActiveRuns();
   const service = new ConversationsService({ ...core, conversationAgent: stub.agent }, activeRuns);
-  return { core, service, activeRuns, signals: stub.signals, lines };
+  return { core, service, activeRuns, signals: stub.signals, lines, metrics };
 }
 
 afterEach(async () => {
@@ -154,6 +160,71 @@ describe("ConversationsService.streamMessage", () => {
     expect(turns[0]).not.toHaveProperty("thread_id");
     expect(turns[0]).not.toHaveProperty("threadId");
     expect(JSON.stringify(turns[0])).not.toContain("Cześć");
+  });
+
+  it("records the turn of a client disconnect as aborted, with the time to the first event", async () => {
+    const { service, metrics } = await setup();
+    const target = new FakeTarget();
+    const run = service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+    await runStarted(target);
+    target.emit("close");
+    await run;
+
+    expect(metrics.events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "aborted",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: expect.any(Number),
+      },
+    ]);
+  });
+
+  it("records the turn of a run timeout as error, not aborted", async () => {
+    const { service, metrics } = await setup({ RUN_TIMEOUT_MS: 50 });
+    await service.streamMessage(TEST_IDENTITY, "c1", "Cześć", new FakeTarget(), TEST_REQUEST_ID);
+
+    expect(metrics.events.filter((e) => e.type === "agent_turn")).toMatchObject([
+      { agent: "support", outcome: "error" },
+    ]);
+  });
+
+  it("records the turn with timeToFirstEventMs null when the client left before any event", async () => {
+    const { service, metrics } = await setup({ RUN_TIMEOUT_MS: 200 });
+    const target = new FakeTarget();
+    target.destroyed = true;
+    await service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+
+    expect(metrics.events.filter((e) => e.type === "agent_turn")).toMatchObject([
+      { outcome: "aborted", timeToFirstEventMs: null },
+    ]);
+  });
+
+  it("ends the turn normally when the metrics sink throws", async () => {
+    const { logger, lines } = memoryLogger();
+    const core = await createCore(testEnv({ RUN_TIMEOUT_MS: 50 }), {
+      logger,
+      models: { agent: fakeModel() },
+      metrics: {
+        record: () => {
+          throw new Error("sink down");
+        },
+      },
+    });
+    cores.push(core);
+    const service = new ConversationsService(
+      { ...core, conversationAgent: waitingAgent().agent },
+      new ActiveRuns(),
+    );
+    const target = new FakeTarget();
+
+    await expect(
+      service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID),
+    ).resolves.toBeUndefined();
+
+    expect(target.events().at(-1)?.event).toBe("done");
+    expect(lines.filter((line) => line.msg === "conversation turn")).toHaveLength(1);
   });
 
   it("clears the run timeout timer when the run ends early", async () => {

@@ -394,6 +394,7 @@ describe("support agent with the knowledge base", () => {
       minScore: 0.3,
       topK: 5,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     const agent = createSupportAgent({ model: scenarioOne(), tickets: tickets(), retriever });
 
@@ -516,6 +517,7 @@ describe("support agent with the knowledge base", () => {
       minScore: 0.3,
       topK: 5,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     const agent = createSupportAgent({
       model,

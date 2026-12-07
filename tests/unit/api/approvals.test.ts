@@ -15,6 +15,7 @@ import { refundIdFor } from "../../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
 import { FixedClock } from "../../fakes/fixed-clock.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
@@ -228,6 +229,56 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       { role: "user", text: REFUND_MESSAGE },
       { role: "assistant", text: "Zwrot został wykonany." },
     ]);
+  });
+
+  it("records the interrupted turn as approval_required and the resumed one as final with its answer", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+
+    expect(metrics.events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "approval_required",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: expect.any(Number),
+      },
+    ]);
+    expect(metrics.events.some((e) => e.type === "answer")).toBe(false);
+
+    const before = metrics.events.length;
+    model.respondWithTools([answerCall("Zwrot został wykonany.")]);
+    expect((await decide(interruptId, { type: "approve" }, "key-metrics-1")).status).toBe(200);
+    const events = metrics.events.slice(before);
+
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "final",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: null,
+      },
+    ]);
+    expect(events).toContainEqual({
+      type: "structured_output",
+      agent: "support",
+      outcome: "valid_first_try",
+    });
+    expect(events).toContainEqual({ type: "answer", agent: "support", needsHuman: false });
+  });
+
+  it("records no turn for a decision refused before the resume", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+    const before = metrics.events.length;
+
+    const res = await decide(interruptId, { type: "approve" }, "key-metrics-2", agentOnly());
+
+    expect(res.status).toBe(403);
+    expect(metrics.events.slice(before).some((e) => e.type === "agent_turn")).toBe(false);
   });
 
   it("answers 403 to approve without refund:approve and keeps the approval waiting", async () => {

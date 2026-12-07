@@ -8,6 +8,7 @@ import {
 import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
 import { runToolViaAgent } from "../../support/run-tool.js";
@@ -20,6 +21,7 @@ const retrieverOn = (index: StaticVectorIndex) =>
     minScore: 0.3,
     topK: 5,
     tracingClient: null,
+    metrics: new RecordingMetrics(),
   });
 
 describe("search_knowledge_base", () => {
