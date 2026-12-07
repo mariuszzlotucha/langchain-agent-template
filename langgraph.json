@@ -1,6 +1,9 @@
 {
   "node_version": "22",
   "dependencies": ["."],
-  "graphs": {},
+  "graphs": {
+    "support_agent": "./src/studio.ts:supportAgent",
+    "ticket_triage": "./src/studio.ts:ticketTriage"
+  },
   "env": ".env"
 }

@@ -4,6 +4,7 @@
 src/
   composition.ts                 createCore(env, overrides): Core — jedyne miejsce składania rdzenia
   studio.ts                      wejście dla langgraph.json (bez Nest)
+  studio/studio-graphs.ts        createStudioGraphs(core): grafy dla serwera dev (kontekst domyślny, tracer rdzenia)
   config/env.ts                  schemat Zod, loadEnv, ConfigError
   config/model-retry.ts          MODEL_RETRY, worstCaseModelCallMs (budżet czasu w loadEnv)
   config/startup-summary.ts      podsumowanie konfiguracji bez sekretów

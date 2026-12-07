@@ -30,7 +30,7 @@ langchain-agent-template/
 ├─ tsconfig.build.json       # build tylko z src/ do dist/
 ├─ biome.json                # lint i format
 ├─ vitest.config.ts
-├─ langgraph.json            # grafy dla `langgraph dev` i LangGraph Studio; lista `graphs` jest jeszcze pusta
+├─ langgraph.json            # grafy `support_agent` i `ticket_triage` z src/studio.ts dla `langgraphjs dev` i LangGraph Studio
 ├─ docker-compose.yml        # postgres + pgvector
 ├─ .env.example              # LANGSMITH_TRACING=false, puste klucze, MODEL=provider:model
 ├─ .gitignore                # .env, dist, coverage
@@ -43,6 +43,9 @@ langchain-agent-template/
 │
 ├─ src/
 │  ├─ composition.ts         # createCore(env, overrides): rdzeń bez frameworka, wszystko tworzone raz (ADR 0002)
+│  ├─ studio.ts              # wejście langgraph.json: rdzeń bez Nest, eksporty supportAgent i ticketTriage
+│  ├─ studio/
+│  │  └─ studio-graphs.ts    # createStudioGraphs(core): kontekst domyślny, tracer rdzenia, etykiety biegu
 │  │
 │  ├─ api/                   # NestJS tylko tutaj (ADR 0001)
 │  │  ├─ main.ts             # bootstrap: NestFactory, enableShutdownHooks
@@ -188,7 +191,7 @@ npm run db:up
 npm run typecheck && npm run lint && npm test
 ```
 
-Skrypt `evals` zadziała dopiero, gdy powstanie `evals/run-evals.ts`. `langgraph:dev` startuje, ale nie pokazuje żadnego grafu, bo `langgraph.json` ma pustą listę `graphs`. Pliki `.env` są ładowane przez `--env-file`, bez pakietu `dotenv`.
+Skrypt `evals` zadziała dopiero, gdy powstanie `evals/run-evals.ts`. `langgraph:dev` startuje serwer dev z grafami `support_agent` i `ticket_triage` z `src/studio.ts` (sekcja 1.5). Pliki `.env` są ładowane przez `--env-file`, bez pakietu `dotenv`.
 
 Z `PERSISTENCE=postgres` (wartość domyślna) tickety i ich zwroty są w tabelach `tickets` i `ticket_refunds`. Po `npm run db:setup` wstaw tickety przykładowe tenanta `SEED_TENANT_ID` (domyślnie `t1`):
 
@@ -323,6 +326,47 @@ Audyt: `approval.decided` dla każdej decyzji, która doszła do wznowienia, i d
 
 Do tego `refund.executed` nowego zwrotu zapisany razem ze zwrotem, `refund.executed` z `replay: true` przy ponowieniu i `refund.rejected` z workflow (`src/workflows/refund.workflow.ts`). Nieudany wpis ponowienia nie zmienia wyniku (zwrot już jest), trafia do logu na poziomie `error`. Powód zwrotu jest w audycie zredagowany (`redactText`). Zatwierdzenie nie traci ważności, gdy ticket zmienił się od propozycji (T24). Uzasadnienie: `docs/adr/0004-hitl-per-call.md`.
 
+### 1.5. LangGraph Studio
+
+Studio pokazuje dwa grafy z `src/studio.ts`: `support_agent` (agent rozmowy z `request_refund`) i `ticket_triage`. Wejście składa rdzeń przez `createCore` z `platformManagedPersistence: true`, bez Nest. Checkpointer i store daje serwer dev. Jego stan (asystenci, wątki, checkpointy) jest w `.langgraph_api/`, poza repozytorium.
+
+Z `PERSISTENCE=postgres` przygotuj bazę tak jak dla API, potem uruchom serwer. Tenant w `--tenant` to `SEED_TENANT_ID` (domyślnie `t1`), bo z niego korzysta kontekst domyślny:
+
+```
+npm run db:up
+npm run db:setup
+npm run db:seed
+npm run ingest -- --dir tests/fixtures/kb --tenant t1
+npm run langgraph:dev
+```
+
+- Serwer startuje na `http://localhost:2024` i nie otwiera przeglądarki. Studio: `https://smith.langchain.com/studio?baseUrl=http://localhost:2024`.
+- Serwer `langgraphjs dev` nie wymaga klucza LangSmith. Interfejs Studio ładuje się z `smith.langchain.com` i łączy się z serwerem lokalnym z przeglądarki.
+- CLI ładuje `.env` (zmienne powłoki wygrywają) i wymusza `NODE_ENV=development`. `LANGGRAPH_CLI_NO_ANALYTICS=1 npm run langgraph:dev` wyłącza analitykę CLI.
+- Z `PERSISTENCE=memory` baza nie jest potrzebna: tickety są w pamięci, a baza wiedzy jest pusta.
+
+**Kontekst agenta.** Bieg `support_agent` bez kontekstu dostaje kontekst domyślny: tenant z `SEED_TENANT_ID`, stały `userIdHash`, nowy `requestId` i brak ról. Bez ról zwrot kończy się `REFUND_REJECTED reason=FORBIDDEN`. Role podaj w kontekście biegu albo asystenta:
+
+```
+{ "roles": ["support:agent"] }
+```
+
+Studio nie pokazuje schematu kontekstu, więc wpisz ten JSON ręcznie. Kontekst biegu wygrywa z domyślnym klucz po kluczu. Liczą się tylko `tenantId`, `userIdHash`, `requestId` i `roles`. Inne klucze są pomijane, a błędna wartość kończy bieg błędem walidacji. Zwrot, który czeka na zatwierdzenie (sekcja 1.4), wznów wartością `{ "type": "approve" }`.
+
+**Triage.** Wejście grafu `ticket_triage` to `{ "tenantId": "t1", "ticketId": "T-1001" }`. Eskalacja staje na przerwaniu. Wznów ją wartością:
+
+```
+{ "interruptId": "<id przerwania, 32 znaki hex>", "assignee": "lead_1", "decidedBy": "studio" }
+```
+
+`decidedBy` trafia do audytu jako autor decyzji.
+
+**Dane i bezpieczeństwo.**
+
+- Tickety, zwroty, audyt i baza wiedzy idą do bazy z `.env` (`PERSISTENCE`, `DATABASE_URL`). Zwrot wykonany w Studio to prawdziwy zapis w tej bazie.
+- Studio omija zabezpieczenia API: uwierzytelnianie, limit żądań, lease wątku, idempotencję i TTL zatwierdzeń. Role deklaruje sam bieg, a zwrot zatwierdza ta sama osoba, która go zleciła. Uruchamiaj serwer tylko na `localhost` i nigdy z bazą produkcyjną.
+- Z `LANGSMITH_TRACING=true` ślady biegów idą przez tracer rdzenia z anonimizatorem, tak jak w API. Tracer, który serwer dokłada przy `configurable.langsmith_project`, jest usuwany, bo nie ma anonimizatora. Biegi ze Studio mają tag `source:studio`.
+
 ---
 
 ## 2. Zasady
@@ -353,7 +397,7 @@ Do tego `refund.executed` nowego zwrotu zapisany razem ze zwrotem, `refund.execu
 9. **Dane wrażliwe nie trafiają do LangSmith.** Redaguj je przez `anonymizer` albo `hideInputs` / `hideOutputs`.
 10. **Nazwy plików** w kebab-case z sufiksem roli: `.agent.ts`, `.tool.ts`, `.workflow.ts`, a w `src/api/` `.controller.ts`, `.service.ts` i `.module.ts`.
 11. **Wersje zależności przypięte**, lockfile w repo, `.env` w `.gitignore`.
-12. **Czat jest dla pracowników obsługi z rolą `support:agent`.** Akcje z efektem ubocznym sprawdzają uprawnienia w kodzie narzędzia, nie w prompcie. Role trafiają do narzędzi w kontekście biegu (`toolContextFor` w `src/tools/tool-context.ts`). Kontekst bez `roles`, np. ze Studio, nie ma uprawnień.
+12. **Czat jest dla pracowników obsługi z rolą `support:agent`.** Akcje z efektem ubocznym sprawdzają uprawnienia w kodzie narzędzia, nie w prompcie. Role trafiają do narzędzi w kontekście biegu (`toolContextFor` w `src/tools/tool-context.ts`). Kontekst bez `roles` nie ma uprawnień. Studio daje biegowi kontekst domyślny bez ról (`studioDefaultContext` w `src/studio/studio-graphs.ts`), więc zwrot wymaga tam `roles` w kontekście biegu (sekcja 1.5).
 
 ---
 

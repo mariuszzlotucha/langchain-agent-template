@@ -299,20 +299,20 @@ Brak migracji danych. `createCore` bez nowej opcji działa jak dotąd, więc API
 
 #### Automated
 
-- [x] 1.1 Testy jednostkowe przechodzą, w tym nowe przypadki `platformManagedPersistence`: `npm test`
-- [x] 1.2 Typy przechodzą: `npm run typecheck`
-- [x] 1.3 Lint przechodzi: `npm run lint`
-- [x] 1.4 Testy integracyjne przechodzą bez zmian: `npm run test:integration`
+- [x] 1.1 Testy jednostkowe przechodzą, w tym nowe przypadki `platformManagedPersistence`: `npm test` — 2fd6edf
+- [x] 1.2 Typy przechodzą: `npm run typecheck` — 2fd6edf
+- [x] 1.3 Lint przechodzi: `npm run lint` — 2fd6edf
+- [x] 1.4 Testy integracyjne przechodzą bez zmian: `npm run test:integration` — 2fd6edf
 
 ### Phase 2: Wejście Studio i dokumentacja
 
 #### Automated
 
-- [ ] 2.1 Testy jednostkowe przechodzą, w tym `tests/unit/studio/`: `npm test`
-- [ ] 2.2 Typy przechodzą: `npm run typecheck`
-- [ ] 2.3 Lint przechodzi: `npm run lint`
-- [ ] 2.4 Testy integracyjne przechodzą: `npm run test:integration`
-- [ ] 2.5 Test architektury nie zgłasza importu `@nestjs/*` w `src/studio.ts` ani `src/studio/`: `npm test -- tests/unit/architecture.test.ts`
+- [x] 2.1 Testy jednostkowe przechodzą, w tym `tests/unit/studio/`: `npm test`
+- [x] 2.2 Typy przechodzą: `npm run typecheck`
+- [x] 2.3 Lint przechodzi: `npm run lint`
+- [x] 2.4 Testy integracyjne przechodzą: `npm run test:integration`
+- [x] 2.5 Test architektury nie zgłasza importu `@nestjs/*` w `src/studio.ts` ani `src/studio/`: `npm test -- tests/unit/architecture.test.ts`
 
 #### Manual
 
