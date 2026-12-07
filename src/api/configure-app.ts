@@ -10,7 +10,8 @@ export function configureApp(app: NestExpressApplication): void {
   // The Prometheus scrape lives outside the API version: `GET /metrics`.
   app.setGlobalPrefix("v1", { exclude: [METRICS_ROUTE.slice(1)] });
   // Before the routes, so every request is measured.
-  app.use(httpMetricsMiddleware(app.get<Core>(CORE).ports.metrics));
+  const core = app.get<Core>(CORE);
+  app.use(httpMetricsMiddleware(core.ports.metrics, core.logger));
   app.useBodyParser("json", { limit: "64kb" });
   app.disable("x-powered-by");
   app.useGlobalFilters(new AppExceptionFilter(app.get(Logger)));
