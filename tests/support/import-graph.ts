@@ -39,6 +39,11 @@ export const ARCHITECTURE_RULES: readonly ImportRule[] = [
       /^@langchain\/(openai|anthropic|openrouter|google[\w-]*|ollama|mistralai|groq|aws|deepseek|xai|cohere)(\/|$)/,
     reason: "pakiety dostawców tylko w src/models",
   },
+  {
+    files: /^src\/(?!adapters\/)/,
+    forbiddenImport: /^prom-client(\/|$)/,
+    reason: "prom-client tylko w src/adapters",
+  },
   { files: /^src\/graphs\//, forbiddenText: /\b\w*Annotation\b/, reason: "stan przez StateSchema" },
 ];
 

@@ -52,7 +52,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | ID   | Change ID                   | Outcome (user can …)                                                                 | Prerequisites          | PRD refs | Status   |
 | ---- | --------------------------- | ------------------------------------------------------------------------------------ | ---------------------- | -------- | -------- |
 | S-13 | eval-runs                   | zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI            | S-05, S-06, S-08 | MS-12    | done |
-| S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | planning |
+| S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | in-progress |
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | ready |
 | S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | proposed |
 | S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | proposed |
@@ -127,7 +127,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** metryki z 11.3 są w „Consumes” breakera (11.10), budżetów (11.11), hybrydy (11.6) i CI (11.21), a port metryk zmieniają też 11.8 i 11.16, więc idą wcześnie; endpoint `/metrics` nie może ujawniać danych tenantów.
-- **Status:** planning
+- **Status:** in-progress
 
 ### S-27: LangGraph Studio
 
@@ -363,6 +363,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **MCP przez HTTP (T13)** — Why parked: nie teraz, dopóki nie ma konsumenta.
 - **Sprawdzanie ręczne na drugim dostawcy modelu** — Why parked: decyzja z 2026-12-03; sprawdzamy ręcznie jednego dostawcę, a pozostałe ścieżki sprawdzają testy.
 - **Frontend** — Why parked: szablon udostępnia tylko API.
+- **Domyślne metryki procesu tylko w rdzeniu produkcyjnym (po S-22)** — Why parked: każdy `PrometheusMetrics` woła `collectDefaultMetrics`, a w prom-client 15.1.3 nie da się zatrzymać monitora opóźnienia pętli zdarzeń ani obserwatora GC. `close()` czyści tylko rejestr. W produkcji jest jeden rdzeń, a monitory nie trzymają pętli zdarzeń, więc nic się nie psuje. Testy tworzą jednak wiele rdzeni bez nadpisania metryk. Poprawka: opcja adaptera `defaultMetrics: false` dla rdzeni testowych, bez flagi na poziomie modułu, bo każdy `Registry` rejestruje metryki procesu osobno. Źródło: przegląd AI w PR #42 i F3 z `reviews/impl-review.md`. Wrócić, gdy testy zaczną zwalniać albo zgłaszać wycieki obserwatorów, albo razem z S-26.
 
 ## Milestone History
 

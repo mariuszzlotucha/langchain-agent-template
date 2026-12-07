@@ -21,6 +21,7 @@ import { PgRateLimiter } from "./adapters/pg-rate-limiter.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
 import { PgTicketRepository } from "./adapters/pg-ticket-repository.js";
 import { PgVectorIndex } from "./adapters/pg-vector-index.js";
+import { PrometheusMetrics } from "./adapters/prometheus-metrics.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
 import {
   createSupportAgent,
@@ -49,6 +50,7 @@ import type { AuditLog } from "./ports/audit-log.js";
 import { type Clock, systemClock } from "./ports/clock.js";
 import type { IdempotencyStore } from "./ports/idempotency-store.js";
 import type { IndexVersions } from "./ports/index-versions.js";
+import type { Metrics } from "./ports/metrics.js";
 import type { RateLimiter } from "./ports/rate-limiter.js";
 import type { Retriever } from "./ports/retriever.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
@@ -88,6 +90,11 @@ export interface CorePorts {
   readonly rateLimiter: RateLimiter;
   /** Time of audit entries: `systemClock` unless overridden. */
   readonly clock: Clock;
+  /**
+   * Metric events of the core: `PrometheusMetrics` with its own registry (`GET /metrics`) unless
+   * overridden. Events never carry a tenant, user, conversation or ticket id.
+   */
+  readonly metrics: Metrics;
 }
 
 /**
@@ -163,6 +170,7 @@ export interface CoreOverrides {
   audit?: AuditLog;
   rateLimiter?: RateLimiter;
   clock?: Clock;
+  metrics?: Metrics;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
   vectorIndex?: VectorIndex;
@@ -240,6 +248,7 @@ export function buildEmbeddings(env: Env): EmbeddingsInterface {
 interface OwnedResources {
   pool: pg.Pool | null;
   store: BaseStore | null;
+  metrics: Metrics | null;
 }
 
 /** Ports and persistence for `env.PERSISTENCE`; each override replaces its default. */
@@ -249,6 +258,8 @@ async function createPersistence(
   logger: Logger,
 ): Promise<{ ports: CorePorts; persistence: CorePersistence; owned: OwnedResources }> {
   const clock = overrides.clock ?? systemClock;
+  const metrics = overrides.metrics ?? new PrometheusMetrics();
+  const ownedMetrics = overrides.metrics === undefined ? metrics : null;
   if (env.PERSISTENCE === "memory") {
     return {
       ports: {
@@ -257,13 +268,14 @@ async function createPersistence(
         audit: overrides.audit ?? new InMemoryAuditLog(),
         rateLimiter: overrides.rateLimiter ?? new InMemoryRateLimiter(clock),
         clock,
+        metrics,
       },
       persistence: {
         pool: null,
         checkpointer: overrides.checkpointer ?? new MemorySaver(),
         store: overrides.store ?? new InMemoryStore(),
       },
-      owned: { pool: null, store: null },
+      owned: { pool: null, store: null, metrics: ownedMetrics },
     };
   }
   // loadEnv requires DATABASE_URL with PERSISTENCE=postgres; Env still types it as optional.
@@ -309,13 +321,14 @@ async function createPersistence(
           },
         }),
       clock,
+      metrics,
     },
     persistence: {
       pool,
       checkpointer: overrides.checkpointer ?? createPostgresCheckpointer(pool),
       store,
     },
-    owned: { pool, store: ownedStore },
+    owned: { pool, store: ownedStore, metrics: ownedMetrics },
   };
 }
 
@@ -332,6 +345,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     model: models.agent,
     // Both agents (`/v1/chat` and conversations) fall back to FALLBACK_MODEL after the retries.
     fallbackModel: models.fallback,
+    // Fragments of one knowledge base search are cut to this estimated token budget.
+    maxContextTokens: env.RETRIEVAL_MAX_CONTEXT_TOKENS,
     // The model sees only TOOL_ERROR; the redacted original goes to the log, the stack at debug.
     // Invalid arguments log no message or stack: both quote the arguments, which may carry PII
     // that redactText does not know (names, addresses).
@@ -393,6 +408,8 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       minScore: env.RETRIEVAL_MIN_SCORE,
       topK: env.RETRIEVAL_TOP_K,
       tracingClient: tracing.client,
+      metrics: ports.metrics,
+      logger,
     });
     supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever });
     conversationAgent = createSupportAgent({
@@ -479,6 +496,14 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
         } catch (error: unknown) {
           const { stack: _stack, ...fields } = describeErrorForLog(error);
           logger.warn(fields, "pool end failed");
+        }
+      }
+      if (owned.metrics !== null) {
+        try {
+          await owned.metrics.close?.();
+        } catch (error: unknown) {
+          const { stack: _stack, ...fields } = describeErrorForLog(error);
+          logger.warn(fields, "metrics close failed");
         }
       }
       logger.info({ missingUsageTotal: usage.missingUsageTotal }, "core closed");

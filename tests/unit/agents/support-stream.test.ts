@@ -22,6 +22,7 @@ import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
 import { testEnv } from "../../support/test-env.js";
 import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
@@ -100,7 +101,7 @@ function setup(
     ...agentOptions,
   });
   const usage = createUsageRecorder({ logger: quietLogger, prices });
-  return { agent, spec: "openai:m", usage, callbacks: [], logger };
+  return { agent, spec: "openai:m", usage, callbacks: [], logger, metrics: new RecordingMetrics() };
 }
 
 function opts(signal: AbortSignal = new AbortController().signal, threadId = "thread-1") {

@@ -10,15 +10,22 @@ import {
 import type { SupportTurn } from "../../agents/support/ask.js";
 import { streamSupportAgent } from "../../agents/support/stream.js";
 import { toTranscript } from "../../agents/support/transcript.js";
+import { toTurnUsage } from "../../agents/support/turn-usage.js";
 import type { Core } from "../../composition.js";
 import { type Identity, ROLES } from "../../domain/identity.js";
 import { remainingRefundableMinor } from "../../domain/ticket.js";
 import { AppError, toAppError } from "../../errors/app-error.js";
 import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog } from "../../observability/redact.js";
+import type { MetricEvent, TurnOutcome } from "../../ports/metrics.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
+import {
+  failedTurnOutcome,
+  recordTurnMetrics,
+  supportAnswerEvents,
+} from "../common/metrics/turn-metrics.js";
 import { type SseTarget, SseWriter } from "../common/sse/sse-writer.js";
 import { CORE } from "../tokens.js";
 import type { ConversationView, TicketNow } from "./dto.js";
@@ -40,10 +47,17 @@ export class ConversationsService {
    * `THREAD_BUSY`, `APPROVAL_PENDING`) is thrown before `writer.open()`: after the headers the
    * exception filter can only end the response. A thread that waits on a decision takes no new
    * message: the check runs under the lease, so a decision cannot resume the thread meanwhile.
-   * A run that ends on an interrupt sends `approval_required` and `done`, without `final`.
+   * A run that ends on an interrupt sends `approval_required`, `usage` and `done`, without `final`;
+   * an answer ends with `usage`, `final` and `done`.
    * From the stream on, a run error is an `error` event, then `done`. A client disconnect aborts
    * the run, also one before `writer.open()`. Every path after acquiring the lease releases it and
    * logs one `conversation turn`; the earlier 400, 403 and 409 are logged by the exception filter.
+   *
+   * A turn whose stream opened records `agent_turn` (`final`, `approval_required`, `aborted` for
+   * `RUN_ABORTED`, `error` for any other code) with its duration and the time to the first event
+   * other than `error` and `done` (`null` when none was written), both from the start of the
+   * request, before the thread lease; the `conversation turn` log counts from the lease. A `final`
+   * turn also records `structured_output` and `answer`. An error before `writer.open()` is no turn.
    */
   async streamMessage(
     identity: Identity,
@@ -55,6 +69,8 @@ export class ConversationsService {
     const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
     assertRole(identity, ROLES.supportAgent);
     const threadId = threadIds.conversation(identity, conversationId);
+    // The metrics count from the request, the lease included; the log keeps its own `started`.
+    const requestStarted = performance.now();
     const lease = await ports.threadLease.acquire(threadId, env.RUN_TIMEOUT_MS + LEASE_MARGIN_MS);
     if (lease === null) throw new AppError("THREAD_BUSY", "Conversation is busy");
 
@@ -66,6 +82,13 @@ export class ConversationsService {
     let outcome = "completed";
     let interrupted = false;
     let turn: SupportTurn | undefined;
+    let turnOutcome: TurnOutcome = "error";
+    let firstEventMs: number | null = null;
+    const sendEvent = (event: Parameters<SseWriter["send"]>[0]) => {
+      if (writer.closed) return;
+      firstEventMs ??= performance.now() - requestStarted;
+      writer.send(event);
+    };
     try {
       const pending = await getPendingApprovals(conversationAgent, {
         configurable: { thread_id: threadId },
@@ -98,6 +121,7 @@ export class ConversationsService {
             usage,
             callbacks: tracing.callbacks,
             logger,
+            metrics: ports.metrics,
           },
           message,
           {
@@ -109,16 +133,24 @@ export class ConversationsService {
               const events = mapStreamChunk(chunk);
               if (events.some((event) => event.type === "approval_required")) interrupted = true;
               if (writer.closed) return;
-              for (const event of events) writer.send(event);
+              for (const event of events) sendEvent(event);
             },
           },
         );
+        // After the stream: the totals are known only when the run has ended.
+        sendEvent({ type: "usage", data: toTurnUsage(turn, env.CONTEXT_BUDGET_TOKENS) });
         // The run waits on a decision: its text is no answer yet (the decision route gives it).
-        if (interrupted) outcome = "awaiting_approval";
-        else writer.send({ type: "final", data: turn.answer });
+        if (interrupted) {
+          outcome = "awaiting_approval";
+          turnOutcome = "approval_required";
+        } else {
+          sendEvent({ type: "final", data: turn.answer });
+          turnOutcome = "final";
+        }
       } catch (error: unknown) {
         const { code, message: errorMessage } = toAppError(error);
         outcome = code;
+        turnOutcome = failedTurnOutcome(code);
         // A no-op after a client disconnect: `send` writes nothing once the writer is closed.
         writer.send({ type: "error", data: { code, message: errorMessage, requestId } });
       }
@@ -132,6 +164,19 @@ export class ConversationsService {
       if (opened) {
         writer.send({ type: "done", data: {} });
         writer.close();
+        const events: MetricEvent[] = [
+          {
+            type: "agent_turn",
+            agent: "support",
+            outcome: turnOutcome,
+            durationMs: performance.now() - requestStarted,
+            timeToFirstEventMs: firstEventMs,
+          },
+        ];
+        if (turnOutcome === "final" && turn !== undefined) {
+          events.push(...supportAnswerEvents(turn.answer, turn.structuredOutput));
+        }
+        recordTurnMetrics(ports.metrics, events, logger, requestId);
       }
       unregister?.();
       try {

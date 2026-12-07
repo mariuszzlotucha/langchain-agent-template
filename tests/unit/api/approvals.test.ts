@@ -1,4 +1,4 @@
-import { ToolMessage } from "@langchain/core/messages";
+import { AIMessage, type StandardMessageStructure, ToolMessage } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
@@ -15,6 +15,7 @@ import { refundIdFor } from "../../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
 import { FixedClock } from "../../fakes/fixed-clock.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
@@ -177,19 +178,72 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     return (required?.data as { interruptId: string } | undefined)?.interruptId ?? "";
   };
 
-  it("streams approval_required without final when the run waits on a refund of 25000", async () => {
+  it("streams approval_required and usage without final when the run waits on a refund of 25000", async () => {
     await start();
     model.respondWithTools([refundCall(25000)]);
     const res = await send(REFUND_MESSAGE);
     const events = parseSse(await res.text());
 
-    expect(events.map((event) => event.event)).toEqual(["tool_call", "approval_required", "done"]);
+    expect(events.map((event) => event.event)).toEqual([
+      "tool_call",
+      "approval_required",
+      "usage",
+      "done",
+    ]);
     expect(events[1]?.data).toEqual({
       interruptId: expect.stringMatching(/^[0-9a-f]{32}$/),
       toolName: TOOL_NAMES.requestRefund,
       allowedDecisions: ["approve", "edit", "reject"],
     });
     expect(await refunds()).toEqual([]);
+  });
+
+  it("sends the token use of the interrupted turn and of the decision", async () => {
+    await start();
+    /** One model reply with tool calls and `usage_metadata` (`input` input tokens, 10 output). */
+    const replyWithUsage = (
+      toolCall: { name: string; args: Record<string, unknown>; id: string },
+      input: number,
+    ) =>
+      new AIMessage<StandardMessageStructure>({
+        content: "",
+        tool_calls: [{ ...toolCall, type: "tool_call" }],
+        usage_metadata: { input_tokens: input, output_tokens: 10, total_tokens: input + 10 },
+      });
+    /** `usage` of a run with one model call of `input` input tokens. */
+    const usageOf = (input: number) => ({
+      modelCalls: 1,
+      failedModelCalls: 0,
+      inputTokens: input,
+      outputTokens: 10,
+      cacheReadTokens: 0,
+      lastInputTokens: input,
+      contextBudgetTokens: 12000,
+      contextUsedPercent: Math.round((input / 12000) * 100),
+      estimatedInput: {
+        historyTokens: expect.any(Number),
+        toolResultTokens: expect.any(Number),
+        otherTokens: expect.any(Number),
+      },
+    });
+
+    model.respond(replyWithUsage(refundCall(25000), 1200));
+    const events = parseSse(await (await send(REFUND_MESSAGE)).text());
+    expect(events.map((event) => event.event)).toEqual([
+      "tool_call",
+      "approval_required",
+      "usage",
+      "done",
+    ]);
+    expect(events[2]?.data).toEqual(usageOf(1200));
+    const { interruptId } = (events[1]?.data ?? {}) as { interruptId: string };
+
+    model.respond(replyWithUsage(answerCall("Zwrot został wykonany."), 3600));
+    const approved = await decide(interruptId, { type: "approve" }, "key-usage-1");
+    expect(approved.status).toBe(200);
+    const completed = (await approved.json()) as { status: string; usage: unknown };
+    expect(completed).toMatchObject({ status: "completed" });
+    expect(completed.usage).toEqual(usageOf(3600));
   });
 
   it("executes one refund after approve with refund:approve and audits the decision", async () => {
@@ -203,6 +257,7 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     expect(await res.json()).toEqual({
       status: "completed",
       final: { answer: "Zwrot został wykonany.", citations: [], needsHuman: false, warnings: [] },
+      usage: expect.objectContaining({ modelCalls: expect.any(Number) }),
     });
     expect(await refunds()).toEqual([
       expect.objectContaining({ id: REFUND_ID, amountMinor: 25000, approvedBy: "human" }),
@@ -228,6 +283,104 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       { role: "user", text: REFUND_MESSAGE },
       { role: "assistant", text: "Zwrot został wykonany." },
     ]);
+  });
+
+  it("records the interrupted turn as approval_required and the resumed one as final with its answer", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+
+    expect(metrics.events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "approval_required",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: expect.any(Number),
+      },
+    ]);
+    expect(metrics.events.some((e) => e.type === "answer")).toBe(false);
+
+    const before = metrics.events.length;
+    model.respondWithTools([answerCall("Zwrot został wykonany.")]);
+    expect((await decide(interruptId, { type: "approve" }, "key-metrics-1")).status).toBe(200);
+    const events = metrics.events.slice(before);
+
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "final",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: null,
+      },
+    ]);
+    expect(events).toContainEqual({
+      type: "structured_output",
+      agent: "support",
+      outcome: "valid_first_try",
+    });
+    expect(events).toContainEqual({ type: "answer", agent: "support", needsHuman: false });
+  });
+
+  it("records no turn for a decision refused before the resume", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+    const before = metrics.events.length;
+
+    const res = await decide(interruptId, { type: "approve" }, "key-metrics-2", agentOnly());
+
+    expect(res.status).toBe(403);
+    expect(metrics.events.slice(before).some((e) => e.type === "agent_turn")).toBe(false);
+  });
+
+  it("records no turn for an edit HITL refuses on resume", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+    const before = metrics.events.length;
+
+    const res = await decide(
+      interruptId,
+      { type: "edit", args: { reason: "abc" } },
+      "key-metrics-3",
+    );
+
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("INVALID_DECISION");
+    expect(metrics.events.slice(before).some((e) => e.type === "agent_turn")).toBe(false);
+  });
+
+  it("records an expired decision with the outcome of its resume: final with its answer", async () => {
+    const metrics = new RecordingMetrics();
+    const clock = new FixedClock(new Date());
+    await start({ metrics, clock });
+    const interruptId = await proposeRefund();
+    clock.set(new Date((await proposedAt()).getTime() + 169 * HOUR_MS));
+    model.respondWithTools([answerCall("Sprawa wymaga ręcznej weryfikacji.")]);
+    const before = metrics.events.length;
+
+    const res = await decide(interruptId, { type: "approve" }, "key-metrics-4");
+
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("APPROVAL_EXPIRED");
+    const events = metrics.events.slice(before);
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "final",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: null,
+      },
+    ]);
+    expect(events).toContainEqual({
+      type: "structured_output",
+      agent: "support",
+      outcome: "valid_first_try",
+    });
+    expect(events).toContainEqual({ type: "answer", agent: "support", needsHuman: false });
   });
 
   it("answers 403 to approve without refund:approve and keeps the approval waiting", async () => {

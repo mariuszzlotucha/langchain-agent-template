@@ -497,37 +497,37 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Automated
 
-- [ ] 1.1 Testy adaptera, `/metrics`, porównania i architektury przechodzą: `npm test -- tests/unit/adapters tests/unit/api/metrics.test.ts tests/unit/architecture.test.ts`
-- [ ] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy adaptera, `/metrics`, porównania i architektury przechodzą: `npm test -- tests/unit/adapters tests/unit/api/metrics.test.ts tests/unit/architecture.test.ts` — 8a2567d
+- [x] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — 8a2567d
 
 #### Manual
 
-- [ ] 1.3 `npm run dev` z `METRICS_TOKEN`: `/metrics` po `GET /v1/health` pokazuje `route="/v1/health"`; bez nagłówka 401
+- [x] 1.3 `npm run dev` z `METRICS_TOKEN`: `/metrics` po `GET /v1/health` pokazuje `route="/v1/health"`; bez nagłówka 401 — [manual-checks.md](reviews/manual-checks.md)
 
 ### Phase 2: Metryki wywołań modelu w `RunUsageCollector`
 
 #### Automated
 
-- [ ] 2.1 Testy collectora i adaptera przechodzą: `npm test -- tests/unit/observability tests/unit/adapters`
-- [ ] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Testy collectora i adaptera przechodzą: `npm test -- tests/unit/observability tests/unit/adapters` — 82e636a
+- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — 82e636a
 
 ### Phase 3: Metryki tur i retrievalu
 
 #### Automated
 
-- [ ] 3.1 Testy tur, retrievalu i API przechodzą: `npm test -- tests/unit/agents tests/unit/retrieval tests/unit/api`
-- [ ] 3.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Testy tur, retrievalu i API przechodzą: `npm test -- tests/unit/agents tests/unit/retrieval tests/unit/api` — b6a1693
+- [x] 3.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — b6a1693
 
 #### Manual
 
-- [ ] 3.3 Z kluczami i bazą: po pytaniu przez SSE `/metrics` ma `llm_tokens_total` z `provider` i `model`, `agent_turn_duration_seconds_count{agent="support",outcome="final"}`, niezerowe `llm_cost_usd_total` i żadnego identyfikatora tenanta ani rozmowy
+- [x] 3.3 Z kluczami i bazą: po pytaniu przez SSE `/metrics` ma `llm_tokens_total` z `provider` i `model`, `agent_turn_duration_seconds_count{agent="support",outcome="final"}`, niezerowe `llm_cost_usd_total` i żadnego identyfikatora tenanta ani rozmowy — [manual-checks.md](reviews/manual-checks.md)
 
 ### Phase 4: Limit kontekstu RAG
 
 #### Automated
 
-- [ ] 4.1 Testy budżetu i narzędzia przechodzą: `npm test -- tests/unit/tools`
-- [ ] 4.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Testy budżetu i narzędzia przechodzą: `npm test -- tests/unit/tools` — dca06e6
+- [x] 4.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — dca06e6
 
 #### Manual
 
@@ -537,10 +537,10 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Automated
 
-- [ ] 5.1 Testy zużycia i API przechodzą: `npm test -- tests/unit/observability tests/unit/agents tests/unit/api`
-- [ ] 5.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 5.1 Testy zużycia i API przechodzą: `npm test -- tests/unit/observability tests/unit/agents tests/unit/api` — 5987ebd
+- [x] 5.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 5987ebd
 
 #### Manual
 
-- [ ] 5.3 `curl -N` rozmowy pokazuje `event: usage` przed `event: final`; drugie pytanie ma wyższe `historyTokens`
-- [ ] 5.4 Zwrot powyżej limitu: `usage` po `approval_required`; decyzja zwraca JSON z polem `usage`
+- [x] 5.3 `curl -N` rozmowy pokazuje `event: usage` przed `event: final`; drugie pytanie ma wyższe `historyTokens` — [manual-checks.md](reviews/manual-checks.md)
+- [x] 5.4 Zwrot powyżej limitu: `usage` po `approval_required`; decyzja zwraca JSON z polem `usage` — [manual-checks.md](reviews/manual-checks.md)

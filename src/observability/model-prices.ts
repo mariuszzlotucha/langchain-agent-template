@@ -1,9 +1,6 @@
-/** Token counts of one model call. `cacheReadTokens` are part of `inputTokens`. */
-export interface ModelUsage {
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-}
+import type { ModelUsage } from "../ports/metrics.js";
+
+export type { ModelUsage };
 
 /** Prices in USD per 1M tokens. */
 export interface ModelPrice {

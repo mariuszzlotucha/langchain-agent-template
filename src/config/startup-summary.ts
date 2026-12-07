@@ -7,6 +7,7 @@ const SECRET_KEYS: ReadonlySet<keyof Env> = new Set<keyof Env>([
   "LANGSMITH_API_KEY",
   "API_KEY",
   "REDACTION_HMAC_SECRET",
+  "METRICS_TOKEN",
 ]);
 
 /** Drops credentials; keeps the query unless a key mentions a password (password, sslpassword). */

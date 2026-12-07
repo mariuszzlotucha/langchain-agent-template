@@ -10,10 +10,12 @@ import { PgAuditLog } from "../../src/adapters/pg-audit-log.js";
 import { PgIdempotencyStore } from "../../src/adapters/pg-idempotency-store.js";
 import { PgThreadLease } from "../../src/adapters/pg-thread-lease.js";
 import { PgVectorIndex } from "../../src/adapters/pg-vector-index.js";
+import { PrometheusMetrics } from "../../src/adapters/prometheus-metrics.js";
 import { createCore } from "../../src/composition.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { systemClock } from "../../src/ports/clock.js";
+import type { Metrics } from "../../src/ports/metrics.js";
 import type { ThreadLease } from "../../src/ports/thread-lease.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
@@ -165,6 +167,34 @@ describe("createCore", () => {
     });
     expect(core.ports.threadLease).toBeInstanceOf(InMemoryThreadLease);
     await core.close();
+  });
+
+  it("close clears the registry of the PrometheusMetrics the core created itself", async () => {
+    const model = fakeModel();
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.ports.metrics).toBeInstanceOf(PrometheusMetrics);
+    expect((await core.ports.metrics.render?.())?.body).toContain("process_cpu_user_seconds_total");
+
+    await core.close();
+
+    expect((await core.ports.metrics.render?.())?.body.trim()).toBe("");
+  });
+
+  it("close leaves a metrics override open", async () => {
+    const model = fakeModel();
+    const metrics: Metrics = { record: () => {}, close: vi.fn() };
+    const core = await createCore(testEnv(), {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+      metrics,
+    });
+
+    await core.close();
+
+    expect(metrics.close).not.toHaveBeenCalled();
   });
 
   it("builds tracing off by default, without callbacks", async () => {

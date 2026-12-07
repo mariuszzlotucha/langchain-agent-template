@@ -4,6 +4,7 @@ import { threadIds } from "../../../src/memory/thread-id.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { SchemaRoutedModel } from "../../fakes/schema-routed-model.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
@@ -26,6 +27,9 @@ const PRICES: ModelPriceTable = {
 };
 const CALL_COST_USD = 0.002;
 
+/** Keys that would identify a tenant, a user, a conversation, a thread or a ticket. */
+const ID_KEY = /tenant|user|conversation|thread|ticket/i;
+
 const agent = () => authHeaders({ roles: [ROLES.supportAgent] });
 const lead = () => authHeaders({ userId: "lead-1", roles: [ROLES.supportLead] });
 
@@ -39,6 +43,7 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
   let app: TestApp;
   let model: SchemaRoutedModel;
   const lines: string[] = [];
+  const metrics = new RecordingMetrics();
 
   const triage = (ticketId: string, headers: Record<string, string> = agent()) =>
     fetch(`${app.url}/v1/tickets/${ticketId}/triage`, { method: "POST", headers });
@@ -82,6 +87,7 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
         models: { agent: new SchemaRoutedModel(), utility: model },
         embeddings: new CountingEmbeddings(),
         vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
+        metrics,
       },
     });
   });
@@ -126,6 +132,35 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
       "multi_query",
       "triage_draft",
     ]);
+  });
+
+  it("records a completed triage as a final triage turn and an escalation as approval_required", async () => {
+    const before = metrics.events.length;
+    expect((await triage("T-1001")).status).toBe(200);
+    await escalate("T-1003");
+    const events = metrics.events.slice(before);
+
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "triage",
+        outcome: "final",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: null,
+      },
+      {
+        type: "agent_turn",
+        agent: "triage",
+        outcome: "approval_required",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: null,
+      },
+    ]);
+    for (const event of events) {
+      expect(Object.keys(event)).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(ID_KEY)]),
+      );
+    }
   });
 
   it("escalates a refund and gives the same interruptId again without the model", async () => {

@@ -2,6 +2,7 @@ import type { BaseMessage } from "@langchain/core/messages";
 import { type ToolRuntime, tool } from "langchain";
 import { z } from "zod";
 import type { Retriever } from "../ports/retriever.js";
+import { DEFAULT_RETRIEVAL_MAX_CONTEXT_TOKENS, fitToTokenBudget } from "./context-budget.js";
 import { formatDocumentsForModel } from "./format-documents.js";
 import { sourceIdOffset } from "./source-ids.js";
 import { ToolContextSchema } from "./tool-context.js";
@@ -29,8 +30,14 @@ const SearchKnowledgeBaseInput = z.object({ query: z.string().min(2).max(300) })
  * Searches the knowledge base of the run's tenant. The model gets the fragments as data
  * (`formatDocumentsForModel`) with ids unique in the thread (`sourceIdOffset`); the artifact keeps
  * their sources for the citation check. No results: `NO_RELEVANT_CONTEXT` and no sources.
+ * The fragments are cut to `maxContextTokens` (`fitToTokenBudget`) before formatting, so ids and
+ * sources cover only the kept ones.
  */
-export function createSearchKnowledgeBaseTool(deps: { retriever: Retriever }) {
+export function createSearchKnowledgeBaseTool(deps: {
+  retriever: Retriever;
+  maxContextTokens?: number | undefined;
+}) {
+  const maxContextTokens = deps.maxContextTokens ?? DEFAULT_RETRIEVAL_MAX_CONTEXT_TOKENS;
   return tool(
     async ({ query }, runtime: ToolRuntime): Promise<[string, SearchArtifact]> => {
       runtime.writer?.({ type: "progress", stage: "retrieval" });
@@ -39,7 +46,8 @@ export function createSearchKnowledgeBaseTool(deps: { retriever: Retriever }) {
       if (result.status === "no_relevant_context") return [NO_RELEVANT_CONTEXT, { sources: [] }];
       const messages = (runtime.state as { messages?: BaseMessage[] } | undefined)?.messages ?? [];
       const offset = sourceIdOffset(messages, runtime.toolCallId);
-      const found = result.chunks.map((chunk, index) => ({ id: `S${offset + index + 1}`, chunk }));
+      const { items: kept } = fitToTokenBudget(result.chunks, maxContextTokens);
+      const found = kept.map((chunk, index) => ({ id: `S${offset + index + 1}`, chunk }));
       const content = formatDocumentsForModel(
         found.map(({ id, chunk }) => ({ id, title: chunk.title, text: chunk.text })),
       );

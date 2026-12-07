@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
@@ -9,6 +8,7 @@ import { ID_SEGMENT } from "../../../memory/thread-id.js";
 import { hmacId } from "../../../observability/redact.js";
 import { CORE } from "../../tokens.js";
 import { IS_PUBLIC } from "./public.decorator.js";
+import { timingSafeEqualText } from "./safe-compare.js";
 import "./request-identity.js";
 
 const ROLE = /^[a-z]+:[a-z]+$/;
@@ -19,8 +19,6 @@ const BEARER = /^Bearer /i;
 /** One error for every failure, so the response does not tell which check failed. */
 const unauthenticated = () => new AppError("UNAUTHENTICATED", "Unauthenticated");
 
-const sha256 = (value: string): Buffer => createHash("sha256").update(value).digest();
-
 /**
  * Global guard: `authorization: Bearer <API_KEY>` plus `x-tenant-id`, `x-user-id` and optional
  * `x-user-roles` (comma-separated). Sets `request.identity`. Routes with `@Public()` skip it.
@@ -30,15 +28,10 @@ const sha256 = (value: string): Buffer => createHash("sha256").update(value).dig
  */
 @Injectable()
 export class ApiKeyIdentityGuard implements CanActivate {
-  /** Hashed once: compared with `timingSafeEqual` on equal-length digests. */
-  private readonly apiKeyDigest: Buffer;
-
   constructor(
     @Inject(CORE) private readonly core: Core,
     @Inject(Reflector) private readonly reflector: Reflector,
-  ) {
-    this.apiKeyDigest = sha256(core.env.API_KEY);
-  }
+  ) {}
 
   canActivate(context: ExecutionContext): boolean {
     const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC, [
@@ -57,7 +50,7 @@ export class ApiKeyIdentityGuard implements CanActivate {
     if (header === undefined || !BEARER.test(header)) throw unauthenticated();
     const key = header.slice("Bearer ".length);
     // Digests of both values: equal lengths, so neither a throw nor timing reveals the key length.
-    if (!timingSafeEqual(sha256(key), this.apiKeyDigest)) throw unauthenticated();
+    if (!timingSafeEqualText(key, this.core.env.API_KEY)) throw unauthenticated();
   }
 
   private readIdentity(request: Request): Identity {

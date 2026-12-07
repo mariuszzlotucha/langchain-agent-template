@@ -37,6 +37,7 @@ import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { createRefundWorkflow } from "../../src/workflows/refund.workflow.js";
 import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
 import { FixedClock } from "../fakes/fixed-clock.js";
+import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { staticRetriever } from "../support/kb-retriever.js";
 import { testEnv } from "../support/test-env.js";
@@ -393,6 +394,7 @@ describe("support agent with the knowledge base", () => {
       minScore: 0.3,
       topK: 5,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     const agent = createSupportAgent({ model: scenarioOne(), tickets: tickets(), retriever });
 
@@ -515,6 +517,7 @@ describe("support agent with the knowledge base", () => {
       minScore: 0.3,
       topK: 5,
       tracingClient: null,
+      metrics: new RecordingMetrics(),
     });
     const agent = createSupportAgent({
       model,
@@ -560,7 +563,7 @@ describe("support agent with the knowledge base", () => {
     });
 
     const turn = await streamSupportAgent(
-      { agent, spec: "test:m", usage, callbacks: [], logger },
+      { agent, spec: "test:m", usage, callbacks: [], logger, metrics: new RecordingMetrics() },
       "Ile mam dni na zwrot?",
       {
         signal: new AbortController().signal,

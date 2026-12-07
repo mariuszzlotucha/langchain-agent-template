@@ -17,6 +17,7 @@ import { threadIds } from "../../src/memory/thread-id.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { refundIdFor } from "../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
+import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { testEnv } from "../support/test-env.js";
 import { TEST_CONTEXT, TEST_IDENTITY, TEST_REQUEST_ID } from "../support/test-identity.js";
 import { createTestDatabase } from "./support/postgres.js";
@@ -85,6 +86,7 @@ describe("a refund approval across a core restart with PERSISTENCE=postgres", ()
         usage: first.usage,
         callbacks: first.tracing.callbacks,
         logger: first.logger,
+        metrics: new RecordingMetrics(),
       },
       "Zwróć 250 zł dla T-1001, podwójne obciążenie",
       {

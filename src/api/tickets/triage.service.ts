@@ -10,9 +10,11 @@ import type { TriageStateValue } from "../../graphs/ticket-triage/state.js";
 import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog } from "../../observability/redact.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
+import type { TurnOutcome } from "../../ports/metrics.js";
 import type { SourceRef } from "../../tools/search-knowledge-base.tool.js";
 import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
+import { failedTurnOutcome, recordTurnMetrics } from "../common/metrics/turn-metrics.js";
 import { CORE } from "../tokens.js";
 import type { ResumeBody, TriageResult } from "./dto.js";
 
@@ -137,7 +139,9 @@ export class TriageService {
    * The pattern of `ConversationsService`: a lease on the triage thread (`THREAD_BUSY` when it is
    * taken), a run registered in `ActiveRuns`, the `RUN_TIMEOUT_MS` limit, and in `finally` the
    * lease released and one `ticket triage` log. Cost comes from `RunUsageCollector`
-   * (`handleLLMEnd` of every model call through `usage.record`).
+   * (`handleLLMEnd` of every model call through `usage.record`). Every run under the lease records
+   * `agent_turn` with `agent: "triage"`: `completed` is `final`, `awaiting_input`
+   * `approval_required`, `RUN_ABORTED` `aborted`, any other error `error`.
    */
   private async runLeased(
     identity: Identity,
@@ -152,7 +156,13 @@ export class TriageService {
     if (lease === null) throw new AppError("THREAD_BUSY", "Ticket triage is busy");
 
     const started = performance.now();
-    const collector = new RunUsageCollector({ usage, spec: env.MODEL, requestId, logger });
+    const collector = new RunUsageCollector({
+      usage,
+      spec: env.MODEL,
+      requestId,
+      logger,
+      metrics: ports.metrics,
+    });
     const controller = new AbortController();
     const unregister = this.activeRuns.register(controller);
     // Own timer instead of `AbortSignal.timeout`, so `finally` can clear it when the run ends early.
@@ -163,6 +173,7 @@ export class TriageService {
     );
     const signal = AbortSignal.any([controller.signal, timeout.signal]);
     let outcome = "unknown";
+    let turnOutcome: TurnOutcome = "error";
     try {
       const config = buildTriageRunConfig({
         tenantId,
@@ -174,14 +185,30 @@ export class TriageService {
       });
       const result = await run(config);
       outcome = result.status === "completed" ? result.outcome : result.status;
+      turnOutcome = result.status === "completed" ? "final" : "approval_required";
       return result;
     } catch (error: unknown) {
       const thrown = runTimeoutError(signal, error);
       outcome = toAppError(thrown).code;
+      turnOutcome = failedTurnOutcome(outcome);
       throw thrown;
     } finally {
       clearTimeout(runTimer);
       unregister();
+      recordTurnMetrics(
+        ports.metrics,
+        [
+          {
+            type: "agent_turn",
+            agent: "triage",
+            outcome: turnOutcome,
+            durationMs: performance.now() - started,
+            timeToFirstEventMs: null,
+          },
+        ],
+        logger,
+        requestId,
+      );
       try {
         await lease.release();
       } catch (error: unknown) {

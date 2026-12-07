@@ -3,11 +3,14 @@ import { HumanMessage } from "@langchain/core/messages";
 import type { Logger } from "pino";
 import { runTimeoutError, toAppError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
-import { RunUsageCollector } from "../../observability/run-usage.js";
+import { type EstimatedInput, RunUsageCollector } from "../../observability/run-usage.js";
+import type { Metrics, StructuredOutputOutcome } from "../../ports/metrics.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
 import { buildSupportRunConfig } from "./run-config.js";
 import type { SupportAgent } from "./support.agent.js";
+import { SUPPORT_ANSWER_TOOL } from "./support.schema.js";
+import { structuredOutputOutcome } from "./turn-stats.js";
 
 export interface AskSupportAgentDeps {
   agent: SupportAgent;
@@ -20,6 +23,8 @@ export interface AskSupportAgentDeps {
   callbacks: BaseCallbackHandler[];
   /** Gets `chat run failed` and `late model usage`. */
   logger: Logger;
+  /** `core.ports.metrics`: one `model_call` per model call of the turn. */
+  metrics: Metrics;
 }
 
 export interface AskSupportAgentOptions {
@@ -31,6 +36,8 @@ export interface AskSupportAgentOptions {
 
 export interface SupportTurn {
   answer: FinalAnswer;
+  /** Whether `support_answer` was valid on the first try of this turn, after a retry, or missing. */
+  structuredOutput: StructuredOutputOutcome;
   /** Sum over the model calls of this turn; `null` when none of them reported usage. */
   usage: ModelUsage | null;
   /** Sum over the model calls of this turn; `null` when any of them has no known cost. */
@@ -38,6 +45,10 @@ export interface SupportTurn {
   modelCalls: number;
   /** Model calls of this turn that failed; included in `modelCalls`. */
   failedModelCalls: number;
+  /** Input tokens of the last successful model call with usage; 0 without one. */
+  lastInputTokens: number;
+  /** Estimated composition of `lastInputTokens`; `toTurnUsage` gives the employee's view. */
+  estimatedInput: EstimatedInput;
 }
 
 /**
@@ -58,6 +69,7 @@ export async function askSupportAgent(
     fallbackSpec: deps.fallbackSpec,
     requestId,
     logger: deps.logger,
+    metrics: deps.metrics,
   });
   let state: Awaited<ReturnType<SupportAgent["invoke"]>>;
   try {
@@ -74,7 +86,11 @@ export async function askSupportAgent(
     throw logFailedRun(deps, requestId, collector, runTimeoutError(opts.signal, error));
   }
 
-  return { answer: finalizeSupportAnswer(state), ...collector.close() };
+  return {
+    answer: finalizeSupportAnswer(state),
+    structuredOutput: structuredOutputOutcome(state.messages, SUPPORT_ANSWER_TOOL),
+    ...collector.close(),
+  };
 }
 
 /**

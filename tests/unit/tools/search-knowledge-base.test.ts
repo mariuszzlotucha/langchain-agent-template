@@ -8,6 +8,7 @@ import {
 import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
 import { runToolViaAgent } from "../../support/run-tool.js";
@@ -20,6 +21,7 @@ const retrieverOn = (index: StaticVectorIndex) =>
     minScore: 0.3,
     topK: 5,
     tracingClient: null,
+    metrics: new RecordingMetrics(),
   });
 
 describe("search_knowledge_base", () => {
@@ -55,6 +57,25 @@ describe("search_knowledge_base", () => {
       { query: "zwrot" },
     );
     expect((message.artifact as SearchArtifact).sources[0]?.url).toBe("https://example.com/zwroty");
+  });
+
+  it("cuts the fragments to maxContextTokens and cites only the kept ones", async () => {
+    const chunks = ["a", "b"].map((letter, index) => ({
+      chunkId: `zwroty.md#${letter}`,
+      sourceId: "zwroty.md",
+      title: "Zwroty",
+      text: letter.repeat(1600),
+      similarity: 0.9 - index * 0.01,
+    }));
+    const message = await runToolViaAgent(
+      createSearchKnowledgeBaseTool({ retriever: staticRetriever(chunks), maxContextTokens: 250 }),
+      { query: "zwrot" },
+    );
+    expect((message.artifact as SearchArtifact).sources).toEqual([
+      { id: "S1", sourceId: "zwroty.md", chunkId: "zwroty.md#a", title: "Zwroty" },
+    ]);
+    expect(message.text).toContain(" […]");
+    expect(message.text).not.toContain('id="S2"');
   });
 
   it("returns NO_RELEVANT_CONTEXT and no sources without results", async () => {

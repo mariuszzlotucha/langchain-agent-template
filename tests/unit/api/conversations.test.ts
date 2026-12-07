@@ -6,13 +6,18 @@ import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.
 import { threadIds } from "../../../src/memory/thread-id.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
+import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 import { parseSse } from "../../support/sse.js";
+import { testEnv } from "../../support/test-env.js";
 import { TEST_IDENTITY } from "../../support/test-identity.js";
 
 const MAX_INPUT_CHARS = 200;
+
+/** Keys that would identify a tenant, a user, a conversation, a thread or a ticket. */
+const ID_KEY = /tenant|user|conversation|thread|ticket/i;
 
 type ErrorBody = { error: { code: string; message: string; requestId: string } };
 
@@ -39,6 +44,7 @@ const lastUserTexts = (model: FakeBuiltModel) =>
 describe("POST /v1/conversations/:conversationId/messages", () => {
   let app: TestApp;
   let model: FakeBuiltModel;
+  const metrics = new RecordingMetrics();
 
   const post = (
     conversationId: string,
@@ -54,11 +60,13 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
   beforeAll(async () => {
     model = fakeModel();
     app = await startTestApp({
-      env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS) },
+      // The metric tests add requests: the default 20 per minute would refuse the last ones.
+      env: { MAX_INPUT_CHARS: String(MAX_INPUT_CHARS), RATE_LIMIT_PER_MINUTE: "100" },
       core: {
         models: { agent: model, utility: fakeModel() },
         embeddings: new CountingEmbeddings(),
         vectorIndex: new StaticVectorIndex(DEFAULT_KB_CHUNKS),
+        metrics,
       },
     });
   });
@@ -67,24 +75,90 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     await app?.close();
   });
 
-  it("streams tool_call, tool_result, final and done for a ticket question", async () => {
+  it("streams tool_call, tool_result, usage, final and done for a ticket question", async () => {
     answerAfterTicket(model, "T-1001 jest otwarty");
     const res = await post("c-ticket", { message: "Jaki jest status T-1001?" });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
     const text = await res.text();
     const events = parseSse(text);
-    expect(events.map((e) => e.event)).toEqual(["tool_call", "tool_result", "final", "done"]);
-    expect(events.map((e) => e.id)).toEqual([1, 2, 3, 4]);
+    expect(events.map((e) => e.event)).toEqual([
+      "tool_call",
+      "tool_result",
+      "usage",
+      "final",
+      "done",
+    ]);
+    expect(events.map((e) => e.id)).toEqual([1, 2, 3, 4, 5]);
     expect(events[0]?.data).toEqual({ name: TOOL_NAMES.getTicket });
     expect(events[1]?.data).toEqual({ name: TOOL_NAMES.getTicket, ok: true });
-    expect(events[2]?.data).toEqual({
+    expect(events[3]?.data).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: false,
       warnings: [],
     });
     expect(text).not.toContain("Returning structured response");
+  });
+
+  it("sends the token use of the turn in usage before final", async () => {
+    const withUsage = (message: AIMessage<StandardMessageStructure>, input: number) =>
+      new AIMessage<StandardMessageStructure>({
+        content: message.content,
+        tool_calls: message.tool_calls ?? [],
+        usage_metadata: {
+          input_tokens: input,
+          output_tokens: 20,
+          total_tokens: input + 20,
+          input_token_details: { cache_read: 100 },
+        },
+      });
+    model
+      .respond(withUsage(callTool(TOOL_NAMES.getTicket, { ticketId: "T-1001" }, "c1"), 1000))
+      .respond(
+        withUsage(
+          callTool(
+            SUPPORT_ANSWER_TOOL,
+            { answer: "T-1001 jest otwarty", citations: [], needsHuman: false },
+            "c2",
+          ),
+          3000,
+        ),
+      );
+    const res = await post("c-usage", { message: "Jaki jest status T-1001?" });
+    const events = parseSse(await res.text());
+
+    expect(events.map((e) => e.event)).toEqual([
+      "tool_call",
+      "tool_result",
+      "usage",
+      "final",
+      "done",
+    ]);
+    expect(events[2]?.data).toEqual({
+      modelCalls: 2,
+      failedModelCalls: 0,
+      inputTokens: 4000,
+      outputTokens: 40,
+      cacheReadTokens: 200,
+      lastInputTokens: 3000,
+      contextBudgetTokens: 12000,
+      contextUsedPercent: 25,
+      estimatedInput: {
+        historyTokens: expect.any(Number),
+        toolResultTokens: expect.any(Number),
+        otherTokens: expect.any(Number),
+      },
+    });
+    const { estimatedInput } = (events[2]?.data ?? {}) as {
+      estimatedInput: { historyTokens: number; toolResultTokens: number; otherTokens: number };
+    };
+    // The last call's input has the user message and the get_ticket result.
+    expect(estimatedInput.historyTokens).toBeGreaterThan(0);
+    expect(estimatedInput.toolResultTokens).toBeGreaterThan(0);
+    expect(
+      estimatedInput.historyTokens + estimatedInput.toolResultTokens + estimatedInput.otherTokens,
+    ).toBe(3000);
   });
 
   it("sends the cited source in final and never the raw search result", async () => {
@@ -105,6 +179,7 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
       "tool_call",
       "progress",
       "tool_result",
+      "usage",
       "final",
       "done",
     ]);
@@ -115,6 +190,111 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     expect(final.citations[0]).toMatchObject({ id: "S1", sourceId: "zwroty.md" });
     expect(final.warnings).toEqual([]);
     expect(text).not.toContain("Masz 14 dni na zwrot towaru");
+  });
+
+  it("records a model_call per model call with the provider and model of MODEL", async () => {
+    const [provider, modelName] = testEnv().MODEL.split(/:(.*)/s);
+    const before = metrics.events.length;
+    answerAfterTicket(model, "ok");
+    const res = await post("c-metrics", { message: "Status T-1001?" });
+    await res.text();
+    const modelCalls = metrics.events.slice(before).filter((e) => e.type === "model_call");
+    expect(modelCalls).toHaveLength(2);
+    for (const call of modelCalls) {
+      expect(call).toMatchObject({ provider, model: modelName, outcome: "ok" });
+    }
+  });
+
+  it("records the turn, the structured answer, the retrieval and the answer of a knowledge base question", async () => {
+    const before = metrics.events.length;
+    model
+      .respond(callTool(TOOL_NAMES.searchKnowledgeBase, { query: "zwrot towaru" }, "s1"))
+      .respond(
+        callTool(
+          SUPPORT_ANSWER_TOOL,
+          { answer: "Masz 14 dni [S1].", citations: ["S1"], needsHuman: false },
+          "c2",
+        ),
+      );
+    const res = await post("c-kb-metrics", { message: "Ile mam dni na zwrot?" });
+    await res.text();
+    const events = metrics.events.slice(before);
+
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "agent_turn", agent: "support", outcome: "final" }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "structured_output", outcome: "valid_first_try" }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "retrieval", status: "ok", mode: "dense" }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "answer", agent: "support", needsHuman: false }),
+    );
+    const turns = events.filter((e) => e.type === "agent_turn");
+    expect(turns).toHaveLength(1);
+    expect(turns[0]?.timeToFirstEventMs).toEqual(expect.any(Number));
+    expect(turns[0]?.durationMs).toEqual(expect.any(Number));
+    for (const event of events) {
+      expect(Object.keys(event)).not.toEqual(
+        expect.arrayContaining([expect.stringMatching(ID_KEY)]),
+      );
+    }
+  });
+
+  it("records valid_after_retry for a turn with an invalid answer and valid_first_try for the next turn", async () => {
+    const structured = () =>
+      metrics.events.filter((e) => e.type === "structured_output").map((e) => e.outcome);
+    const before = structured().length;
+    model
+      .respond(
+        callTool(SUPPORT_ANSWER_TOOL, { answer: "", citations: [], needsHuman: false }, "r1"),
+      )
+      .respond(
+        callTool(
+          SUPPORT_ANSWER_TOOL,
+          { answer: "Druga próba", citations: [], needsHuman: false },
+          "r2",
+        ),
+      );
+    await (await post("c-retry-metrics", { message: "Cześć" })).text();
+    answerNow(model, "Kolejna tura");
+    await (await post("c-retry-metrics", { message: "A teraz?" })).text();
+
+    expect(structured().slice(before)).toEqual(["valid_after_retry", "valid_first_try"]);
+  });
+
+  it("records a turn that ends with a run error as error, without structured_output or answer", async () => {
+    const failed = Object.assign(new Error("provider failed"), { status: 429 });
+    model.respond(failed).respond(failed).respond(failed);
+    const before = metrics.events.length;
+    await (await post("c-fail-metrics", { message: "Cześć" })).text();
+    const events = metrics.events.slice(before);
+
+    expect(events.filter((e) => e.type === "agent_turn")).toEqual([
+      {
+        type: "agent_turn",
+        agent: "support",
+        outcome: "error",
+        durationMs: expect.any(Number),
+        timeToFirstEventMs: expect.any(Number),
+      },
+    ]);
+    expect(events.some((e) => e.type === "structured_output" || e.type === "answer")).toBe(false);
+  });
+
+  it("records no turn for a message refused before the stream opens", async () => {
+    const threadId = threadIds.conversation(TEST_IDENTITY, "c-busy-metrics");
+    const lease = await app.core.ports.threadLease.acquire(threadId, 60_000);
+    const before = metrics.events.length;
+    try {
+      const res = await post("c-busy-metrics", { message: "Cześć" });
+      expect(res.status).toBe(409);
+    } finally {
+      await lease?.release();
+    }
+    expect(metrics.events.slice(before).some((e) => e.type === "agent_turn")).toBe(false);
   });
 
   it("frees the lease of the conversation after the run", async () => {
@@ -203,9 +383,9 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     const res = await post("c-retry", { message: "Cześć" });
     const events = parseSse(await res.text());
 
-    expect(events.map((e) => e.event)).toEqual(["retry", "final", "done"]);
+    expect(events.map((e) => e.event)).toEqual(["retry", "usage", "final", "done"]);
     expect(events[0]?.data).toEqual({});
-    expect(events[1]?.data).toMatchObject({ answer: "Po ponowieniu" });
+    expect(events[2]?.data).toMatchObject({ answer: "Po ponowieniu" });
   });
 
   it("[RF2] remembers the first message of a conversation in the second turn", async () => {
@@ -215,7 +395,7 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     const res = await post("c1", { message: "Jak mam na imię?" });
     const events = parseSse(await res.text());
 
-    expect(events.map((e) => e.event)).toEqual(["final", "done"]);
+    expect(events.map((e) => e.event)).toEqual(["usage", "final", "done"]);
     expect(lastUserTexts(model)).toEqual(["Mam na imię Ola", "Jak mam na imię?"]);
   });
 

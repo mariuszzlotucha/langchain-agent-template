@@ -16,9 +16,13 @@ export function createSupportTools(deps: {
   tickets: TicketRepository;
   retriever: Retriever;
   refund?: RequestRefundToolDeps | undefined;
+  maxContextTokens?: number | undefined;
 }): StructuredTool[] {
   return [
-    createSearchKnowledgeBaseTool({ retriever: deps.retriever }),
+    createSearchKnowledgeBaseTool({
+      retriever: deps.retriever,
+      maxContextTokens: deps.maxContextTokens,
+    }),
     createGetTicketTool({ tickets: deps.tickets }),
     ...(deps.refund === undefined ? [] : [createRequestRefundTool(deps.refund)]),
   ];

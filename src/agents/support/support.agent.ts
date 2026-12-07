@@ -22,6 +22,8 @@ export interface SupportAgentDeps {
   tickets: TicketRepository;
   /** Knowledge base search of `search_knowledge_base`. */
   retriever: Retriever;
+  /** Estimated tokens of fragments one search returns; default `DEFAULT_RETRIEVAL_MAX_CONTEXT_TOKENS`. */
+  maxContextTokens?: number | undefined;
   checkpointer?: BaseCheckpointSaver | undefined;
   limits?: Partial<SupportLimits> | undefined;
   /** The core logs the original tool errors through it. */
@@ -67,6 +69,7 @@ export function createSupportAgent(deps: SupportAgentDeps) {
       tickets: deps.tickets,
       retriever: deps.retriever,
       refund: deps.refund,
+      maxContextTokens: deps.maxContextTokens,
     }),
     systemPrompt: SUPPORT_SYSTEM_PROMPT,
     middleware,

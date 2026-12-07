@@ -289,6 +289,8 @@ Zasady:
 
 ## Zadanie 11.3: Metryki Prometheus
 
+> Zrealizowane w S-22 (`metrics-and-usage`) z odejściami: `ustalenia.md` #98, #99.
+
 **Files:**
 - Modify: `package.json` — dependencies: `"prom-client": "15.1.3"`
 - Create: `src/ports/metrics.ts`, `src/adapters/prometheus-metrics.ts`, `src/observability/model-prices.ts`, `src/observability/metrics-callback.ts`, `src/agents/support/turn-stats.ts`
@@ -992,6 +994,8 @@ Zasady:
 - [ ] **Step 5: Commit** — `feat(budget): add per-run token budget and daily tenant token budget`
 
 ## Zadanie 11.12: Budżet kontekstu i zdarzenie `usage`
+
+> Zrealizowane w S-22 (`metrics-and-usage`) z odejściami: `ustalenia.md` #100, #101.
 
 **Files:**
 - Create: `src/tools/context-budget.ts`, `src/agents/support/turn-usage.ts`, `tests/unit/tools/context-budget.test.ts`, `tests/unit/agents/turn-usage.test.ts`

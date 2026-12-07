@@ -3,6 +3,7 @@ import { TRIAGE_CATEGORIES, TRIAGE_PRIORITIES } from "../domain/triage.js";
 import { ID_SEGMENT } from "../memory/thread-id.js";
 import { isModelProvider, MODEL_PROVIDERS, type ModelProvider } from "../models/providers.js";
 import { INDEX_VERSION_PATTERN } from "../retrieval/index-version.js";
+import { DEFAULT_RETRIEVAL_MAX_CONTEXT_TOKENS } from "../tools/context-budget.js";
 import { worstCaseModelCallMs } from "./model-retry.js";
 
 /**
@@ -120,6 +121,8 @@ export const envSchema = z
     DB_STATEMENT_TIMEOUT_MS: variable(int(100).default(15000)),
     API_KEY: variable(secret()),
     REDACTION_HMAC_SECRET: variable(secret()),
+    // Bearer token of the `GET /metrics` scraper; unset, the endpoint answers 404.
+    METRICS_TOKEN: variable(secret().optional()),
     LANGSMITH_TRACING: variable(flag()),
     // Checked in superRefine and left out of Env; @langchain/core compares them with "true".
     LANGSMITH_TRACING_V2: variable(z.string().optional()),
@@ -132,6 +135,12 @@ export const envSchema = z
     MAX_INPUT_CHARS: variable(int(100, 20000).default(4000)),
     RETRIEVAL_TOP_K: variable(int(1, 20).default(5)),
     RETRIEVAL_MIN_SCORE: variable(z.coerce.number().min(0).max(1).default(0.3)),
+    // Estimated tokens of fragments one knowledge base search gives the model; the rest is cut.
+    RETRIEVAL_MAX_CONTEXT_TOKENS: variable(
+      int(200, 8000).default(DEFAULT_RETRIEVAL_MAX_CONTEXT_TOKENS),
+    ),
+    // Denominator of `contextUsedPercent` in the turn usage; nothing enforces it.
+    CONTEXT_BUDGET_TOKENS: variable(int(1000, 1000000).default(12000)),
     // Refund amounts go to `integer` columns (migration 004): above PG_INT_MAX the INSERT overflows.
     REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0, PG_INT_MAX).default(10000)),
     REFUND_MAX_AMOUNT_MINOR: variable(int(1, PG_INT_MAX).default(100000)),
