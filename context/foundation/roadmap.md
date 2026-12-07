@@ -3,7 +3,7 @@ project: langchain-agent-template
 version: 3
 status: draft                    # draft | active | locked
 created: 2026-12-03
-updated: 2026-12-06
+updated: 2026-12-07
 prd_version: —
 main_goal: quality
 top_blocker: decisions
@@ -52,7 +52,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | ID   | Change ID                   | Outcome (user can …)                                                                 | Prerequisites          | PRD refs | Status   |
 | ---- | --------------------------- | ------------------------------------------------------------------------------------ | ---------------------- | -------- | -------- |
 | S-13 | eval-runs                   | zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI            | S-05, S-06, S-08 | MS-12    | done |
-| S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | ready |
+| S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | planning |
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | ready |
 | S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | proposed |
 | S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | proposed |
@@ -127,7 +127,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** metryki z 11.3 są w „Consumes” breakera (11.10), budżetów (11.11), hybrydy (11.6) i CI (11.21), a port metryk zmieniają też 11.8 i 11.16, więc idą wcześnie; endpoint `/metrics` nie może ujawniać danych tenantów.
-- **Status:** ready
+- **Status:** planning
 
 ### S-27: LangGraph Studio
 
