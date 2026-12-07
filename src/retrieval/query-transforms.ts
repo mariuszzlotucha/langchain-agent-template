@@ -8,13 +8,15 @@ const MultiQuerySchema = z
   .object({ queries: z.array(z.string().min(2).max(300)).min(1).max(5) })
   .meta({ title: "multi_query" });
 
-function multiQueryPrompt(variants: number): string {
-  return [
-    `Write up to ${variants} alternative search queries for the user's question.`,
-    "They search a customer support knowledge base.",
-    "Keep the language of the question. Use other words and synonyms, not a copy of the question.",
-  ].join(" ");
-}
+/**
+ * System prompt of the multi-query call. `{variants}` stands for the number of variants and is
+ * filled in at call time. Versioned in `src/prompts/registry.ts`.
+ */
+export const MULTI_QUERY_PROMPT = [
+  "Write up to {variants} alternative search queries for the user's question.",
+  "They search a customer support knowledge base.",
+  "Keep the language of the question. Use other words and synonyms, not a copy of the question.",
+].join(" ");
 
 /**
  * Multi-query: `[query, ...variants]` with variants unique (trimmed, case-insensitive, never the
@@ -28,7 +30,10 @@ export function createMultiQueryTransform(
   return async (query) => {
     try {
       const raw = await model.withStructuredOutput(MultiQuerySchema).invoke([
-        { role: "system", content: multiQueryPrompt(options.variants) },
+        {
+          role: "system",
+          content: MULTI_QUERY_PROMPT.replace("{variants}", String(options.variants)),
+        },
         { role: "user", content: query },
       ]);
       const { queries } = MultiQuerySchema.parse(raw);

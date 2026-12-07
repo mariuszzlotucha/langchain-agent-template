@@ -20,13 +20,28 @@ export const anonymizeTraceValues = createAnonymizer((value) => redactText(value
   maxDepth: 24,
 });
 
-/** Top-level metadata keys sent unmasked: ids without PII (`userIdHash` is an HMAC). */
-const METADATA_ID_KEYS: ReadonlySet<string> = new Set(["requestId", "tenantId", "userIdHash"]);
+/**
+ * Top-level metadata keys sent unmasked, in two groups. Ids without PII: `requestId`, `tenantId`
+ * and `userIdHash` (an HMAC). Version labels from the configuration, without personal data:
+ * `model`, `promptVersion` and `indexVersion`, so a filter by them always works (a digit-only
+ * `INDEX_VERSION` would become `[PHONE]` or `[CARD]`).
+ * A value under these keys skips `redactText` in every run: put there only ids and labels from
+ * the configuration, never text from a request.
+ */
+const METADATA_ID_KEYS: ReadonlySet<string> = new Set([
+  "requestId",
+  "tenantId",
+  "userIdHash",
+  "model",
+  "promptVersion",
+  "indexVersion",
+]);
 
 /**
- * Masks run metadata like `anonymizeTraceValues`, except the top-level id keys. Without it the
- * anonymizer turns a digit-only `requestId` into `[CARD]` or `[PHONE]` and the run cannot be
- * found by the id from the request log. `path` is the dotted key path, e.g. `"requestId"`.
+ * Masks run metadata like `anonymizeTraceValues`, except the top-level id and version keys
+ * (`METADATA_ID_KEYS`). Without it the anonymizer turns a digit-only `requestId` into `[CARD]`
+ * or `[PHONE]` and the run cannot be found by the id from the request log. `path` is the dotted
+ * key path, e.g. `"requestId"`.
  */
 export const anonymizeTraceMetadata = createAnonymizer(
   (value, path) => (path !== undefined && METADATA_ID_KEYS.has(path) ? value : redactText(value)),

@@ -73,6 +73,7 @@ export async function streamSupportAgent(
           recursionLimit: opts.recursionLimit,
           callbacks: [...deps.callbacks, collector],
           threadId: opts.threadId,
+          versions: deps.versions,
         }),
         streamMode: ["updates", "messages", "custom"],
       },

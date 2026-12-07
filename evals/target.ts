@@ -10,6 +10,7 @@ import type { Core } from "../src/composition.js";
 import { ROLES } from "../src/domain/identity.js";
 import { threadIds } from "../src/memory/thread-id.js";
 import { hmacId } from "../src/observability/redact.js";
+import { supportRunVersions } from "../src/prompts/registry.js";
 import { collectThreadSources } from "../src/retrieval/citations.js";
 import { toolContextFor } from "../src/tools/tool-context.js";
 import { SOURCE_TOOL_NAMES } from "../src/tools/tool-names.js";
@@ -68,6 +69,7 @@ export function createEvalTarget(
         recursionLimit: core.env.RECURSION_LIMIT,
         callbacks: [new LangChainTracer({ client })],
         threadId,
+        versions: supportRunVersions(core.env),
       }),
     );
     const messages = state.messages;

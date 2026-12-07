@@ -26,6 +26,7 @@
     "db:seed": "tsx --env-file=.env scripts/db-seed.ts",
     "ingest": "tsx --env-file=.env scripts/ingest.ts",
     "index-versions": "tsx --env-file=.env scripts/index-versions.ts",
+    "prompts:lock": "tsx scripts/prompts-lock.ts",
     "model:check": "tsx --env-file=.env scripts/model-check.ts",
     "langgraph:dev": "langgraphjs dev",
     "review": "npm --prefix tools/code-reviewer run --silent review",

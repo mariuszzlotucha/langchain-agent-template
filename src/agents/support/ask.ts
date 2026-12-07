@@ -5,6 +5,7 @@ import { runTimeoutError, toAppError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
 import { type EstimatedInput, RunUsageCollector } from "../../observability/run-usage.js";
 import type { Metrics, StructuredOutputOutcome } from "../../ports/metrics.js";
+import type { RunVersions } from "../../prompts/registry.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
 import { buildSupportRunConfig } from "./run-config.js";
@@ -18,6 +19,8 @@ export interface AskSupportAgentDeps {
   spec: string;
   /** `FALLBACK_MODEL`: prices the calls the fallback model answered. `null` or unset: none. */
   fallbackSpec?: string | null | undefined;
+  /** `supportRunVersions(env)`: goes to the run metadata and the `prompt:` tag. */
+  versions: RunVersions;
   usage: UsageRecorder;
   /** `core.tracing.callbacks`; empty when tracing is off. */
   callbacks: BaseCallbackHandler[];
@@ -80,6 +83,7 @@ export async function askSupportAgent(
         signal: opts.signal,
         recursionLimit: opts.recursionLimit,
         callbacks: [...deps.callbacks, collector],
+        versions: deps.versions,
       }),
     );
   } catch (error: unknown) {

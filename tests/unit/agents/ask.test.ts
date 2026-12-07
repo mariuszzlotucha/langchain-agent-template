@@ -24,6 +24,7 @@ import { AppError, toAppError } from "../../../src/errors/app-error.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { supportRunVersions } from "../../../src/prompts/registry.js";
 import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
@@ -43,6 +44,9 @@ const prices: ModelPriceTable = {
 const quietLogger = createLogger({ LOG_LEVEL: "fatal" });
 
 const recorder = () => createUsageRecorder({ logger: quietLogger, prices });
+
+/** Run versions of the turns that have no env. */
+const VERSIONS = { model: "openai:gpt-4.1-mini", prompt: "support@1,multi_query@1", index: "v1" };
 
 /** pino logger writing JSON lines to memory. */
 function memoryLogger(level: "info" | "debug" = "info") {
@@ -127,6 +131,7 @@ function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
     deps: {
       agent,
       spec: "openai:m",
+      versions: VERSIONS,
       usage,
       callbacks: [],
       logger,
@@ -315,7 +320,7 @@ describe("askSupportAgent", () => {
     expect(other.answer.answer).toBe("TICKET_NOT_FOUND");
   });
 
-  it("passes requestId to the model and tool callbacks", async () => {
+  it("passes requestId and the run versions to the model and tool callbacks", async () => {
     const model = fakeModel().respond(askTicket("c1")).respond(finalAnswer("T-1001 jest otwarty"));
     const recording = new RecordingCallbackHandler();
     const agent = createSupportAgent({
@@ -327,6 +332,7 @@ describe("askSupportAgent", () => {
       {
         agent,
         spec: "openai:m",
+        versions: VERSIONS,
         usage: recorder(),
         callbacks: [recording],
         logger: quietLogger,
@@ -343,8 +349,13 @@ describe("askSupportAgent", () => {
         requestId: TEST_REQUEST_ID,
         tenantId: "t1",
         userIdHash: TEST_CONTEXT.userIdHash,
+        model: "openai:gpt-4.1-mini",
+        promptVersion: "support@1,multi_query@1",
+        indexVersion: "v1",
       });
-      expect(start.tags).toEqual(expect.arrayContaining(["agent:support", "tenant:t1"]));
+      expect(start.tags).toEqual(
+        expect.arrayContaining(["agent:support", "tenant:t1", "prompt:support@1,multi_query@1"]),
+      );
     }
   });
 
@@ -408,6 +419,7 @@ describe("askSupportAgent", () => {
       {
         agent,
         spec: "openai:m",
+        versions: VERSIONS,
         usage: recorder(),
         callbacks: [],
         logger: quietLogger,
@@ -433,6 +445,7 @@ describe("askSupportAgent", () => {
       {
         agent,
         spec: "openai:m",
+        versions: VERSIONS,
         usage: recorder(),
         callbacks: [],
         logger: quietLogger,
@@ -452,6 +465,7 @@ describe("askSupportAgent", () => {
       {
         agent,
         spec: "openai:m",
+        versions: VERSIONS,
         usage: recorder(),
         callbacks: [],
         logger: quietLogger,
@@ -670,6 +684,7 @@ describe("askSupportAgent", () => {
           {
             agent: core.supportAgent,
             spec: "openai:m",
+            versions: supportRunVersions(core.env),
             usage: recorder(),
             callbacks: [],
             logger,
@@ -719,6 +734,7 @@ describe("askSupportAgent", () => {
           {
             agent: core.supportAgent,
             spec: "openai:m",
+            versions: supportRunVersions(core.env),
             usage: recorder(),
             callbacks: [],
             logger,

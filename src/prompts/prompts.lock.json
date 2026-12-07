@@ -1,0 +1,22 @@
+{
+  "groundedness_judge": {
+    "version": 1,
+    "sha256": "df8ed0fa4a064aa32e60ace2a847cffb2bd8b45fc6c2b6bb6fc56755895fd782"
+  },
+  "multi_query": {
+    "version": 1,
+    "sha256": "e5ce5114e9a1c1d2e4e46dd32d9df44affaad909369cbfd13e402c07c1d8d3e9"
+  },
+  "support": {
+    "version": 1,
+    "sha256": "abf2817633943282b0e7ea6befcdc9ef84ce5079226dc0db7766ef09ac7fdfd3"
+  },
+  "triage_classify": {
+    "version": 1,
+    "sha256": "3e33570f6e375673b4cfc10576aa0f6cbbd4dd4b82344e8856715e1bedd4dcc0"
+  },
+  "triage_draft": {
+    "version": 1,
+    "sha256": "95403be2c91c45b18932d6bede89c3532fdbfde401d1f19a6c2f89117e4d15e0"
+  }
+}

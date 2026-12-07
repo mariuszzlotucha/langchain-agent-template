@@ -27,7 +27,8 @@ function ticketBlock(ticket: PromptTicket): string {
   return `<ticket id="${escapeDocumentAttribute(ticket.id)}">\n${escapeDocumentText(ticket.subject)}\n</ticket>`;
 }
 
-const CLASSIFY_SYSTEM_PROMPT = [
+/** System prompt of the classification call. Versioned in `src/prompts/registry.ts`. */
+export const TRIAGE_CLASSIFY_PROMPT: string = [
   "You classify customer support tickets of an online shop.",
   "Pick one category: billing (payments, invoices), technical (site, account, delivery tracking), refund (returns and money back), other.",
   "Pick one priority: low, normal, high (customer blocked or upset), urgent (legal threat, safety, many customers).",
@@ -38,12 +39,13 @@ const CLASSIFY_SYSTEM_PROMPT = [
 /** Messages of the classification call. */
 export function buildClassifyMessages(ticket: PromptTicket): Message[] {
   return [
-    { role: "system", content: CLASSIFY_SYSTEM_PROMPT },
+    { role: "system", content: TRIAGE_CLASSIFY_PROMPT },
     { role: "user", content: ticketBlock(ticket) },
   ];
 }
 
-const DRAFT_SYSTEM_PROMPT = [
+/** System prompt of the draft call. Versioned in `src/prompts/registry.ts`. */
+export const TRIAGE_DRAFT_PROMPT: string = [
   "You write a draft reply to a customer support ticket for a support agent to review.",
   "Use only the knowledge base documents below. Do not invent policies, dates or amounts.",
   "In citedSourceIds, list the ids (S1, S2, …) of the documents the reply uses. Cite only ids from the documents below.",
@@ -57,7 +59,7 @@ export function buildDraftMessages(
   documents: readonly PromptDocument[],
 ): Message[] {
   return [
-    { role: "system", content: DRAFT_SYSTEM_PROMPT },
+    { role: "system", content: TRIAGE_DRAFT_PROMPT },
     { role: "user", content: `${ticketBlock(ticket)}\n\n${formatDocumentsForModel(documents)}` },
   ];
 }

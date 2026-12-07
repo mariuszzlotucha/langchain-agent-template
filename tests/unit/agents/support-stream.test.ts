@@ -37,6 +37,8 @@ const prices: ModelPriceTable = {
 
 const quietLogger = createLogger({ LOG_LEVEL: "fatal" });
 
+const VERSIONS = { model: "openai:gpt-4.1-mini", prompt: "support@1,multi_query@1", index: "v1" };
+
 /** pino logger writing JSON lines to memory. */
 function memoryLogger() {
   const lines: Array<Record<string, unknown>> = [];
@@ -101,7 +103,15 @@ function setup(
     ...agentOptions,
   });
   const usage = createUsageRecorder({ logger: quietLogger, prices });
-  return { agent, spec: "openai:m", usage, callbacks: [], logger, metrics: new RecordingMetrics() };
+  return {
+    agent,
+    spec: "openai:m",
+    versions: VERSIONS,
+    usage,
+    callbacks: [],
+    logger,
+    metrics: new RecordingMetrics(),
+  };
 }
 
 function opts(signal: AbortSignal = new AbortController().signal, threadId = "thread-1") {

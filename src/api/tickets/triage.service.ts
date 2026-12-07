@@ -11,6 +11,7 @@ import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog } from "../../observability/redact.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
 import type { TurnOutcome } from "../../ports/metrics.js";
+import { triageRunVersions } from "../../prompts/registry.js";
 import type { SourceRef } from "../../tools/search-knowledge-base.tool.js";
 import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
@@ -182,6 +183,7 @@ export class TriageService {
         signal,
         callbacks: [...tracing.callbacks, collector],
         recursionLimit: env.RECURSION_LIMIT,
+        versions: triageRunVersions(env),
       });
       const result = await run(config);
       outcome = result.status === "completed" ? result.outcome : result.status;

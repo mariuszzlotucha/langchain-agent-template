@@ -297,24 +297,24 @@ Bez migracji danych. Biegi sprzed zmiany nie mają `promptVersion`, więc filtr 
 
 #### Automated
 
-- [ ] 1.1 Testy rejestru i blokady najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/prompts`
-- [ ] 1.2 `npm run prompts:lock` tworzy `src/prompts/prompts.lock.json` z pięcioma wpisami, a drugie uruchomienie nie zmienia pliku
-- [ ] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy rejestru i blokady najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/prompts` — 967c6b9
+- [x] 1.2 `npm run prompts:lock` tworzy `src/prompts/prompts.lock.json` z pięcioma wpisami, a drugie uruchomienie nie zmienia pliku — 967c6b9
+- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test` — 967c6b9
 
 #### Manual
 
-- [ ] 1.4 Zmiana tekstu `TRIAGE_DRAFT_PROMPT` bez wersji: `npm test` i `npm run prompts:lock` kończą się błędem z komunikatem o niezmienionej wersji
+- [x] 1.4 Zmiana tekstu `TRIAGE_DRAFT_PROMPT` bez wersji: `npm test` i `npm run prompts:lock` kończą się błędem z komunikatem o niezmienionej wersji — `reviews/manual-checks.md`
 
 ### Phase 2: Wersje w metadanych biegów
 
 #### Automated
 
-- [ ] 2.1 Nowe i zmienione testy najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/agents/run-config.test.ts tests/unit/graphs/triage-run-config.test.ts`
-- [ ] 2.2 Bramka: `npm run typecheck && npm run lint && npm test`
-- [ ] 2.3 `npm run test:integration` przechodzi
+- [x] 2.1 Nowe i zmienione testy najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/agents/run-config.test.ts tests/unit/graphs/triage-run-config.test.ts` — e298344
+- [x] 2.2 Bramka: `npm run typecheck && npm run lint && npm test` — e298344
+- [x] 2.3 `npm run test:integration` przechodzi — e298344
 
 #### Manual
 
 - [ ] 2.4 Biegi `support-agent`, ich bieg modelu i `ticket-triage` w LangSmith mają `model`, `promptVersion`, `indexVersion` i tag `prompt:…`
 - [ ] 2.5 Eksperyment `npm run evals` ma `metadata` z `model`, `judgeModel`, `prompts` (5 tagów), `indexVersion` i `datasetSha256`
-- [ ] 2.6 Opis zadania 11.5 uwzględnia ustalenia z planowania
+- [x] 2.6 Opis zadania 11.5 uwzględnia ustalenia z planowania — `reviews/manual-checks.md`

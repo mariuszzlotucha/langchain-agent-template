@@ -48,6 +48,20 @@ describe("anonymizeTraceMetadata", () => {
 
   it("leaves the inputs anonymizer masking the same ids", () =>
     expect(anonymizeTraceValues({ ...ids })).not.toEqual(ids));
+
+  it("keeps the version labels model, promptVersion and indexVersion, also a digit-only one", () => {
+    const versions = {
+      model: "openai:gpt-4.1-mini",
+      promptVersion: "support@1,multi_query@1",
+      indexVersion: "202612071",
+    };
+    expect(anonymizeTraceMetadata({ ...versions })).toEqual(versions);
+  });
+
+  it("masks the digits of an index version under another key or nested", () =>
+    expect(
+      anonymizeTraceMetadata({ note: "202612071", nested: { indexVersion: "202612071" } }),
+    ).toEqual({ note: "[PHONE]", nested: { indexVersion: "[PHONE]" } }));
 });
 
 describe("traceClientOptions", () => {

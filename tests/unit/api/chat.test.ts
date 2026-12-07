@@ -301,7 +301,7 @@ describe("POST /v1/chat with tracing callbacks", () => {
     await app?.close();
   });
 
-  it("passes the x-request-id of the request into the run metadata", async () => {
+  it("passes the x-request-id of the request and the support run versions into the run metadata", async () => {
     const requestId = "req_chat_0001";
     answerAfterTicket(model, "T-1001 jest otwarty");
     const res = await fetch(`${app.url}/v1/chat`, {
@@ -318,7 +318,15 @@ describe("POST /v1/chat with tracing callbacks", () => {
     expect(recording.starts.map((s) => s.kind)).toEqual(["chat_model", "tool", "chat_model"]);
     const userIdHash = hmacId("u-meta", testEnv().REDACTION_HMAC_SECRET);
     for (const start of recording.starts) {
-      expect(start.metadata).toMatchObject({ requestId, tenantId: "t1", userIdHash });
+      expect(start.metadata).toMatchObject({
+        requestId,
+        tenantId: "t1",
+        userIdHash,
+        model: testEnv().MODEL,
+        promptVersion: "support@1,multi_query@1",
+        indexVersion: testEnv().INDEX_VERSION,
+      });
+      expect(start.tags).toContain("prompt:support@1,multi_query@1");
     }
   });
 
