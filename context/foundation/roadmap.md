@@ -24,7 +24,7 @@ milestone_status: open           # open | done
 **M-2: Agent gotowy do produkcji** — Status: open
 
 - **Intent:** Agent z M-1 staje się mierzalny, odporny na dłuższe awarie dostawcy, bezpieczny wobec treści z zewnątrz i gotowy do wdrożenia z obrazu. Jakość odpowiedzi mierzą evale w CI, a koszt, opóźnienie i awarie widać w metrykach.
-- **Source materials:** `docs/PLAN-ALTERNATYWNY.md`, etapy 11–18. Szczegóły techniczne: zadania z `docs/plan-implementacji/` wskazane przy każdym wycinku. Decyzje: `docs/TO-BE-DISCUSSED.md`.
+- **Source materials:** `docs/PLAN-ALTERNATYWNY.md`, etapy 11–18. Szczegóły techniczne: zadania z `docs/plan-implementacji/` wskazane przy każdym wycinku. Decyzje: `docs/TO-BE-DISCUSSED.md`. Kotwice MS-19 i MS-20: opis użytkownika z 2026-12-07 (bezpieczeństwo API i CI, testy mutacyjne).
 - **Done when:** każdy element S-NN poniżej ma status `done`. Każdy wycinek ma testy automatyczne i zieloną bramkę `npm run typecheck && npm run lint && npm test && npm run test:integration`. Start aplikacji i `curl` zostają jako sprawdzenie ręczne na jednym dostawcy modelu.
 - **Scope anchors:** kotwice z planu alternatywnego, jedna na etap:
   - MS-11: Odporność na awarie dostawcy: circuit breaker modelu i budżety tokenów na bieg i na dzień tenanta (etap 11; zadania 11.10, 11.11).
@@ -35,6 +35,8 @@ milestone_status: open           # open | done
   - MS-16: Wielu agentów i MCP: subagent badawczy, serwer MCP z wyszukiwaniem w bazie wiedzy, klient MCP z listą dozwolonych narzędzi (etap 16; zadania 11.13–11.15).
   - MS-17: Metryki, dashboard i feedback: `/metrics` z etykietą dostawcy i modelu, zdarzenie `usage` w strumieniu, feedback użytkownika, dashboard, alerty i runbook (etap 17; zadania 11.3, 11.12, 11.16, 11.20).
   - MS-18: Dane i wdrożenie: retencja i usuwanie rozmów, obraz Dockera z CI/CD, LangGraph Studio, dokumentacja z `AGENTS.md` (etap 18; zadania 11.17, 10.9, 11.21, 9.1, 9.2, 11.22).
+  - MS-19: Bezpieczeństwo aplikacji: nagłówki bezpieczeństwa i jawna polityka CORS, macierz testów autoryzacji tras, SAST i skan sekretów w CI, model zagrożeń OWASP LLM Top 10 (opis użytkownika, 2026-12-07).
+  - MS-20: Jakość testów: testy mutacyjne kluczowych modułów z progiem jako bramką PR, mutowane tylko zmienione pliki (opis użytkownika, 2026-12-07).
 - **Numeracja:** wycinki kontynuują numerację M-1. Numer S-18 jest wolny: jego zakres (`employee-instructed-refund`) wszedł do S-06 w M-1. Zadanie 11.1 weszło w S-02, a 11.4 w S-05.
 
 ## Vision recap
@@ -68,6 +70,10 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-25 | data-retention              | pracownik usuwa rozmowę, a stare dane znikają same po okresie retencji               | S-04 | MS-18    | blocked |
 | S-24 | dashboard-alerts-runbook    | zespół ma dashboard, alerty i runbook                                                | S-11, S-12, S-16, S-17, S-21, S-22, S-23, S-25 | MS-17    | proposed |
 | S-28 | agents-md-and-docs          | agent piszący kod czyta `AGENTS.md`, a zespół ma aktualną dokumentację i mapę wzorców | S-16, S-19, S-27 | MS-18    | proposed |
+| S-29 | http-hardening-and-authz    | żądanie bez tożsamości, z cudzym tenantem albo bez roli nie przechodzi przez żadną trasę, a odpowiedzi mają nagłówki bezpieczeństwa | S-06, S-09 | MS-19    | ready |
+| S-30 | security-scans-in-ci        | PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI            | S-13 | MS-19    | ready |
+| S-31 | llm-threat-model            | zespół widzi mapę OWASP LLM Top 10 na zabezpieczenia w kodzie, a każda luka ma miejsce w planie albo w decyzjach | S-05, S-06 | MS-19    | ready |
+| S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | ready |
 
 
 ## Streams
@@ -80,7 +86,7 @@ Navigation aid — groups items that share a Prerequisites chain. Canonical orde
 | B      | Metryki i odporność      | `S-22` → `S-11`, `S-12`, `S-24`                    | Przy celu `quality` metryki idą wcześnie: korzystają z nich breaker, budżety, hybryda i CI. `S-24` zamyka M-2, bo opisuje metryki wszystkich wycinków. |
 | C      | Dane i feedback          | `S-25`, `S-23`                                     | Oba czekają na T7; `S-23` dołącza do A w `S-15`.                                       |
 | D      | Agenci i MCP             | `S-19`, `S-20` → `S-21`                            | `S-19` dołącza do A w `S-15`, a `S-20` w `S-16` (retriever z flagami i rerankiem).      |
-| E      | Wdrożenie i dokumentacja | `S-27`, `S-26`, `S-28`                             | `S-27` gotowe od razu; `S-26` dołącza do A i B (bramka evali, `/metrics`); `S-28` opisuje wzorce z `S-16`, `S-19` i `S-27`. |
+| E      | Wdrożenie, bezpieczeństwo i jakość | `S-27`, `S-26`, `S-28`; `S-29`, `S-30`, `S-31`, `S-32` | `S-27` gotowe od razu; `S-26` dołącza do A i B (bramka evali, `/metrics`); `S-28` opisuje wzorce z `S-16`, `S-19` i `S-27`. `S-29`–`S-32` nie czekają na nic z M-2 poza `S-13`; luki z `S-31` zasilają `S-17` i `S-21`. |
 
 ## Baseline
 
@@ -323,6 +329,57 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Risk:** mapa wzorców opisuje rerank (11.9) i subagenta (11.13), a README z 9.2 opisuje `src/studio.ts` z 9.1, więc idzie po `S-16`, `S-19` i `S-27`; README ma dziś nieaktualną ścieżkę `src/http/`.
 - **Status:** proposed
 
+### S-29: Nagłówki bezpieczeństwa i macierz autoryzacji
+
+- **Outcome:** żądanie bez tożsamości, z cudzym tenantem albo bez wymaganej roli nie przechodzi przez żadną trasę API, a każda odpowiedź ma nagłówki bezpieczeństwa i jawną politykę CORS.
+- **Change ID:** http-hardening-and-authz
+- **PRD refs:** MS-19
+- **Prerequisites:** S-06, S-09
+- **Parallel with:** S-27, S-14, S-11, S-12, S-26, S-30, S-31, S-32
+- **Blockers:** —
+- **Unknowns:**
+  - Lista dozwolonych originów CORS poza lokalnym środowiskiem (T5). — Owner: firma. Block: no (start: brak originów, czyli API tylko dla serwerów).
+- **Risk:** macierz musi obejmować każdą trasę automatycznie, a nie listę wpisaną ręcznie, inaczej nowa trasa z kolejnego wycinka przejdzie bez sprawdzenia; nagłówki nie mogą zepsuć strumienia SSE ani `/metrics`.
+- **Status:** ready
+
+### S-30: SAST i skan sekretów w CI
+
+- **Outcome:** PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI.
+- **Change ID:** security-scans-in-ci
+- **PRD refs:** MS-19
+- **Prerequisites:** S-13
+- **Parallel with:** S-27, S-14, S-11, S-12, S-29, S-31, S-32
+- **Blockers:** —
+- **Unknowns:**
+  - Które reguły SAST blokują PR od razu, a które startują jako ostrzeżenia. — Owner: team. Block: no (start: wszystkie jako ostrzeżenia, bramka po przeglądzie fałszywych alarmów).
+- **Risk:** `S-26` też zmienia workflow CI (zadanie 11.21), więc oba wycinki dotykają tych samych plików; kolejny wymagany check wydłuża CI i może zablokować PR fałszywym alarmem, dlatego bramka wchodzi stopniowo.
+- **Status:** ready
+
+### S-31: Model zagrożeń OWASP LLM Top 10
+
+- **Outcome:** zespół widzi, które z ryzyk OWASP LLM Top 10 (LLM01–LLM10) pokrywa kod i którym zabezpieczeniem, a każda luka ma miejsce w planie, w decyzjach albo w odrzuconych.
+- **Change ID:** llm-threat-model
+- **PRD refs:** MS-19
+- **Prerequisites:** S-05, S-06
+- **Parallel with:** S-27, S-14, S-11, S-12, S-26, S-29, S-30, S-32
+- **Blockers:** —
+- **Unknowns:** —
+- **Risk:** dokument bez testów szybko się starzeje, więc każde pokryte ryzyko wskazuje test albo eval, który je sprawdza; luki trafiają do `S-17`, `S-21` albo do `docs/TO-BE-DISCUSSED.md` według zasad przeglądu nowego źródła, a nie zostają w samym dokumencie.
+- **Status:** ready
+
+### S-32: Testy mutacyjne kluczowych modułów
+
+- **Outcome:** PR, którego testy nie łapią zmian w kluczowym module (domena, zatwierdzenia, metryki, a po `S-12` budżety), nie przechodzi CI.
+- **Change ID:** mutation-testing
+- **PRD refs:** MS-20
+- **Prerequisites:** S-13
+- **Parallel with:** S-27, S-14, S-11, S-12, S-26, S-29, S-30, S-31
+- **Blockers:** —
+- **Unknowns:**
+  - Próg mutation score (odsetek mutacji, które testy wykrywają) dla bramki. — Owner: team. Block: no (start: próg z pierwszego pomiaru, potem tylko w górę).
+- **Risk:** pełny przebieg mutacji trwa wielokrotnie dłużej niż `npm test`, dlatego PR mutuje tylko zmienione pliki z listy kluczowych modułów; testy z siecią i Dockerem (`test:integration`) zostają poza mutacjami.
+- **Status:** ready
+
 ## Backlog Handoff
 
 | Roadmap ID | Change ID                 | Suggested issue title                                              | Ready for `/10x-plan` | Notes                                    |
@@ -344,6 +401,10 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 | S-25       | data-retention            | Retencja danych i usuwanie rozmów                                  | no                    | Czeka na T7 |
 | S-24       | dashboard-alerts-runbook  | Dashboard, alerty i runbook                                        | no                    | Po `S-11`, `S-12`, `S-16`, `S-17`, `S-21`, `S-22`, `S-23`, `S-25` |
 | S-28       | agents-md-and-docs        | `AGENTS.md`, dokumentacja i mapa wzorców                           | no                    | Po `S-16`, `S-19`, `S-27` |
+| S-29       | http-hardening-and-authz  | Nagłówki bezpieczeństwa, CORS i macierz testów autoryzacji tras    | yes                   | Run `/10x-new-plan http-hardening-and-authz <intencja>` |
+| S-30       | security-scans-in-ci      | SAST i skan sekretów jako checki PR                                | yes                   | Run `/10x-new-plan security-scans-in-ci <intencja>`; uzgodnić pliki CI z `S-26` |
+| S-31       | llm-threat-model          | Model zagrożeń OWASP LLM Top 10 z mapą na kod i luki               | yes                   | Run `/10x-new-research llm-threat-model <pytanie>` |
+| S-32       | mutation-testing          | Testy mutacyjne kluczowych modułów z progiem w CI                  | yes                   | Run `/10x-new-plan mutation-testing <intencja>` |
 
 ## Open Roadmap Questions
 
