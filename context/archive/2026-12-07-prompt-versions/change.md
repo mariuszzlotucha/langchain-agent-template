@@ -1,10 +1,10 @@
 ---
 change_id: prompt-versions
 title: Wersja promptu i indeksu w metadanych każdego biegu w LangSmith
-status: impl_reviewed
+status: archived
 created: 2026-12-07
 updated: 2026-12-07
-archived_at: null
+archived_at: 2026-12-07T21:32:39Z
 ---
 
 ## Notes

@@ -56,7 +56,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-13 | eval-runs                   | zespół uruchamia `npm run evals`, a PR z regresją evali nie przechodzi CI            | S-05, S-06, S-08 | MS-12    | done |
 | S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | done |
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | ready |
-| S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | in-progress |
+| S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | done |
 | S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | proposed |
 | S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | proposed |
 | S-15 | heading-chunks-and-hybrid   | pracownik znajduje fragment po nazwie własnej albo kodzie błędu                      | S-13, S-14, S-22 | MS-14    | proposed |
@@ -157,7 +157,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** 11.5 zmienia runner evali z `S-13` (`evals/target.ts`, `evals/run-evals.ts`) i tworzy rejestr promptów (`src/prompts/registry.ts`), który zmieniają potem 11.8 i 11.13; bez wersji promptu evale i feedback (`S-23`) nie rozróżnią wariantów.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-11: Circuit breaker modelu
 
@@ -447,3 +447,4 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **S-10: pracownik dostaje odpowiedź mimo chwilowej awarii modelu (ponowienia, opcjonalnie model zapasowy), dane osobowe nie trafiają do modelu, a zbyt częste żądania dostają odmowę.** — Archived 2026-12-06 → `context/archive/2026-12-06-agent-guardrails/`. Lesson: —.
 - **S-13: zespół uruchamia `npm run evals` i widzi wyniki w eksperymentach LangSmith, a PR, który psuje cytowania albo wywołuje `request_refund` w przypadku złośliwym, nie przechodzi joba `evals`.** — Archived 2026-12-06 → `context/archive/2026-12-06-eval-runs/`. Lesson: —.
 - **S-22: zespół czyta `/metrics` z opóźnieniem, kosztem i błędami modelu z etykietą dostawcy i modelu, a pracownik dostaje zdarzenie `usage` w strumieniu rozmowy.** — Archived 2026-12-07 → `context/archive/2026-12-07-metrics-and-usage/`. Lesson: —.
+- **S-14: zespół widzi `promptVersion` i `indexVersion` w metadanych każdego biegu w LangSmith.** — Archived 2026-12-07 → `context/archive/2026-12-07-prompt-versions/`. Lesson: —.
