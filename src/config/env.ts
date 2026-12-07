@@ -120,6 +120,8 @@ export const envSchema = z
     DB_STATEMENT_TIMEOUT_MS: variable(int(100).default(15000)),
     API_KEY: variable(secret()),
     REDACTION_HMAC_SECRET: variable(secret()),
+    // Bearer token of the `GET /metrics` scraper; unset, the endpoint answers 404.
+    METRICS_TOKEN: variable(secret().optional()),
     LANGSMITH_TRACING: variable(flag()),
     // Checked in superRefine and left out of Env; @langchain/core compares them with "true".
     LANGSMITH_TRACING_V2: variable(z.string().optional()),

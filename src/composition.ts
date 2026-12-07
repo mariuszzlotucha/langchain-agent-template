@@ -21,6 +21,7 @@ import { PgRateLimiter } from "./adapters/pg-rate-limiter.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
 import { PgTicketRepository } from "./adapters/pg-ticket-repository.js";
 import { PgVectorIndex } from "./adapters/pg-vector-index.js";
+import { PrometheusMetrics } from "./adapters/prometheus-metrics.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
 import {
   createSupportAgent,
@@ -49,6 +50,7 @@ import type { AuditLog } from "./ports/audit-log.js";
 import { type Clock, systemClock } from "./ports/clock.js";
 import type { IdempotencyStore } from "./ports/idempotency-store.js";
 import type { IndexVersions } from "./ports/index-versions.js";
+import type { Metrics } from "./ports/metrics.js";
 import type { RateLimiter } from "./ports/rate-limiter.js";
 import type { Retriever } from "./ports/retriever.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
@@ -88,6 +90,11 @@ export interface CorePorts {
   readonly rateLimiter: RateLimiter;
   /** Time of audit entries: `systemClock` unless overridden. */
   readonly clock: Clock;
+  /**
+   * Metric events of the core: `PrometheusMetrics` with its own registry (`GET /metrics`) unless
+   * overridden. Events never carry a tenant, user, conversation or ticket id.
+   */
+  readonly metrics: Metrics;
 }
 
 /**
@@ -163,6 +170,7 @@ export interface CoreOverrides {
   audit?: AuditLog;
   rateLimiter?: RateLimiter;
   clock?: Clock;
+  metrics?: Metrics;
   checkpointer?: BaseCheckpointSaver;
   store?: BaseStore;
   vectorIndex?: VectorIndex;
@@ -249,6 +257,7 @@ async function createPersistence(
   logger: Logger,
 ): Promise<{ ports: CorePorts; persistence: CorePersistence; owned: OwnedResources }> {
   const clock = overrides.clock ?? systemClock;
+  const metrics = overrides.metrics ?? new PrometheusMetrics();
   if (env.PERSISTENCE === "memory") {
     return {
       ports: {
@@ -257,6 +266,7 @@ async function createPersistence(
         audit: overrides.audit ?? new InMemoryAuditLog(),
         rateLimiter: overrides.rateLimiter ?? new InMemoryRateLimiter(clock),
         clock,
+        metrics,
       },
       persistence: {
         pool: null,
@@ -309,6 +319,7 @@ async function createPersistence(
           },
         }),
       clock,
+      metrics,
     },
     persistence: {
       pool,

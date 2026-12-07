@@ -4,11 +4,13 @@ import { LoggerModule } from "nestjs-pino";
 import type { Core, CoreOverrides } from "../composition.js";
 import { ChatModule } from "./chat/chat.module.js";
 import { ApiKeyIdentityGuard } from "./common/auth/api-key-identity.guard.js";
+import { METRICS_ROUTE } from "./common/metrics/http-metrics.middleware.js";
 import { resolveRequestId } from "./common/request-id.js";
 import { ConversationsModule } from "./conversations/conversations.module.js";
 import { CoreModule } from "./core.module.js";
 import { HealthModule } from "./health/health.module.js";
 import { MeModule } from "./me/me.module.js";
+import { MetricsModule } from "./metrics/metrics.module.js";
 import { TicketsModule } from "./tickets/tickets.module.js";
 import { CORE } from "./tokens.js";
 
@@ -25,7 +27,12 @@ export class AppModule {
         LoggerModule.forRootAsync({
           inject: [CORE],
           useFactory: (core: Core) => ({
-            pinoHttp: { logger: core.logger, genReqId: resolveRequestId },
+            pinoHttp: {
+              logger: core.logger,
+              genReqId: resolveRequestId,
+              // The scrape runs every 15-60 s; logging it would bury the request log.
+              autoLogging: { ignore: (req) => req.url?.split("?")[0] === METRICS_ROUTE },
+            },
           }),
         }),
         HealthModule,
@@ -33,6 +40,7 @@ export class AppModule {
         ConversationsModule,
         MeModule,
         TicketsModule,
+        MetricsModule,
       ],
       // Every route needs the API key and identity headers unless it has `@Public()`.
       providers: [{ provide: APP_GUARD, useClass: ApiKeyIdentityGuard }],

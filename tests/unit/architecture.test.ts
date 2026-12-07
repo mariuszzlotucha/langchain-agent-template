@@ -144,6 +144,28 @@ describe("findViolations", () => {
       ),
     ).toEqual([]);
   });
+  it("flags prom-client outside src/adapters", () => {
+    expect(
+      findViolations(
+        [
+          { path: "src/api/m.ts", source: 'import { Registry } from "prom-client";' },
+          { path: "src/composition.ts", source: 'import type { Counter } from "prom-client/x";' },
+        ],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual([
+      'src/api/m.ts: "prom-client" (prom-client tylko w src/adapters)',
+      'src/composition.ts: "prom-client/x" (prom-client tylko w src/adapters)',
+    ]);
+  });
+  it("allows prom-client inside src/adapters", () => {
+    expect(
+      findViolations(
+        [{ path: "src/adapters/p.ts", source: 'import { Registry } from "prom-client";' }],
+        ARCHITECTURE_RULES,
+      ),
+    ).toEqual([]);
+  });
   it("allows @langchain/core outside src/models", () => {
     expect(
       findViolations(
