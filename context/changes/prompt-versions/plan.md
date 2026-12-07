@@ -297,9 +297,9 @@ Bez migracji danych. Biegi sprzed zmiany nie mają `promptVersion`, więc filtr 
 
 #### Automated
 
-- [ ] 1.1 Testy rejestru i blokady najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/prompts`
-- [ ] 1.2 `npm run prompts:lock` tworzy `src/prompts/prompts.lock.json` z pięcioma wpisami, a drugie uruchomienie nie zmienia pliku
-- [ ] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy rejestru i blokady najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/prompts`
+- [x] 1.2 `npm run prompts:lock` tworzy `src/prompts/prompts.lock.json` z pięcioma wpisami, a drugie uruchomienie nie zmienia pliku
+- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 

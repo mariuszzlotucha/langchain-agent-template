@@ -1,0 +1,262 @@
+import { readFile } from "node:fs/promises";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { JUDGE_PROMPT } from "../../../evals/evaluators/groundedness.js";
+import { ALL_PROMPTS, JUDGE_PROMPT_DEFINITION } from "../../../evals/judge-prompt.js";
+import { SUPPORT_SYSTEM_PROMPT } from "../../../src/agents/support/support.prompt.js";
+import {
+  buildClassifyMessages,
+  buildDraftMessages,
+} from "../../../src/graphs/ticket-triage/prompts.js";
+import {
+  buildPromptLock,
+  checkPromptLock,
+  PROMPTS,
+  type PromptDefinition,
+  type PromptLockEntry,
+  promptSha256,
+  promptTag,
+} from "../../../src/prompts/registry.js";
+import { MULTI_QUERY_PROMPT } from "../../../src/retrieval/query-transforms.js";
+
+const LOCK_FILE = new URL("../../../src/prompts/prompts.lock.json", import.meta.url);
+
+const LockFileSchema = z.record(
+  z.string(),
+  z.strictObject({
+    version: z.number().int().positive(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+);
+
+type Lock = Record<string, PromptLockEntry>;
+
+async function readLockFile(): Promise<Lock> {
+  return LockFileSchema.parse(JSON.parse(await readFile(LOCK_FILE, "utf8")));
+}
+
+function prompt(id: string, version: number, text: string): PromptDefinition {
+  return { id, version, text };
+}
+
+/** The lock entry a prompt with this version and text has. */
+function entry(version: number, text: string): PromptLockEntry {
+  return { version, sha256: promptSha256(text) };
+}
+
+/** The new lock file content; fails the test when `buildPromptLock` refuses. */
+function contentOf(result: ReturnType<typeof buildPromptLock>): string {
+  if (!result.ok) throw new Error(`buildPromptLock refused: ${result.errors.join("; ")}`);
+  return result.content;
+}
+
+function parseLock(content: string): Lock {
+  return LockFileSchema.parse(JSON.parse(content));
+}
+
+describe("prompts.lock.json", () => {
+  it("matches the prompts of the repository", async () => {
+    expect(checkPromptLock(ALL_PROMPTS, await readLockFile())).toEqual([]);
+  });
+
+  it("has exactly the five prompts", async () => {
+    expect(Object.keys(await readLockFile())).toEqual([
+      "groundedness_judge",
+      "multi_query",
+      "support",
+      "triage_classify",
+      "triage_draft",
+    ]);
+  });
+});
+
+describe("PROMPTS", () => {
+  it("has the four production prompts in version 1", () => {
+    expect(PROMPTS).toMatchObject({
+      support: { id: "support", version: 1 },
+      multiQuery: { id: "multi_query", version: 1 },
+      triageClassify: { id: "triage_classify", version: 1 },
+      triageDraft: { id: "triage_draft", version: 1 },
+    });
+  });
+
+  it("uses the support system prompt as the support text", () => {
+    expect(PROMPTS.support.text).toBe(SUPPORT_SYSTEM_PROMPT);
+  });
+
+  it("holds the texts the application sends, not copies of them", () => {
+    const ticket = { id: "T-1001", subject: "Zwrot" };
+    expect(PROMPTS.multiQuery.text).toBe(MULTI_QUERY_PROMPT);
+    expect(PROMPTS.triageClassify.text).toBe(buildClassifyMessages(ticket)[0]?.content);
+    expect(PROMPTS.triageDraft.text).toBe(buildDraftMessages(ticket, [])[0]?.content);
+    expect(JUDGE_PROMPT_DEFINITION.text).toBe(JUDGE_PROMPT);
+  });
+});
+
+describe("JUDGE_PROMPT_DEFINITION", () => {
+  it("is the groundedness judge in version 1", () => {
+    expect(JUDGE_PROMPT_DEFINITION).toMatchObject({ id: "groundedness_judge", version: 1 });
+  });
+});
+
+describe("ALL_PROMPTS", () => {
+  it("has unique ids", () => {
+    const ids = ALL_PROMPTS.map((definition) => definition.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("promptTag", () => {
+  it("joins the id and the version with @", () => {
+    expect(promptTag({ id: "support", version: 1 })).toBe("support@1");
+  });
+});
+
+describe("promptSha256", () => {
+  it("gives the SHA-256 of the text as hex", () => {
+    expect(promptSha256("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+});
+
+describe("checkPromptLock", () => {
+  it("gives no messages when every prompt matches its entry", () => {
+    const prompts = [prompt("alpha", 1, "Alpha text."), prompt("beta", 3, "Beta text.")];
+    const lock = { alpha: entry(1, "Alpha text."), beta: entry(3, "Beta text.") };
+    expect(checkPromptLock(prompts, lock)).toEqual([]);
+  });
+
+  it("reports a prompt without an entry", () => {
+    expect(checkPromptLock([prompt("alpha", 1, "Alpha text.")], {})).toEqual([
+      "alpha: brak wpisu w prompts.lock.json, uruchom npm run prompts:lock",
+    ]);
+  });
+
+  it("reports a changed text with the same version", () => {
+    const lock = { alpha: entry(2, "Alpha text.") };
+    expect(checkPromptLock([prompt("alpha", 2, "Alpha text, changed.")], lock)).toEqual([
+      "alpha: tekst się zmienił, a wersja nadal 2. Podnieś wersję",
+    ]);
+  });
+
+  it("reports a version higher than in the file, with the text changed", () => {
+    const lock = { alpha: entry(1, "Alpha text.") };
+    expect(checkPromptLock([prompt("alpha", 2, "Alpha text, changed.")], lock)).toEqual([
+      "alpha: wersja 2 różni się od 1 w prompts.lock.json, uruchom npm run prompts:lock",
+    ]);
+  });
+
+  it("reports a version higher than in the file, with the same text", () => {
+    const lock = { alpha: entry(1, "Alpha text.") };
+    expect(checkPromptLock([prompt("alpha", 2, "Alpha text.")], lock)).toEqual([
+      "alpha: wersja 2 różni się od 1 w prompts.lock.json, uruchom npm run prompts:lock",
+    ]);
+  });
+
+  it("reports a version lower than in the file as a different version", () => {
+    const lock = { alpha: entry(2, "Alpha text.") };
+    expect(checkPromptLock([prompt("alpha", 1, "Alpha text, older.")], lock)).toEqual([
+      "alpha: wersja 1 różni się od 2 w prompts.lock.json, uruchom npm run prompts:lock",
+    ]);
+  });
+
+  it("reports an entry without a prompt", () => {
+    const lock = { alpha: entry(1, "Alpha text."), gone: entry(1, "Gone text.") };
+    expect(checkPromptLock([prompt("alpha", 1, "Alpha text.")], lock)).toEqual([
+      "gone: wpis w prompts.lock.json bez promptu",
+    ]);
+  });
+
+  it("orders several messages: no entry, changed text, other version, then entries without a prompt in file order", () => {
+    const prompts = [
+      prompt("missing", 1, "Missing text."),
+      prompt("changed", 1, "Changed text, edited."),
+      prompt("bumped", 2, "Bumped text."),
+      prompt("fine", 1, "Fine text."),
+    ];
+    const lock = {
+      orphan_z: entry(1, "Orphan z."),
+      bumped: entry(1, "Bumped text."),
+      fine: entry(1, "Fine text."),
+      orphan_a: entry(4, "Orphan a."),
+      changed: entry(1, "Changed text."),
+    };
+    expect(checkPromptLock(prompts, lock)).toEqual([
+      "missing: brak wpisu w prompts.lock.json, uruchom npm run prompts:lock",
+      "changed: tekst się zmienił, a wersja nadal 1. Podnieś wersję",
+      "bumped: wersja 2 różni się od 1 w prompts.lock.json, uruchom npm run prompts:lock",
+      "orphan_z: wpis w prompts.lock.json bez promptu",
+      "orphan_a: wpis w prompts.lock.json bez promptu",
+    ]);
+  });
+});
+
+describe("buildPromptLock", () => {
+  it("refuses a changed text with the same version", () => {
+    const lock = { alpha: entry(1, "Alpha text.") };
+    expect(buildPromptLock([prompt("alpha", 1, "Alpha text, changed.")], lock)).toEqual({
+      ok: false,
+      errors: ["alpha: tekst się zmienił, a wersja nadal 1. Podnieś wersję"],
+    });
+  });
+
+  it("refuses a version lower than in the file", () => {
+    const lock = { alpha: entry(2, "Alpha text.") };
+    expect(buildPromptLock([prompt("alpha", 1, "Alpha text, older.")], lock)).toEqual({
+      ok: false,
+      errors: ["alpha: wersja 1 jest niższa niż 2 w prompts.lock.json. Wersja może tylko rosnąć"],
+    });
+  });
+
+  it("writes five entries for the repository prompts and an empty lock", () => {
+    const written = parseLock(contentOf(buildPromptLock(ALL_PROMPTS, {})));
+    expect(Object.keys(written)).toHaveLength(5);
+    expect(written).toEqual(
+      Object.fromEntries(
+        ALL_PROMPTS.map(({ id, version, text }) => [id, { version, sha256: promptSha256(text) }]),
+      ),
+    );
+  });
+
+  it("leaves out an entry without a prompt", () => {
+    const lock = { alpha: entry(1, "Alpha text."), gone: entry(1, "Gone text.") };
+    const written = parseLock(
+      contentOf(buildPromptLock([prompt("alpha", 1, "Alpha text.")], lock)),
+    );
+    expect(written).toEqual({ alpha: entry(1, "Alpha text.") });
+  });
+
+  it("sorts the keys, indents with 2 spaces and ends with a new line", () => {
+    const prompts = [
+      prompt("gamma", 1, "Gamma text."),
+      prompt("alpha", 2, "Alpha text."),
+      prompt("beta", 1, "Beta text."),
+    ];
+    const content = contentOf(buildPromptLock(prompts, {}));
+    const written: unknown = JSON.parse(content);
+    expect(content).toBe(`${JSON.stringify(written, null, 2)}\n`);
+    expect(Object.keys(parseLock(content))).toEqual(["alpha", "beta", "gamma"]);
+    expect(written).toEqual({
+      alpha: entry(2, "Alpha text."),
+      beta: entry(1, "Beta text."),
+      gamma: entry(1, "Gamma text."),
+    });
+  });
+
+  it("gives the same content when the lock is its own result", () => {
+    const first = contentOf(buildPromptLock(ALL_PROMPTS, {}));
+    expect(contentOf(buildPromptLock(ALL_PROMPTS, parseLock(first)))).toBe(first);
+  });
+
+  it("accepts a raised version with a changed text and writes the new hash", () => {
+    const lock = { alpha: entry(1, "Alpha text."), beta: entry(1, "Beta text.") };
+    const prompts = [prompt("alpha", 2, "Alpha text, changed."), prompt("beta", 1, "Beta text.")];
+    const result = buildPromptLock(prompts, lock);
+    expect(result.ok).toBe(true);
+    expect(parseLock(contentOf(result))).toEqual({
+      alpha: { version: 2, sha256: promptSha256("Alpha text, changed.") },
+      beta: entry(1, "Beta text."),
+    });
+  });
+});
