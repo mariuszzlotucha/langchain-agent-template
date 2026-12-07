@@ -537,8 +537,8 @@ Bez migracji bazy. Nowe zmienne (`METRICS_TOKEN`, `RETRIEVAL_MAX_CONTEXT_TOKENS`
 
 #### Automated
 
-- [x] 5.1 Testy zużycia i API przechodzą: `npm test -- tests/unit/observability tests/unit/agents tests/unit/api`
-- [x] 5.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 5.1 Testy zużycia i API przechodzą: `npm test -- tests/unit/observability tests/unit/agents tests/unit/api` — 5987ebd
+- [x] 5.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 5987ebd
 
 #### Manual
 
