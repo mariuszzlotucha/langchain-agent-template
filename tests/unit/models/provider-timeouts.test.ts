@@ -80,7 +80,15 @@ async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<strin
   });
   try {
     await askSupportAgent(
-      { agent, spec: "test:m", usage, callbacks: [], logger, metrics: new RecordingMetrics() },
+      {
+        agent,
+        spec: "test:m",
+        versions: { model: "openai:gpt-4.1-mini", prompt: "support@1,multi_query@1", index: "v1" },
+        usage,
+        callbacks: [],
+        logger,
+        metrics: new RecordingMetrics(),
+      },
       "Cześć",
       {
         signal,

@@ -9,6 +9,7 @@ import type { Env } from "../../src/config/env.js";
 import { setupDatabase } from "../../src/memory/postgres.js";
 import { threadIds } from "../../src/memory/thread-id.js";
 import { createLogger } from "../../src/observability/logger.js";
+import { supportRunVersions } from "../../src/prompts/registry.js";
 import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { testEnv } from "../support/test-env.js";
 import { TEST_CONTEXT, TEST_IDENTITY } from "../support/test-identity.js";
@@ -33,6 +34,7 @@ const turn = (core: Core, threadId: string, message: string) =>
     {
       agent: core.conversationAgent,
       spec: core.env.MODEL,
+      versions: supportRunVersions(core.env),
       usage: core.usage,
       callbacks: core.tracing.callbacks,
       logger: core.logger,

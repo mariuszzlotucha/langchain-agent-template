@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { SUPPORT_SYSTEM_PROMPT } from "../agents/support/support.prompt.js";
+import type { Env } from "../config/env.js";
 import { TRIAGE_CLASSIFY_PROMPT, TRIAGE_DRAFT_PROMPT } from "../graphs/ticket-triage/prompts.js";
 import { MULTI_QUERY_PROMPT } from "../retrieval/query-transforms.js";
 
@@ -30,6 +31,43 @@ export const PROMPTS: Readonly<{
 /** The prompt as run metadata show it: `support@1`. */
 export function promptTag(prompt: Pick<PromptDefinition, "id" | "version">): string {
   return `${prompt.id}@${prompt.version}`;
+}
+
+/** The versions one run works with; they go to the run metadata and the `prompt:` tag. */
+export interface RunVersions {
+  /** The model set in `MODEL`, not the one that answered (see `buildSupportRunConfig`). */
+  model: string;
+  /** Tags of every prompt that may run in the run, joined with commas: `support@1,multi_query@1`. */
+  prompt: string;
+  /** `INDEX_VERSION`: the configured index version, not the state of the index. */
+  index: string;
+}
+
+function runVersions(
+  env: Pick<Env, "MODEL" | "INDEX_VERSION">,
+  prompts: readonly PromptDefinition[],
+): RunVersions {
+  return {
+    model: env.MODEL,
+    prompt: prompts.map(promptTag).join(","),
+    index: env.INDEX_VERSION,
+  };
+}
+
+/**
+ * Versions of a support agent run. Multi-query is listed because the agent's search tool calls
+ * the retriever that uses it; a run without a search gets the same value.
+ */
+export function supportRunVersions(env: Pick<Env, "MODEL" | "INDEX_VERSION">): RunVersions {
+  return runVersions(env, [PROMPTS.support, PROMPTS.multiQuery]);
+}
+
+/**
+ * Versions of a triage run. Multi-query is listed because the `draft_reply` node calls the
+ * retriever that uses it; a run escalated by a rule gets the same value.
+ */
+export function triageRunVersions(env: Pick<Env, "MODEL" | "INDEX_VERSION">): RunVersions {
+  return runVersions(env, [PROMPTS.triageClassify, PROMPTS.triageDraft, PROMPTS.multiQuery]);
 }
 
 /** One entry of `prompts.lock.json`, under the prompt id. */

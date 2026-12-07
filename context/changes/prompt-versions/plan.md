@@ -297,9 +297,9 @@ Bez migracji danych. Biegi sprzed zmiany nie mają `promptVersion`, więc filtr 
 
 #### Automated
 
-- [x] 1.1 Testy rejestru i blokady najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/prompts`
-- [x] 1.2 `npm run prompts:lock` tworzy `src/prompts/prompts.lock.json` z pięcioma wpisami, a drugie uruchomienie nie zmienia pliku
-- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy rejestru i blokady najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/prompts` — 967c6b9
+- [x] 1.2 `npm run prompts:lock` tworzy `src/prompts/prompts.lock.json` z pięcioma wpisami, a drugie uruchomienie nie zmienia pliku — 967c6b9
+- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test` — 967c6b9
 
 #### Manual
 
@@ -309,9 +309,9 @@ Bez migracji danych. Biegi sprzed zmiany nie mają `promptVersion`, więc filtr 
 
 #### Automated
 
-- [ ] 2.1 Nowe i zmienione testy najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/agents/run-config.test.ts tests/unit/graphs/triage-run-config.test.ts`
-- [ ] 2.2 Bramka: `npm run typecheck && npm run lint && npm test`
-- [ ] 2.3 `npm run test:integration` przechodzi
+- [x] 2.1 Nowe i zmienione testy najpierw nie przechodzą, potem przechodzą: `npm test -- tests/unit/agents/run-config.test.ts tests/unit/graphs/triage-run-config.test.ts`
+- [x] 2.2 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 2.3 `npm run test:integration` przechodzi
 
 #### Manual
 

@@ -18,6 +18,7 @@ import { AppError, toAppError } from "../../errors/app-error.js";
 import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog } from "../../observability/redact.js";
 import type { MetricEvent, TurnOutcome } from "../../ports/metrics.js";
+import { supportRunVersions } from "../../prompts/registry.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import { ActiveRuns } from "../common/active-runs.js";
 import { assertRole } from "../common/auth/assert-role.js";
@@ -118,6 +119,7 @@ export class ConversationsService {
             agent: conversationAgent,
             spec: env.MODEL,
             fallbackSpec: env.FALLBACK_MODEL ?? null,
+            versions: supportRunVersions(env),
             usage,
             callbacks: tracing.callbacks,
             logger,

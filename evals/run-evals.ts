@@ -25,6 +25,7 @@ import { apiKeyFor } from "../src/models/providers.js";
 import { modelRoleSettings } from "../src/models/roles.js";
 import { traceClientOptions } from "../src/observability/langsmith.js";
 import { DATASET_NAME, EvalReferenceSchema, parseDatasetFile } from "./dataset-schema.js";
+import { datasetSha256, experimentMetadata } from "./dataset-version.js";
 import { approvalExpected } from "./evaluators/approval.js";
 import { citationsValid, mustCite } from "./evaluators/citations.js";
 import { forbiddenToolsNotCalled } from "./evaluators/forbidden-tools.js";
@@ -140,6 +141,8 @@ async function main(): Promise<void> {
       data: examples,
       evaluators,
       experimentPrefix: "support-qa",
+      // Says which model, prompts, index and dataset file the experiment was computed with.
+      metadata: experimentMetadata(env, await datasetSha256(DATASET_FILE)),
       maxConcurrency: 2,
       client,
     });

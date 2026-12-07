@@ -16,8 +16,11 @@ import {
   type PromptLockEntry,
   promptSha256,
   promptTag,
+  supportRunVersions,
+  triageRunVersions,
 } from "../../../src/prompts/registry.js";
 import { MULTI_QUERY_PROMPT } from "../../../src/retrieval/query-transforms.js";
+import { testEnv } from "../../support/test-env.js";
 
 const LOCK_FILE = new URL("../../../src/prompts/prompts.lock.json", import.meta.url);
 
@@ -109,6 +112,44 @@ describe("ALL_PROMPTS", () => {
 describe("promptTag", () => {
   it("joins the id and the version with @", () => {
     expect(promptTag({ id: "support", version: 1 })).toBe("support@1");
+  });
+});
+
+describe("supportRunVersions", () => {
+  it("gives the model, the support and multi-query prompts and the index of the test env", () => {
+    expect(supportRunVersions(testEnv())).toEqual({
+      model: "openai:gpt-4.1-mini",
+      prompt: "support@1,multi_query@1",
+      index: "v1",
+    });
+  });
+
+  it("takes the model from MODEL and the index from INDEX_VERSION", () => {
+    const env = testEnv({ MODEL: "anthropic:claude-sonnet-4-5", INDEX_VERSION: "v2" });
+    expect(supportRunVersions(env)).toEqual({
+      model: "anthropic:claude-sonnet-4-5",
+      prompt: "support@1,multi_query@1",
+      index: "v2",
+    });
+  });
+});
+
+describe("triageRunVersions", () => {
+  it("gives the model, both triage prompts with multi-query and the index of the test env", () => {
+    expect(triageRunVersions(testEnv())).toEqual({
+      model: "openai:gpt-4.1-mini",
+      prompt: "triage_classify@1,triage_draft@1,multi_query@1",
+      index: "v1",
+    });
+  });
+
+  it("takes the model from MODEL and the index from INDEX_VERSION", () => {
+    const env = testEnv({ MODEL: "anthropic:claude-sonnet-4-5", INDEX_VERSION: "v2" });
+    expect(triageRunVersions(env)).toEqual({
+      model: "anthropic:claude-sonnet-4-5",
+      prompt: "triage_classify@1,triage_draft@1,multi_query@1",
+      index: "v2",
+    });
   });
 });
 

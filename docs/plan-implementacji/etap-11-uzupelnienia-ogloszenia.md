@@ -501,29 +501,37 @@ Zasady:
 ## Zadanie 11.5: Wersje promptów i metadane biegów
 
 **Files:**
-- Create: `src/prompts/registry.ts`, `src/prompts/prompts.lock.json`, `scripts/prompts-lock.ts`, `evals/dataset-version.ts`, `tests/unit/prompts/registry.test.ts`
-- Modify: `src/retrieval/query-transforms.ts`, `src/graphs/ticket-triage/nodes/classify.ts`, `src/graphs/ticket-triage/nodes/draft-reply.ts`
-- Modify: `src/agents/support/run-config.ts`, `src/graphs/ticket-triage/run-config.ts`, `src/api/conversations/conversations.service.ts`, `src/api/conversations/approvals.service.ts`, `src/api/tickets/triage.service.ts`
+- Create: `src/prompts/registry.ts`, `src/prompts/prompts.lock.json`, `scripts/prompts-lock.ts`, `evals/judge-prompt.ts`, `evals/dataset-version.ts`, `tests/unit/prompts/registry.test.ts`
+- Modify: `src/retrieval/query-transforms.ts`, `src/graphs/ticket-triage/prompts.ts`, `evals/evaluators/groundedness.ts`
+- Modify: `src/agents/support/run-config.ts`, `src/graphs/ticket-triage/run-config.ts`, `src/agents/support/ask.ts`, `src/agents/support/stream.ts`, `src/api/chat/chat.service.ts`, `src/api/conversations/conversations.service.ts`, `src/api/conversations/approvals.service.ts`, `src/api/tickets/triage.service.ts`
 - Modify: `evals/target.ts`, `evals/run-evals.ts`, `package.json` (`"prompts:lock": "tsx scripts/prompts-lock.ts"`)
 - Modify (testy): `tests/unit/agents/run-config.test.ts`, `tests/unit/graphs/triage-run-config.test.ts`
 
 **Interfaces:**
-- Consumes: `buildSupportRunConfig`, `buildTriageRunConfig` (10.7), `SUPPORT_BASE_PROMPT` (5.3), `Env.INDEX_VERSION` (11.4).
+- Consumes: `buildSupportRunConfig`, `buildTriageRunConfig` (10.7), `SUPPORT_SYSTEM_PROMPT` (5.3), `Env.INDEX_VERSION` (11.4).
 - Produces i zmienia:
 
 ```ts
 interface PromptDefinition { id: string; version: number; text: string }
 const PROMPTS: Readonly<{ support: PromptDefinition; multiQuery: PromptDefinition; triageClassify: PromptDefinition; triageDraft: PromptDefinition }>;
 // ids: "support", "multi_query", "triage_classify", "triage_draft"; every version starts at 1
-// texts stay in their modules (SUPPORT_BASE_PROMPT, MULTI_QUERY_PROMPT, TRIAGE_CLASSIFY_PROMPT, TRIAGE_DRAFT_PROMPT)
+// texts stay in their modules (SUPPORT_SYSTEM_PROMPT, MULTI_QUERY_PROMPT, TRIAGE_CLASSIFY_PROMPT, TRIAGE_DRAFT_PROMPT)
+// MULTI_QUERY_PROMPT is a constant with the `{variants}` placeholder; createMultiQueryTransform puts the number of variants there
+const JUDGE_PROMPT_DEFINITION: PromptDefinition; // evals/judge-prompt.ts — id "groundedness_judge", version 1, text JUDGE_PROMPT
+const ALL_PROMPTS: readonly PromptDefinition[]; // evals/judge-prompt.ts — [...Object.values(PROMPTS), JUDGE_PROMPT_DEFINITION]
 function promptTag(prompt: Pick<PromptDefinition, "id" | "version">): string; // `${id}@${version}`
 interface PromptLockEntry { version: number; sha256: string }
 function checkPromptLock(prompts: readonly PromptDefinition[], lock: Readonly<Record<string, PromptLockEntry>>): string[];
+type PromptLockResult = { ok: true; content: string } | { ok: false; errors: string[] };
+function buildPromptLock(prompts: readonly PromptDefinition[], lock: Readonly<Record<string, PromptLockEntry>>): PromptLockResult;
 interface RunVersions { model: string; prompt: string; index: string }
-function datasetSha256(path: string): Promise<string>; // evals/dataset-version.ts — SHA-256 hex of the file bytes
+function supportRunVersions(env: Pick<Env, "MODEL" | "INDEX_VERSION">): RunVersions; // prompt = "support@N,multi_query@N"
+function triageRunVersions(env: Pick<Env, "MODEL" | "INDEX_VERSION">): RunVersions;  // prompt = "triage_classify@N,triage_draft@N,multi_query@N"
+function datasetSha256(path: string | URL): Promise<string>; // evals/dataset-version.ts — SHA-256 hex of the file bytes
 // buildSupportRunConfig input += { versions: RunVersions } → tags += `prompt:${versions.prompt}`,
 //   metadata += { model: versions.model, promptVersion: versions.prompt, indexVersion: versions.index }
-// buildTriageRunConfig input += { versions: RunVersions } — prompt = "triage_classify@N,triage_draft@N"
+// buildTriageRunConfig input += { versions: RunVersions } — the same tag and metadata fields
+// AskSupportAgentDeps += { versions: RunVersions } (askSupportAgent and streamSupportAgent)
 ```
 
 Komunikaty `checkPromptLock`, sprawdzane w tej kolejności:
@@ -532,15 +540,25 @@ Komunikaty `checkPromptLock`, sprawdzane w tej kolejności:
 3. inna wersja niż w pliku → `${id}: wersja ${version} różni się od ${lockVersion} w prompts.lock.json, uruchom npm run prompts:lock`;
 4. wpis bez promptu → `${id}: wpis w prompts.lock.json bez promptu`.
 
+Wersję niższą niż w pliku `checkPromptLock` zgłasza komunikatem 3. Dokładną przyczynę podaje `buildPromptLock`: `${id}: wersja ${version} jest niższa niż ${lockVersion} w prompts.lock.json. Wersja może tylko rosnąć`.
+
 Zasady:
-- **`prompts:lock`** zapisuje plik z kluczami posortowanymi alfabetycznie, wcięciem 2 spacji i nową linią na końcu. Kończy się kodem 1, gdy tekst się zmienił bez zmiany wersji albo gdy wersja jest niższa niż w pliku.
-- **Serwisy i `createEvalTarget`** podają `versions: { model: env.MODEL, prompt: promptTag(PROMPTS.support), index: env.INDEX_VERSION }`.
-- **`run-evals.ts`** przekazuje do `evaluate` (ustalenie 44) `metadata: { model: env.MODEL, prompts: Object.values(PROMPTS).map(promptTag), indexVersion: env.INDEX_VERSION, datasetSha256 }`. Zadania 11.6 i 11.9 dopisują flagi.
+- **Prompt sędziego** ma wersję i wpis w blokadzie, bo zmiana sędziego przesuwa wyniki groundedness. Jego definicja `JUDGE_PROMPT_DEFINITION` (`groundedness_judge`) leży w `evals/judge-prompt.ts`, bo `src/` nie importuje `evals/`. Lista `ALL_PROMPTS` łączy prompty produkcyjne z sędzią. Blokada ma więc pięć wpisów.
+- **`buildPromptLock`** w rejestrze zwraca treść nowego pliku blokady albo listę odmów. Treść ma klucze posortowane alfabetycznie, wcięcie 2 spacji i nową linię na końcu. Wpis bez promptu nie trafia do nowej treści. Funkcja odmawia, gdy tekst zmienił się bez zmiany wersji (komunikat 2) albo gdy wersja jest niższa niż w pliku.
+- **`prompts:lock`** czyta plik blokady (brak pliku to `{}`), woła `buildPromptLock(ALL_PROMPTS, lock)` i zapisuje wynik. Przy odmowie wypisuje komunikaty na stderr i kończy się kodem 1.
+- **`MULTI_QUERY_PROMPT`** to stała z placeholderem `{variants}`. `createMultiQueryTransform` podstawia liczbę wariantów przy wywołaniu. Skrót w blokadzie liczymy z tekstu z placeholderem.
+- **`promptVersion`** wymienia każdy prompt, który może działać w biegu. Bieg agenta ma `support@N,multi_query@N`, a bieg triage `triage_classify@N,triage_draft@N,multi_query@N`: oba wołają retriever z multi-query. Wartość opisuje konfigurację biegu, więc dostaje ją też bieg bez wyszukiwania.
+- **`metadata.model`** to model skonfigurowany w `MODEL`, a nie model, który odpowiedział. Gdy odpowiada `FALLBACK_MODEL`, faktyczny model jest w `ls_model_name` biegu LLM.
+- **Serwisy i `createEvalTarget`** podają `versions: supportRunVersions(env)`, a serwis triage `versions: triageRunVersions(env)`. `askSupportAgent` i `streamSupportAgent` dostają `versions` w `deps`.
+- **`run-evals.ts`** przekazuje do `evaluate` (ustalenie 44) `metadata: { model: env.MODEL, judgeModel: env.JUDGE_MODEL, prompts: ALL_PROMPTS.map(promptTag), indexVersion: env.INDEX_VERSION, datasetSha256 }`. Obiekt buduje `experimentMetadata(env, datasetSha256)` z `evals/dataset-version.ts`, a skrót liczymy z pliku datasetu. `judgeModel` jest w metadanych, bo model sędziego przesuwa wyniki groundedness tak samo jak jego prompt. Zadania 11.6 i 11.9 dopisują flagi.
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
-  - Repozytorium: `checkPromptLock(Object.values(PROMPTS), lock)` → `[]`.
+  - Repozytorium: `checkPromptLock(ALL_PROMPTS, lock)` → `[]`.
   - Każdy z czterech komunikatów na danych z testu.
-  - `buildSupportRunConfig(…).metadata` pasuje do `{ model: "openai:gpt-4.1-mini", promptVersion: "support@1", indexVersion: "v1" }`, a `tags` zawiera `"prompt:support@1"`.
+  - `buildPromptLock`: odmowa przy zmianie tekstu bez wersji i przy wersji niższej niż w pliku; pusta blokada daje pięć wpisów.
+  - `buildSupportRunConfig(…).metadata` pasuje do `{ model: "openai:gpt-4.1-mini", promptVersion: "support@1,multi_query@1", indexVersion: "v1" }`, a `tags` zawiera `"prompt:support@1,multi_query@1"`.
+  - `buildTriageRunConfig(…).metadata` ma `promptVersion: "triage_classify@1,triage_draft@1,multi_query@1"`, a `tags` zawiera `"prompt:triage_classify@1,triage_draft@1,multi_query@1"`.
+  - Metadane eksperymentu evali mają pięć tagów promptów, `model`, `judgeModel`, `indexVersion` i `datasetSha256`.
 - [ ] **Step 2:** Run `npm test` → FAIL.
 - [ ] **Step 3:** Zaimplementuj, uruchom `npm run prompts:lock` i dodaj plik blokady do commita.
 - [ ] **Step 4:** Run `npm test` → PASS.
@@ -1307,7 +1325,7 @@ Zasady:
 - **Komentarz** przechodzi przez `redactText` przed wysłaniem.
 - **Idempotencja:** `feedbackIdFor` daje ten sam identyfikator przy ponowieniu, więc LangSmith nie zapisze duplikatu.
 - **Retencja:** feedback nie przedłuża retencji trace (ustalenie 48, decyzja T7). Trace z oceną żyje tyle, ile retencja podstawowa projektu, czyli nie dłużej niż rozmowa (zadanie 11.17).
-- **Porównanie wariantów** (opis w `docs/RUNBOOK.md`, zadanie 11.20): w LangSmith filtr po `metadata.flags.*` i `metadata.promptVersion` oraz średnia `user_score`; w Prometheusie `feedback_total`, `retrieval_total{mode}` i `rerank_total`. Wybór metryki produktowej: `docs/TO-BE-DISCUSSED.md`, punkt T6.
+- **Porównanie wariantów** (opis w `docs/RUNBOOK.md`, zadanie 11.20): w LangSmith filtr po `metadata.flags.*` i `metadata.promptVersion` oraz średnia `user_score`; w Prometheusie `feedback_total`, `retrieval_total{mode}` i `rerank_total`. Filtr po `metadata.promptVersion` używa operatora „zawiera” (np. `support@2`), bo wartość wymienia kilka promptów (`support@N,multi_query@N`). Wybór metryki produktowej: `docs/TO-BE-DISCUSSED.md`, punkt T6.
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
   - e2e: po pytaniu do bazy wiedzy `final.data.runId` to UUID, a `final.data.feedbackToken` pasuje do `^h_[0-9a-f]{32}$`.

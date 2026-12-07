@@ -29,6 +29,7 @@ import { describeErrorForLog, redactText } from "../../observability/redact.js";
 import { RunUsageCollector } from "../../observability/run-usage.js";
 import type { AuditDetails, JsonValue } from "../../ports/audit-log.js";
 import type { MetricEvent, StructuredOutputOutcome, TurnOutcome } from "../../ports/metrics.js";
+import { supportRunVersions } from "../../prompts/registry.js";
 import { refundIdFor } from "../../tools/request-refund.tool.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import { TOOL_NAMES } from "../../tools/tool-names.js";
@@ -245,6 +246,7 @@ export class ApprovalsService {
             recursionLimit: env.RECURSION_LIMIT,
             callbacks: [...tracing.callbacks, collector],
             threadId,
+            versions: supportRunVersions(env),
           }),
         );
       } catch (error: unknown) {

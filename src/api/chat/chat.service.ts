@@ -5,6 +5,7 @@ import type { Core } from "../../composition.js";
 import type { Identity } from "../../domain/identity.js";
 import { toAppError } from "../../errors/app-error.js";
 import type { MetricEvent, TurnOutcome } from "../../ports/metrics.js";
+import { supportRunVersions } from "../../prompts/registry.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import {
   failedTurnOutcome,
@@ -34,6 +35,7 @@ export class ChatService {
           agent: supportAgent,
           spec: env.MODEL,
           fallbackSpec: env.FALLBACK_MODEL ?? null,
+          versions: supportRunVersions(env),
           usage,
           callbacks: tracing.callbacks,
           logger,

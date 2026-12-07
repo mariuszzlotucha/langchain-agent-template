@@ -563,7 +563,15 @@ describe("support agent with the knowledge base", () => {
     });
 
     const turn = await streamSupportAgent(
-      { agent, spec: "test:m", usage, callbacks: [], logger, metrics: new RecordingMetrics() },
+      {
+        agent,
+        spec: "test:m",
+        versions: { model: "openai:gpt-4.1-mini", prompt: "support@1,multi_query@1", index: "v1" },
+        usage,
+        callbacks: [],
+        logger,
+        metrics: new RecordingMetrics(),
+      },
       "Ile mam dni na zwrot?",
       {
         signal: new AbortController().signal,

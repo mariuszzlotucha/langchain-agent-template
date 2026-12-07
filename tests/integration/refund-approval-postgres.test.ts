@@ -15,6 +15,7 @@ import { type Identity, ROLES } from "../../src/domain/identity.js";
 import { setupDatabase } from "../../src/memory/postgres.js";
 import { threadIds } from "../../src/memory/thread-id.js";
 import { createLogger } from "../../src/observability/logger.js";
+import { supportRunVersions } from "../../src/prompts/registry.js";
 import { refundIdFor } from "../../src/tools/request-refund.tool.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { RecordingMetrics } from "../fakes/recording-metrics.js";
@@ -83,6 +84,7 @@ describe("a refund approval across a core restart with PERSISTENCE=postgres", ()
       {
         agent: first.conversationAgent,
         spec: first.env.MODEL,
+        versions: supportRunVersions(first.env),
         usage: first.usage,
         callbacks: first.tracing.callbacks,
         logger: first.logger,
