@@ -17,6 +17,7 @@ export type AppErrorCode =
   | "INVALID_DECISION"
   | "RUN_LIMIT_EXCEEDED"
   | "RATE_LIMITED"
+  | "BUDGET_EXCEEDED"
   | "RUN_ABORTED"
   | "INTERNAL"
   | "UPSTREAM_UNAVAILABLE"
@@ -39,6 +40,8 @@ export const HTTP_STATUS: Readonly<Record<AppErrorCode, number>> = Object.freeze
   RUN_LIMIT_EXCEEDED: 422,
   // `details.retryAfterSeconds` becomes the `Retry-After` header (AppExceptionFilter).
   RATE_LIMITED: 429,
+  // The tenant's daily token budget (TenantBudgetGuard); the same `Retry-After` rule.
+  BUDGET_EXCEEDED: 429,
   // Non-standard (nginx "client closed request").
   RUN_ABORTED: 499,
   INTERNAL: 500,

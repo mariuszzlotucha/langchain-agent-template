@@ -5,12 +5,14 @@ import type { BaseChatModel } from "@langchain/core/language_models/chat_models"
 import { ChatOpenAI } from "@langchain/openai";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
+import { InMemoryUsageLedger } from "../../../src/adapters/in-memory-usage-ledger.js";
 import { askSupportAgent } from "../../../src/agents/support/ask.js";
 import { createSupportAgent } from "../../../src/agents/support/support.agent.js";
 import { toAppError } from "../../../src/errors/app-error.js";
 import { TimedChatOpenRouter } from "../../../src/models/timed-chat-openrouter.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { systemClock } from "../../../src/ports/clock.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
 import { TEST_CONTEXT } from "../../support/test-identity.js";
@@ -88,6 +90,8 @@ async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<strin
         callbacks: [],
         logger,
         metrics: new RecordingMetrics(),
+        usageLedger: new InMemoryUsageLedger(),
+        clock: systemClock,
       },
       "Cześć",
       {

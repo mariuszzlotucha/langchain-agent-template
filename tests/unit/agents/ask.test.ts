@@ -11,6 +11,7 @@ import type { ChatResult } from "@langchain/core/outputs";
 import { fakeModel } from "@langchain/core/testing";
 import { describe, expect, it, vi } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
+import { InMemoryUsageLedger } from "../../../src/adapters/in-memory-usage-ledger.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { askSupportAgent } from "../../../src/agents/support/ask.js";
 import { FALLBACK_ANSWER_TEXT } from "../../../src/agents/support/finalize.js";
@@ -24,6 +25,7 @@ import { AppError, toAppError } from "../../../src/errors/app-error.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { systemClock } from "../../../src/ports/clock.js";
 import { supportRunVersions } from "../../../src/prompts/registry.js";
 import { toolContextFor } from "../../../src/tools/tool-context.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
@@ -136,6 +138,8 @@ function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
       callbacks: [],
       logger,
       metrics: new RecordingMetrics(),
+      usageLedger: new InMemoryUsageLedger(),
+      clock: systemClock,
     },
     usage,
   };
@@ -337,6 +341,8 @@ describe("askSupportAgent", () => {
         callbacks: [recording],
         logger: quietLogger,
         metrics: new RecordingMetrics(),
+        usageLedger: new InMemoryUsageLedger(),
+        clock: systemClock,
       },
       "Status T-1001?",
       opts(),
@@ -424,6 +430,8 @@ describe("askSupportAgent", () => {
         callbacks: [],
         logger: quietLogger,
         metrics: new RecordingMetrics(),
+        usageLedger: new InMemoryUsageLedger(),
+        clock: systemClock,
       },
       "Cześć",
       opts(controller.signal),
@@ -450,6 +458,8 @@ describe("askSupportAgent", () => {
         callbacks: [],
         logger: quietLogger,
         metrics: new RecordingMetrics(),
+        usageLedger: new InMemoryUsageLedger(),
+        clock: systemClock,
       },
       "Cześć",
       opts(controller.signal),
@@ -470,6 +480,8 @@ describe("askSupportAgent", () => {
         callbacks: [],
         logger: quietLogger,
         metrics: new RecordingMetrics(),
+        usageLedger: new InMemoryUsageLedger(),
+        clock: systemClock,
       },
       "Cześć",
       opts(),
@@ -689,6 +701,8 @@ describe("askSupportAgent", () => {
             callbacks: [],
             logger,
             metrics: new RecordingMetrics(),
+            usageLedger: core.ports.usageLedger,
+            clock: core.ports.clock,
           },
           "Status T-1001?",
           opts(),
@@ -739,6 +753,8 @@ describe("askSupportAgent", () => {
             callbacks: [],
             logger,
             metrics: new RecordingMetrics(),
+            usageLedger: core.ports.usageLedger,
+            clock: core.ports.clock,
           },
           "Status zgłoszenia?",
           opts(),

@@ -126,6 +126,20 @@ CREATE INDEX IF NOT EXISTS rate_limits_window_start ON rate_limits (window_start
   },
 };
 
+/**
+ * Tokens of model calls per tenant and UTC day (S-12): `PgUsageLedger` adds to one row per
+ * tenant and day. Rows are not removed here (retention: task 11.17).
+ */
+const usageDaily: Migration = {
+  id: "007_usage_daily",
+  up() {
+    return `
+CREATE TABLE IF NOT EXISTS usage_daily (
+  tenant_id text NOT NULL, day date NOT NULL, tokens bigint NOT NULL DEFAULT 0, PRIMARY KEY (tenant_id, day));
+`;
+  },
+};
+
 export const MIGRATIONS: readonly Migration[] = [
   appTables,
   indexVersions,
@@ -133,6 +147,7 @@ export const MIGRATIONS: readonly Migration[] = [
   ticketsRefunds,
   auditEvents,
   rateLimits,
+  usageDaily,
 ];
 
 /**

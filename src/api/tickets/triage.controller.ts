@@ -13,6 +13,7 @@ import {
 import type { Request } from "express";
 import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
+import { TenantBudgetGuard } from "../common/budget/tenant-budget.guard.js";
 import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
 import { RateLimitGuard } from "../common/rate-limit/rate-limit.guard.js";
@@ -26,7 +27,7 @@ export class TriageController {
   /** Triage of one ticket: a draft reply, an escalation waiting for a lead, or `skipped`/`not_found`. */
   @Post(":ticketId/triage")
   @HttpCode(HttpStatus.OK)
-  @UseGuards(RateLimitGuard)
+  @UseGuards(RateLimitGuard, TenantBudgetGuard)
   async triage(
     @Param("ticketId", new ZodValidationPipe(ticketIdSchema)) ticketId: string,
     @Req() req: Request,
@@ -36,7 +37,10 @@ export class TriageController {
     return this.triageService.triage(identity, ticketId, String(req.id));
   }
 
-  /** A lead assigns an escalated ticket; required `idempotency-key`, a repeat gets the same response. */
+  /**
+   * A lead assigns an escalated ticket; required `idempotency-key`, a repeat gets the same response.
+   * No `TenantBudgetGuard`: an escalation that waits can be closed after the daily budget ran out.
+   */
   @Post(":ticketId/triage/resume")
   @HttpCode(HttpStatus.OK)
   @UseGuards(RateLimitGuard)

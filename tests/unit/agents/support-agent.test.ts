@@ -27,6 +27,29 @@ describe("createSupportAgent", () => {
     ]);
   });
 
+  it("adds the run token budget after the tool limit and before model retry when runTokenBudget is given", () => {
+    const agent = createSupportAgent({
+      model: fakeModel(),
+      tickets: new InMemoryTicketRepository([]),
+      retriever: staticRetriever(),
+      runTokenBudget: { maxTokens: 60_000 },
+    });
+
+    expect((agent.options.middleware ?? []).map((m) => m.name)).toEqual([
+      "DanglingToolCalls",
+      "RunLimitReset",
+      "PiiRedaction",
+      "ModelCallLimitMiddleware",
+      "ToolCallLimitMiddleware",
+      "RunTokenBudget",
+      "modelRetryMiddleware",
+      "ModelAttemptReset",
+      "ToolErrorSanitizer",
+      "toolRetryMiddleware",
+      "StructuredAnswerRetry",
+    ]);
+  });
+
   it("puts the fallback before model retry when a fallback model is given", () => {
     const agent = createSupportAgent({
       model: fakeModel(),

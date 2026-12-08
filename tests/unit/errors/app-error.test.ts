@@ -61,6 +61,7 @@ describe("HTTP_STATUS", () => {
     INVALID_DECISION: 422,
     RUN_LIMIT_EXCEEDED: 422,
     RATE_LIMITED: 429,
+    BUDGET_EXCEEDED: 429,
     RUN_ABORTED: 499,
     INTERNAL: 500,
     UPSTREAM_UNAVAILABLE: 503,
@@ -68,8 +69,8 @@ describe("HTTP_STATUS", () => {
     RUN_TIMEOUT: 504,
   };
 
-  it("maps all 19 codes to the documented statuses", () => {
-    expect(Object.keys(HTTP_STATUS)).toHaveLength(19);
+  it("maps all 20 codes to the documented statuses", () => {
+    expect(Object.keys(HTTP_STATUS)).toHaveLength(20);
     expect(HTTP_STATUS).toEqual(table);
   });
 

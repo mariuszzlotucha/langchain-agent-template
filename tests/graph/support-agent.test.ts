@@ -3,6 +3,7 @@ import {
   AIMessage,
   type BaseMessage,
   HumanMessage,
+  type StandardMessageStructure,
   SystemMessage,
   ToolMessage,
 } from "@langchain/core/messages";
@@ -13,10 +14,14 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { InMemoryAuditLog } from "../../src/adapters/in-memory-audit-log.js";
 import { InMemoryTicketRepository } from "../../src/adapters/in-memory-ticket-repository.js";
+import { InMemoryUsageLedger } from "../../src/adapters/in-memory-usage-ledger.js";
 import { seedTickets } from "../../src/adapters/seed-tickets.js";
 import { defaultRejectMessage } from "../../src/agents/support/approval-policy.js";
 import { getPendingApprovals } from "../../src/agents/support/approvals.js";
-import { finalizeSupportAnswer } from "../../src/agents/support/finalize.js";
+import {
+  finalizeSupportAnswer,
+  RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT,
+} from "../../src/agents/support/finalize.js";
 import { streamSupportAgent } from "../../src/agents/support/stream.js";
 import { createSupportAgent } from "../../src/agents/support/support.agent.js";
 import {
@@ -26,9 +31,15 @@ import {
 import type { RefundPolicy } from "../../src/domain/refund.js";
 import { AppError, toAppError } from "../../src/errors/app-error.js";
 import { type CircuitState, createCircuit } from "../../src/middleware/circuit-breaker.js";
+import {
+  RUN_BUDGET_ANSWER_TEXT,
+  runBudgetReason,
+  THREAD_TOO_LONG_ANSWER_TEXT,
+} from "../../src/middleware/run-token-budget.js";
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { createUsageRecorder } from "../../src/observability/model-usage.js";
+import { systemClock } from "../../src/ports/clock.js";
 import type { ScoredChunk } from "../../src/ports/vector-index.js";
 import { collectTurnSources } from "../../src/retrieval/citations.js";
 import { createMultiQueryTransform } from "../../src/retrieval/query-transforms.js";
@@ -572,6 +583,8 @@ describe("support agent with the knowledge base", () => {
         callbacks: [],
         logger,
         metrics: new RecordingMetrics(),
+        usageLedger: new InMemoryUsageLedger(),
+        clock: systemClock,
       },
       "Ile mam dni na zwrot?",
       {
@@ -1570,5 +1583,149 @@ describe("support agent with PII redaction", () => {
       "napisz do [REDACTED_EMAIL]",
       { source: "panel" },
     ]);
+  });
+});
+
+describe("support agent with the run token budget", () => {
+  /** A model reply with tool calls that used `tokens` tokens (`fakeModel` sets no usage itself). */
+  const replyWithUsage = (
+    toolCall: { name: string; args: Record<string, unknown>; id: string },
+    tokens: number,
+  ) =>
+    new AIMessage<StandardMessageStructure>({
+      content: "",
+      tool_calls: [{ ...toolCall, type: "tool_call" }],
+      usage_metadata: { input_tokens: tokens - 100, output_tokens: 100, total_tokens: tokens },
+    });
+
+  /** The full stack as the core builds it for conversations, with a budget of 1000 tokens. */
+  function budgetSetup(model: ReturnType<typeof fakeModel>) {
+    const transitions: Array<{ label: string; to: CircuitState }> = [];
+    const circuit = createCircuit({
+      failureThreshold: 1,
+      openMs: 60_000,
+      clock: new FixedClock(new Date("2026-12-08T10:00:00.000Z")),
+      onTransition: (event) => transitions.push(event),
+    });
+    const fallback = fakeModel().respondWithTools([answerWith("Odpowiedź zapasowa", [])]);
+    const onExceeded = vi.fn();
+    const audit = new InMemoryAuditLog();
+    const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
+    const agent = createSupportAgent({
+      model,
+      fallbackModel: fallback,
+      circuit,
+      tickets: repo,
+      retriever: staticRetriever(),
+      checkpointer: new MemorySaver(),
+      retryDelays: FAST_RETRY,
+      runTokenBudget: { maxTokens: 1000, onExceeded },
+      refund: {
+        refundWorkflow: createRefundWorkflow({
+          tickets: repo,
+          audit,
+          clock: new FixedClock(new Date("2026-12-06T10:00:00.000Z")),
+          policy: REFUND_POLICY,
+          onAuditError: () => {},
+        }),
+        policy: REFUND_POLICY,
+        untrustedToolNames: new Set(),
+        callbacks: [],
+        recursionLimit: 25,
+      },
+    });
+    const config = {
+      configurable: { thread_id: "budget" },
+      context: TEST_CONTEXT,
+      recursionLimit: RECURSION_LIMIT,
+    };
+    const refunds = async () => (await repo.findById("t1", "T-1001"))?.refunds ?? [];
+    return { agent, config, circuit, transitions, fallback, onExceeded, refunds };
+  }
+
+  it("stops the turn after 2 model calls with the budget text, without the fallback model and with the circuit closed", async () => {
+    const model = fakeModel()
+      .respond(replyWithUsage(askTicket("g1"), 600))
+      .respond(replyWithUsage(askTicket("g2"), 600))
+      .respondWithTools([answerWith("nie powinno paść", [])]);
+    const { agent, config, circuit, transitions, fallback, onExceeded } = budgetSetup(model);
+
+    const result = await agent.invoke(userSays("Status T-1001?"), config);
+
+    expect(finalizeSupportAnswer(result)).toEqual({
+      answer: RUN_BUDGET_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
+    });
+    expect(result.structuredResponse).toBeUndefined();
+    expect([model.callCount, fallback.callCount]).toEqual([2, 0]);
+    expect(circuit.state(model)).toBe("closed");
+    expect(transitions).toEqual([]);
+    expect(onExceeded).toHaveBeenCalledTimes(1);
+    // The agent overwrites `name` of the returned message; the marker in additional_kwargs stays.
+    const last = result.messages.at(-1);
+    expect(last?.name).toBe("support");
+    expect(last === undefined ? undefined : runBudgetReason(last)).toBe("turn");
+  });
+
+  it("answers the next turn of the thread as usual after a stopped one", async () => {
+    const model = fakeModel()
+      .respond(replyWithUsage(askTicket("g1"), 600))
+      .respond(replyWithUsage(askTicket("g2"), 600))
+      .respond(replyWithUsage(answerWith("T-1001 jest otwarty", [], "a1"), 600));
+    const { agent, config } = budgetSetup(model);
+    await agent.invoke(userSays("Status T-1001?"), config);
+
+    const second = await agent.invoke(userSays("A teraz?"), config);
+
+    expect(finalizeSupportAnswer(second)).toEqual({
+      answer: "T-1001 jest otwarty",
+      citations: [],
+      needsHuman: false,
+      warnings: [],
+    });
+    expect(model.callCount).toBe(3);
+  });
+
+  it("ends a turn whose first model call used the budget with the long-thread text", async () => {
+    const model = fakeModel().respond(replyWithUsage(askTicket("g1"), 1000));
+    const { agent, config, onExceeded } = budgetSetup(model);
+
+    const result = await agent.invoke(userSays("Status T-1001?"), config);
+
+    expect(finalizeSupportAnswer(result)).toMatchObject({
+      answer: THREAD_TOO_LONG_ANSWER_TEXT,
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
+    });
+    expect(model.callCount).toBe(1);
+    expect(onExceeded.mock.calls).toEqual([
+      [expect.objectContaining({ usedTokens: 1000, modelCalls: 1, reason: "thread" })],
+    ]);
+  });
+
+  it("makes the approved refund and then says so instead of calling the model, when the budget was used before the decision", async () => {
+    const model = fakeModel().respond(replyWithUsage(refundCall("r1", 25000), 1200));
+    const { agent, config, refunds } = budgetSetup(model);
+    const first = await agent.invoke(userSays("Zwróć 250 zł dla T-1001"), config);
+    expect(first.__interrupt__).toHaveLength(1);
+    const approval = await onlyPending(() => getPendingApprovals(agent, config));
+
+    const result = await agent.invoke(
+      new Command({ resume: { [approval.interruptId]: { type: "approve" } } }),
+      config,
+    );
+
+    expect(await refunds()).toEqual([
+      expect.objectContaining({ amountMinor: 25000, approvedBy: "human" }),
+    ]);
+    expect(finalizeSupportAnswer(result)).toEqual({
+      answer: RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
+    });
+    expect(model.callCount).toBe(1);
   });
 });

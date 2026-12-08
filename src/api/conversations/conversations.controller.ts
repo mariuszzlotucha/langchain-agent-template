@@ -16,6 +16,7 @@ import type { Request, Response } from "express";
 import type { Core } from "../../composition.js";
 import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
+import { TenantBudgetGuard } from "../common/budget/tenant-budget.guard.js";
 import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
 import { RateLimitGuard } from "../common/rate-limit/rate-limit.guard.js";
@@ -51,7 +52,7 @@ export class ConversationsController {
    * stream. Errors thrown before the stream opens (400, 403, 409) reach `AppExceptionFilter` as JSON.
    */
   @Post(":conversationId/messages")
-  @UseGuards(RateLimitGuard)
+  @UseGuards(RateLimitGuard, TenantBudgetGuard)
   async sendMessage(
     @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,
     @Body() body: unknown,
@@ -73,7 +74,10 @@ export class ConversationsController {
     return this.conversations.getConversation(identity, conversationId);
   }
 
-  /** A decision on a waiting tool call; required `idempotency-key`, a repeat gets the same response. */
+  /**
+   * A decision on a waiting tool call; required `idempotency-key`, a repeat gets the same response.
+   * No `TenantBudgetGuard`: a refund proposed before the daily budget ran out can still be decided.
+   */
   @Post(":conversationId/approvals/:interruptId")
   @HttpCode(HttpStatus.OK)
   @UseGuards(RateLimitGuard)

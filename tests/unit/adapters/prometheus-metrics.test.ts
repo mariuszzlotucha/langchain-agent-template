@@ -39,6 +39,7 @@ describe("PrometheusMetrics", () => {
         "structured_output_total",
         "agent_answers_total",
         "circuit_breaker_transitions_total",
+        "budget_exceeded_total",
       ].sort(),
     );
   });
@@ -149,6 +150,16 @@ describe("PrometheusMetrics", () => {
     const { body } = await metrics.render();
 
     expect(body).toContain('circuit_breaker_transitions_total{label="primary",to="open"} 1');
+  });
+
+  it("counts an exceeded budget per scope, without a tenant label", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({ type: "budget_exceeded", scope: "run" });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('budget_exceeded_total{scope="run"} 1');
+    expect(body).not.toContain('scope="tenant_day"');
   });
 
   it("renders agent_turn per agent and outcome and time to first event only when known", async () => {

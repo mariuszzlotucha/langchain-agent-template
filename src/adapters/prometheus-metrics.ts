@@ -21,6 +21,7 @@ export const METRIC_NAMES = [
   "structured_output_total",
   "agent_answers_total",
   "circuit_breaker_transitions_total",
+  "budget_exceeded_total",
 ] as const;
 
 type MetricName = (typeof METRIC_NAMES)[number];
@@ -44,6 +45,7 @@ export class PrometheusMetrics implements Metrics {
   readonly #structuredOutput: Counter<"agent" | "outcome">;
   readonly #answers: Counter<"agent" | "needs_human">;
   readonly #circuitTransitions: Counter<"label" | "to">;
+  readonly #budgetExceeded: Counter<"scope">;
 
   constructor() {
     collectDefaultMetrics({ register: this.#registry });
@@ -114,6 +116,11 @@ export class PrometheusMetrics implements Metrics {
       "State changes of the model circuit breaker by model label and target state",
       ["label", "to"],
     );
+    this.#budgetExceeded = counter(
+      "budget_exceeded_total",
+      "Times a token budget stopped work, by scope (one run or a tenant's day)",
+      ["scope"],
+    );
   }
 
   record(event: MetricEvent): void {
@@ -158,6 +165,9 @@ export class PrometheusMetrics implements Metrics {
         return;
       case "circuit_transition":
         this.#circuitTransitions.inc({ label: event.label, to: event.to });
+        return;
+      case "budget_exceeded":
+        this.#budgetExceeded.inc({ scope: event.scope });
         return;
     }
   }

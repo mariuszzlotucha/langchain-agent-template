@@ -52,7 +52,7 @@ export async function streamSupportAgent(
   message: string,
   opts: StreamSupportAgentOptions,
 ): Promise<SupportTurn> {
-  const { requestId } = opts.context;
+  const { requestId, tenantId } = opts.context;
   const collector = new RunUsageCollector({
     usage: deps.usage,
     spec: deps.spec,
@@ -60,6 +60,9 @@ export async function streamSupportAgent(
     requestId,
     logger: deps.logger,
     metrics: deps.metrics,
+    ledger: deps.usageLedger,
+    tenantId,
+    clock: deps.clock,
   });
   const messages: BaseMessage[] = [];
   let structuredResponse: SupportAnswer | undefined;

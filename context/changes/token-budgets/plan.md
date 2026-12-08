@@ -476,38 +476,38 @@ Kroki 2–4 wymagają klucza dostawcy modelu i Dockera. Wyścigi sprawdza tylko 
 
 #### Automated
 
-- [ ] 1.1 Nowe i zmienione testy fazy przechodzą: `npm test`
-- [ ] 1.2 Typy są poprawne: `npm run typecheck`
-- [ ] 1.3 Lint przechodzi: `npm run lint`
+- [x] 1.1 Nowe i zmienione testy fazy przechodzą: `npm test` — 37e1710
+- [x] 1.2 Typy są poprawne: `npm run typecheck` — 37e1710
+- [x] 1.3 Lint przechodzi: `npm run lint` — 37e1710
 
 ### Phase 2: Dzienne zużycie tenanta
 
 #### Automated
 
-- [ ] 2.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
-- [ ] 2.2 Testy na Postgresie przechodzą, w tym kontrakt `PgUsageLedger` i migracja `007_usage_daily`: `npm run test:integration`
-- [ ] 2.3 Typy są poprawne: `npm run typecheck`
-- [ ] 2.4 Lint przechodzi: `npm run lint`
+- [x] 2.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test` — 486be07
+- [x] 2.2 Testy na Postgresie przechodzą, w tym kontrakt `PgUsageLedger` i migracja `007_usage_daily`: `npm run test:integration` — 486be07
+- [x] 2.3 Typy są poprawne: `npm run typecheck` — 486be07
+- [x] 2.4 Lint przechodzi: `npm run lint` — 486be07
 
 ### Phase 3: Odmowa po przekroczeniu dziennego budżetu
 
 #### Automated
 
-- [ ] 3.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
-- [ ] 3.2 Testy na Postgresie nadal przechodzą: `npm run test:integration`
-- [ ] 3.3 Typy są poprawne: `npm run typecheck`
-- [ ] 3.4 Lint przechodzi: `npm run lint`
+- [x] 3.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test` — 608c8ac
+- [x] 3.2 Testy na Postgresie nadal przechodzą: `npm run test:integration` — 608c8ac
+- [x] 3.3 Typy są poprawne: `npm run typecheck` — 608c8ac
+- [x] 3.4 Lint przechodzi: `npm run lint` — 608c8ac
 
 ### Phase 4: Dokumenty i sprawdzenia ręczne
 
 #### Automated
 
-- [ ] 4.1 Pełna bramka przechodzi po zmianach w dokumentach: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Pełna bramka przechodzi po zmianach w dokumentach: `npm run typecheck && npm run lint && npm test` — db93fd1
 
 #### Manual
 
-- [ ] 4.2 Migracja `007_usage_daily` stosuje się przez `npm run db:setup` na bazie z docker-compose i tabela istnieje
-- [ ] 4.3 Z `RUN_TOKEN_BUDGET=1000` i prawdziwym modelem pytanie do bazy wiedzy kończy się tekstem budżetu, `needsHuman: true`, ostrzeżeniem `RUN_TOKEN_BUDGET`, logiem i licznikiem `budget_exceeded_total{scope="run"}`
-- [ ] 4.4 Po zwykłej turze wiersz `usage_daily` tenanta ma tyle tokenów, ile podaje log `chat reply`
-- [ ] 4.5 Z `TENANT_DAILY_TOKEN_BUDGET` poniżej bieżącego zużycia `POST /v1/chat` i `POST …/messages` dają 429 z `Retry-After`, a decyzja o czekającym zwrocie przechodzi
-- [ ] 4.6 README, etap 5, etap 11 i ustalenia zgadzają się z kodem
+- [x] 4.2 Migracja `007_usage_daily` stosuje się przez `npm run db:setup` na bazie z docker-compose i tabela istnieje — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.3 Z `RUN_TOKEN_BUDGET=1000` i prawdziwym modelem pytanie do bazy wiedzy kończy się tekstem budżetu, `needsHuman: true`, ostrzeżeniem `RUN_TOKEN_BUDGET`, logiem i licznikiem `budget_exceeded_total{scope="run"}` — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.4 Po zwykłej turze wiersz `usage_daily` tenanta ma tyle tokenów, ile podaje log `chat reply` — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.5 Z `TENANT_DAILY_TOKEN_BUDGET` poniżej bieżącego zużycia `POST /v1/chat` i `POST …/messages` dają 429 z `Retry-After`, a decyzja o czekającym zwrocie przechodzi — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.6 README, etap 5, etap 11 i ustalenia zgadzają się z kodem — [manual-checks.md](reviews/manual-checks.md)

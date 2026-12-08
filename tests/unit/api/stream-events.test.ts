@@ -4,6 +4,10 @@ import type { SupportStreamChunk } from "../../../src/agents/support/stream.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { formatSseEvent, type SseEvent } from "../../../src/api/common/sse/sse-event.js";
 import { mapStreamChunk } from "../../../src/api/conversations/stream-events.js";
+import {
+  RUN_BUDGET_ANSWER_TEXT,
+  RUN_TOKEN_BUDGET_SOURCE,
+} from "../../../src/middleware/run-token-budget.js";
 
 const fromNode = (node: string) => ({ langgraph_node: node });
 
@@ -26,6 +30,16 @@ describe("mapStreamChunk", () => {
   it("skips a whole AIMessage with the structured response text", () => {
     const message = new AIMessage('Returning structured response: {"answer":"x"}');
     expect(mapStreamChunk(["messages", [message, fromNode("model_request")]])).toEqual([]);
+  });
+
+  it("sends no token for the message of a run stopped by the token budget, in messages and in updates mode", () => {
+    // The budget returns a whole AIMessage, not a chunk: the client gets its text only in `final`.
+    const message = new AIMessage({
+      content: RUN_BUDGET_ANSWER_TEXT,
+      additional_kwargs: { lc_source: RUN_TOKEN_BUDGET_SOURCE, budget_reason: "turn" },
+    });
+    expect(mapStreamChunk(["messages", [message, fromNode("model_request")]])).toEqual([]);
+    expect(mapStreamChunk(["updates", { model_request: { messages: [message] } }])).toEqual([]);
   });
 
   it("skips a ToolMessage in messages mode", () => {

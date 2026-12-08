@@ -46,7 +46,12 @@ export type MetricEvent =
       type: "circuit_transition";
       label: "primary" | "fallback" | "unknown";
       to: "closed" | "open" | "half_open";
-    };
+    }
+  /**
+   * A token budget stopped work: `run` is the budget of one agent turn (`RUN_TOKEN_BUDGET`),
+   * `tenant_day` the daily budget of a tenant. No tenant label: the log line carries the tenant.
+   */
+  | { type: "budget_exceeded"; scope: "run" | "tenant_day" };
 
 /**
  * Metrics sink of the core. `render` gives the scrape body of `GET /metrics`; a sink without it

@@ -3,7 +3,10 @@ import type { Serialized } from "@langchain/core/load/serializable";
 import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import type { LLMResult } from "@langchain/core/outputs";
 import type { Logger } from "pino";
+import { utcDay } from "../domain/usage-day.js";
+import type { Clock } from "../ports/clock.js";
 import type { MetricEvent, Metrics } from "../ports/metrics.js";
+import type { UsageLedger } from "../ports/usage-ledger.js";
 import type { ModelReply, ModelUsage, UsageRecorder } from "./model-usage.js";
 import { describeErrorForLog } from "./redact.js";
 import { estimateTokens } from "./token-estimate.js";
@@ -56,6 +59,12 @@ export interface RunUsageCollectorDeps {
   logger: Logger;
   /** Gets one `model_call` per model call, also for a call that ends after `close()`. */
   metrics: Metrics;
+  /** Gets the input and output tokens of every call with usage, also one after `close()`. */
+  ledger: UsageLedger;
+  /** Tenant of the run: `handleLLMEnd` gets no run metadata, so it comes in here. */
+  tenantId: string;
+  /** Gives the UTC day (`utcDay`) a call's tokens are added to. */
+  clock: Clock;
   /** Clock of the call durations, in ms. Default: `performance.now`. */
   nowMs?: () => number;
 }
@@ -89,6 +98,13 @@ interface RunStart {
  * Every call, also one after `close()` (it is a real cost), goes to `metrics` as one `model_call`
  * labelled with the provider and model of the same spec. A failing metrics sink is logged as
  * `model call metric failed` and never fails the model call.
+ *
+ * Every call that ended with usage above 0, also one after `close()`, adds its input and output
+ * tokens to `ledger` for `tenantId` and the UTC day of `clock`. `handleLLMEnd` awaits that write
+ * as its last step, after the totals: the ledger is complete when the run returns, and a
+ * `close()` during a slow write still counts the call. A failed write is logged as
+ * `usage ledger write failed` and changes neither the totals nor the model call. A failed model
+ * call writes nothing.
  */
 export class RunUsageCollector extends BaseCallbackHandler {
   name = "run_usage_collector";
@@ -135,8 +151,12 @@ export class RunUsageCollector extends BaseCallbackHandler {
     return modelName === modelPart(fallbackSpec) ? fallbackSpec : spec;
   }
 
-  override handleLLMEnd(output: LLMResult, runId: string): void {
-    const { usage, requestId, logger } = this.#deps;
+  /**
+   * Everything before the ledger write runs synchronously, so the totals are set when this
+   * method returns its promise; only the write is awaited.
+   */
+  override async handleLLMEnd(output: LLMResult, runId: string): Promise<void> {
+    const { usage, requestId } = this.#deps;
     const { spec, durationMs, estimate } = this.#takeRun(runId);
     const recorded = usage.record(spec, modelReply(output), requestId);
     this.#recordMetric(spec, {
@@ -145,7 +165,18 @@ export class RunUsageCollector extends BaseCallbackHandler {
       usage: recorded.usage,
       costUsd: recorded.costUsd,
     });
+    this.#addToTotals(spec, recorded, estimate);
+    await this.#addToLedger(recorded.usage);
+  }
+
+  /** Adds an ended call to the totals; after `close()` logs it as `late model usage` instead. */
+  #addToTotals(
+    spec: string,
+    recorded: { usage: ModelUsage | null; costUsd: number | null },
+    estimate: InputEstimate,
+  ): void {
     if (this.#closed !== null) {
+      const { requestId, logger } = this.#deps;
       logger.warn(
         { requestId, model: spec, usage: recorded.usage, costUsd: recorded.costUsd },
         "late model usage",
@@ -160,6 +191,32 @@ export class RunUsageCollector extends BaseCallbackHandler {
     }
     this.#costUsd =
       this.#costUsd === null || recorded.costUsd === null ? null : this.#costUsd + recorded.costUsd;
+  }
+
+  /**
+   * Adds the input and output tokens of one call to the tenant's UTC day and waits for the write.
+   * No usage, 0 tokens or a count that is not a finite, non-negative number: no write. A failing
+   * ledger is logged on `warn` without the stack and never fails the model call.
+   */
+  async #addToLedger(usage: ModelUsage | null): Promise<void> {
+    if (usage === null) return;
+    // A count that is NaN, infinite or negative would poison the day's counter: the in-memory
+    // ledger would hold NaN and the tenant budget guard would refuse the tenant until midnight.
+    if (!isTokenCount(usage.inputTokens) || !isTokenCount(usage.outputTokens)) return;
+    const tokens = usage.inputTokens + usage.outputTokens;
+    if (tokens <= 0) return;
+    const { ledger, tenantId, clock } = this.#deps;
+    try {
+      await ledger.add(tenantId, utcDay(clock.now()), tokens);
+    } catch (error: unknown) {
+      try {
+        const { requestId, logger } = this.#deps;
+        const { stack: _stack, ...fields } = describeErrorForLog(error);
+        logger.warn({ requestId, tenantId, ...fields }, "usage ledger write failed");
+      } catch {
+        // A failing logger must not fail the model call either.
+      }
+    }
   }
 
   /**
@@ -314,4 +371,9 @@ function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
     outputTokens: a.outputTokens + b.outputTokens,
     cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
   };
+}
+
+/** True for a token count a ledger can add: a finite number that is not negative. */
+function isTokenCount(tokens: number): boolean {
+  return Number.isFinite(tokens) && tokens >= 0;
 }

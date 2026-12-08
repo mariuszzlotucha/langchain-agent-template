@@ -124,6 +124,8 @@ export class ConversationsService {
             callbacks: tracing.callbacks,
             logger,
             metrics: ports.metrics,
+            usageLedger: ports.usageLedger,
+            clock: ports.clock,
           },
           message,
           {

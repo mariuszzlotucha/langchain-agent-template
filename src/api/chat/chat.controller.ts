@@ -12,6 +12,7 @@ import type { Request } from "express";
 import type { Core } from "../../composition.js";
 import type { Identity } from "../../domain/identity.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
+import { TenantBudgetGuard } from "../common/budget/tenant-budget.guard.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
 import { RateLimitGuard } from "../common/rate-limit/rate-limit.guard.js";
 import { CORE } from "../tokens.js";
@@ -32,7 +33,7 @@ export class ChatController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  @UseGuards(RateLimitGuard)
+  @UseGuards(RateLimitGuard, TenantBudgetGuard)
   async reply(
     @Body() body: unknown,
     @Req() req: Request,

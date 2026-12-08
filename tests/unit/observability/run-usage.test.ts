@@ -8,11 +8,14 @@ import {
 } from "@langchain/core/messages";
 import type { LLMResult } from "@langchain/core/outputs";
 import { describe, expect, it } from "vitest";
+import { InMemoryUsageLedger } from "../../../src/adapters/in-memory-usage-ledger.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { RunUsageCollector } from "../../../src/observability/run-usage.js";
 import type { Metrics } from "../../../src/ports/metrics.js";
+import type { UsageLedger } from "../../../src/ports/usage-ledger.js";
+import { FixedClock } from "../../fakes/fixed-clock.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 
 const prices: ModelPriceTable = {
@@ -45,14 +48,20 @@ function testClock() {
   };
 }
 
+/** Day of `NOON`: the ledger key of the calls in these tests. */
+const DAY = "2026-01-01";
+const NOON = new Date("2026-01-01T12:00:00Z");
+
 function setup(
   spec = "openai:m",
   fallbackSpec: string | null = null,
   metrics: Metrics = new RecordingMetrics(),
+  ledger: UsageLedger = new InMemoryUsageLedger(),
 ) {
   const { logger, lines } = memoryLogger();
   const usage = createUsageRecorder({ logger, prices });
   const clock = testClock();
+  const wallClock = new FixedClock(NOON);
   const collector = new RunUsageCollector({
     usage,
     spec,
@@ -60,9 +69,25 @@ function setup(
     requestId: "req-1",
     logger,
     metrics,
+    ledger,
+    tenantId: "t1",
+    clock: wallClock,
     nowMs: clock.nowMs,
   });
-  return { collector, usage, lines, metrics, clock };
+  return { collector, usage, lines, metrics, clock, ledger, wallClock };
+}
+
+/** Ledger that records every `add` and answers it with `result()`. */
+function recordingLedger(result: () => Promise<void> = async () => {}) {
+  const adds: Array<{ tenantId: string; day: string; tokens: number }> = [];
+  const ledger: UsageLedger = {
+    add(tenantId, day, tokens) {
+      adds.push({ tenantId, day, tokens });
+      return result();
+    },
+    get: async () => 0,
+  };
+  return { ledger, adds };
 }
 
 /** `handleChatModelStart` of a run whose model reports `ls_model_name`. */
@@ -444,6 +469,129 @@ describe("RunUsageCollector", () => {
       const warnings = lines.filter((line) => line.msg === "model call metric failed");
       expect(warnings).toHaveLength(2);
       expect(warnings[0]).toMatchObject({ level: 40, requestId: "req-1", message: "sink down" });
+    });
+  });
+
+  describe("usage ledger", () => {
+    it("adds the input and output tokens of a call to the tenant's UTC day", async () => {
+      const { collector, ledger } = setup();
+
+      await collector.handleLLMEnd(llmResult({ input: 100, output: 20 }), "run-1");
+
+      expect(await ledger.get("t1", DAY)).toBe(120);
+    });
+
+    it("leaves cache read tokens out: they are part of the input tokens", async () => {
+      const { collector, ledger } = setup();
+
+      await collector.handleLLMEnd(llmResult({ input: 100, output: 20, cacheRead: 50 }), "run-1");
+
+      expect(await ledger.get("t1", DAY)).toBe(120);
+    });
+
+    it("sums the calls of a turn and writes each one with the day of its own end", async () => {
+      const { collector, ledger, wallClock } = setup();
+      wallClock.set(new Date("2026-01-01T23:59:59Z"));
+      await collector.handleLLMEnd(llmResult({ input: 100, output: 20 }), "run-1");
+      await collector.handleLLMEnd(llmResult({ input: 200, output: 30 }), "run-2");
+      wallClock.set(new Date("2026-01-02T00:00:00Z"));
+      await collector.handleLLMEnd(llmResult({ input: 10, output: 5 }), "run-3");
+
+      expect(await ledger.get("t1", DAY)).toBe(350);
+      expect(await ledger.get("t1", "2026-01-02")).toBe(15);
+    });
+
+    it("writes nothing for a reply without usage_metadata, a reply with zero tokens or a failed call", async () => {
+      const { ledger, adds } = recordingLedger();
+      const { collector } = setup("openai:m", null, new RecordingMetrics(), ledger);
+
+      await collector.handleLLMEnd(llmResult(), "run-1");
+      await collector.handleLLMEnd(llmResult({ input: 0, output: 0 }), "run-2");
+      collector.handleLLMError(new Error("503"), "run-3");
+
+      expect(adds).toEqual([]);
+    });
+
+    it.each([
+      ["NaN", Number.NaN],
+      ["Infinity", Number.POSITIVE_INFINITY],
+      ["a negative number", -5],
+    ])(
+      "writes nothing when the input tokens are %s: the day's counter stays a number",
+      async (_name, input) => {
+        const { ledger, adds } = recordingLedger();
+        const { collector } = setup("openai:m", null, new RecordingMetrics(), ledger);
+
+        await collector.handleLLMEnd(llmResult({ input, output: 20 }), "run-1");
+
+        expect(adds).toEqual([]);
+      },
+    );
+
+    it("logs one warning without the stack when the ledger fails, and keeps the totals and the call", async () => {
+      const { ledger } = recordingLedger(async () => {
+        throw new Error("usage_daily is gone for jan@example.com");
+      });
+      const { collector, lines } = setup("openai:m", null, new RecordingMetrics(), ledger);
+
+      await expect(
+        collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1"),
+      ).resolves.toBeUndefined();
+
+      const totals = collector.close();
+      expect(totals).toMatchObject({
+        usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+        modelCalls: 1,
+        failedModelCalls: 0,
+      });
+      expect(totals.costUsd).toBeCloseTo(cost(1_000, 100), 12);
+      const warnings = lines.filter((line) => line.msg === "usage ledger write failed");
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatchObject({
+        level: 40,
+        requestId: "req-1",
+        tenantId: "t1",
+        name: "Error",
+        message: "usage_daily is gone for [EMAIL]",
+      });
+      expect(warnings[0]).not.toHaveProperty("stack");
+    });
+
+    it("writes a call that ends after close", async () => {
+      const { ledger, adds } = recordingLedger();
+      const { collector } = setup("openai:m", null, new RecordingMetrics(), ledger);
+      await collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+      const totals = collector.close();
+
+      await collector.handleLLMEnd(llmResult({ input: 2_000, output: 300 }), "run-2");
+
+      expect(collector.close()).toEqual(totals);
+      expect(adds).toEqual([
+        { tenantId: "t1", day: DAY, tokens: 1_100 },
+        { tenantId: "t1", day: DAY, tokens: 2_300 },
+      ]);
+    });
+
+    // The plan's required order: the totals first, the ledger write last. A close() that runs
+    // while the write waits (a slow database) must still count the call.
+    it("counts the call in the totals before the ledger write ends", async () => {
+      let release = () => {};
+      const written = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { ledger, adds } = recordingLedger(() => written);
+      const { collector, lines } = setup("openai:m", null, new RecordingMetrics(), ledger);
+
+      const ended = collector.handleLLMEnd(llmResult({ input: 1_000, output: 100 }), "run-1");
+
+      expect(adds).toHaveLength(1);
+      expect(collector.close()).toMatchObject({
+        usage: { inputTokens: 1_000, outputTokens: 100, cacheReadTokens: 0 },
+        modelCalls: 1,
+      });
+      release();
+      await ended;
+      expect(lines.filter((line) => line.msg === "late model usage")).toEqual([]);
     });
   });
 });

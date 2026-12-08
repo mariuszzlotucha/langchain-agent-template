@@ -40,6 +40,8 @@ export class ChatService {
           callbacks: tracing.callbacks,
           logger,
           metrics: ports.metrics,
+          usageLedger: ports.usageLedger,
+          clock: ports.clock,
         },
         message,
         {

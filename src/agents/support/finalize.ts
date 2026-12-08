@@ -1,5 +1,10 @@
 import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import {
+  RUN_BUDGET_ANSWER_TEXT,
+  runBudgetReason,
+  THREAD_TOO_LONG_ANSWER_TEXT,
+} from "../../middleware/run-token-budget.js";
+import {
   type CitationWarning,
   collectThreadSources,
   collectTurnSources,
@@ -17,6 +22,7 @@ export type AnswerWarning =
   | "NO_RELEVANT_CONTEXT"
   | "TOOL_CALL_LIMIT"
   | "TOOL_ERROR"
+  | "RUN_TOKEN_BUDGET"
   | "ANSWER_WITHOUT_TOOL_RESULT"
   | "UNBACKED_REFUND_CLAIM"
   | "PENDING_REFUND_CLAIM";
@@ -35,6 +41,14 @@ export const FALLBACK_ANSWER_TEXT =
 /** The answer after a turn that ended on a failed or blocked tool call (task 11.24). */
 export const TOOL_LIMIT_ANSWER_TEXT =
   "Ta operacja nie została wykonana. Sprawa wymaga ręcznej weryfikacji przez konsultanta.";
+
+/**
+ * The answer after a turn the run token budget stopped once its refund was made (task 11.11): an
+ * approved refund runs even when the budget was used before the decision, and the employee has to
+ * know that it did.
+ */
+export const RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT =
+  "Zwrot został wykonany. Dalszą część sprawy przekażę konsultantowi.";
 
 /** An answer that says a refund was made (task 11.26); it needs `REFUND_EXECUTED` in the turn. */
 export const REFUND_CLAIM_REGEX =
@@ -121,15 +135,32 @@ const REFUND_EXECUTED_LINE = /^REFUND_EXECUTED/m;
 /** A line that starts with `REFUND_REJECTED`, also after the edit notice of HITL. */
 const REFUND_REJECTED_LINE = /^REFUND_REJECTED/m;
 
-/** The answer claims a refund, but no `request_refund` result of the turn is `REFUND_EXECUTED`. */
-function unbackedRefundClaim(answer: string, turn: readonly BaseMessage[]): boolean {
-  if (!REFUND_CLAIM_REGEX.test(answer)) return false;
-  return !turn.some(
+/** A `request_refund` result of the turn is `REFUND_EXECUTED`: the refund was made. */
+function refundExecuted(turn: readonly BaseMessage[]): boolean {
+  return turn.some(
     (message) =>
       ToolMessage.isInstance(message) &&
       message.name === TOOL_NAMES.requestRefund &&
       REFUND_EXECUTED_LINE.test(message.text),
   );
+}
+
+/** The answer claims a refund, but no `request_refund` result of the turn is `REFUND_EXECUTED`. */
+function unbackedRefundClaim(answer: string, turn: readonly BaseMessage[]): boolean {
+  return REFUND_CLAIM_REGEX.test(answer) && !refundExecuted(turn);
+}
+
+/**
+ * The fixed text of a turn the run token budget stopped, or `undefined` for any other turn: the
+ * last AI message of the turn is the one `RunTokenBudget` returned. A refund made in the turn
+ * comes first, so the text never hides it; then the reason of the stop.
+ */
+function runBudgetAnswer(turn: readonly BaseMessage[]): string | undefined {
+  const lastAi = turn.findLast((message) => AIMessage.isInstance(message));
+  const reason = lastAi === undefined ? undefined : runBudgetReason(lastAi);
+  if (reason === undefined) return undefined;
+  if (refundExecuted(turn)) return RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT;
+  return reason === "thread" ? THREAD_TOO_LONG_ANSWER_TEXT : RUN_BUDGET_ANSWER_TEXT;
 }
 
 /**
@@ -173,7 +204,11 @@ function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): Fina
  * last HumanMessage), cut to `SUPPORT_ANSWER_MAX_CHARS`, and without that text to
  * `FALLBACK_ANSWER_TEXT` with `needsHuman: true`; such an answer has no citations. A turn that
  * ended on a failed tool call gives `TOOL_LIMIT_ANSWER_TEXT` instead, with `TOOL_CALL_LIMIT` when
- * the tool call limit blocked the call and `TOOL_ERROR` for any other failed call.
+ * the tool call limit blocked the call and `TOOL_ERROR` for any other failed call. A turn the run
+ * token budget stopped (its last AI message is the one `RunTokenBudget` returned) gives the fixed
+ * text of the budget with `RUN_TOKEN_BUDGET` and `needsHuman: true`:
+ * `RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT` when a refund was made in the turn, otherwise
+ * `THREAD_TOO_LONG_ANSWER_TEXT` or `RUN_BUDGET_ANSWER_TEXT` by the reason of the stop.
  * Either answer then gets the checks of the current turn (after the last employee message):
  * `ANSWER_WITHOUT_TOOL_RESULT`, `UNBACKED_REFUND_CLAIM` and `PENDING_REFUND_CLAIM`, each with
  * `needsHuman: true`.
@@ -204,6 +239,15 @@ function answerOf(
       citations,
       needsHuman: structured.needsHuman || warnings.length > 0 || contextMissing,
       warnings: contextMissing ? [...warnings, "NO_RELEVANT_CONTEXT"] : warnings,
+    };
+  }
+  const budgetAnswer = runBudgetAnswer(turn);
+  if (budgetAnswer !== undefined) {
+    return {
+      answer: budgetAnswer,
+      citations: [],
+      needsHuman: true,
+      warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
     };
   }
   const toolError = endingToolError(turn);

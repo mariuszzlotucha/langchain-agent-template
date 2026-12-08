@@ -26,6 +26,18 @@ class ErrorTestController {
     throw new AppError("RATE_LIMITED", "Too many requests", { retryAfterSeconds: 17 });
   }
 
+  @Get("budget-exceeded/:seconds")
+  budgetExceeded(@Param("seconds") seconds: string): never {
+    throw new AppError("BUDGET_EXCEEDED", "Daily token budget exceeded", {
+      retryAfterSeconds: Number(seconds),
+    });
+  }
+
+  @Get("retry-details/:code")
+  retryDetails(@Param("code") code: string): never {
+    throw new AppError(code as AppErrorCode, `msg-${code}`, { retryAfterSeconds: 17 });
+  }
+
   @Get("boom")
   boom(): never {
     throw new Error("db password=hunter2");
@@ -62,7 +74,7 @@ describe("AppExceptionFilter and ZodValidationPipe", () => {
       expect(body.error.requestId).toBe(res.headers.get("x-request-id"));
       expect(text).not.toContain("details");
       expect(text).not.toContain("secretDetail");
-      // Only RATE_LIMITED with `details.retryAfterSeconds` gets the header.
+      // Only RATE_LIMITED and BUDGET_EXCEEDED with `details.retryAfterSeconds` get the header.
       expect(res.headers.get("retry-after")).toBeNull();
     },
   );
@@ -79,6 +91,38 @@ describe("AppExceptionFilter and ZodValidationPipe", () => {
       requestId: res.headers.get("x-request-id"),
     });
     expect(text).not.toContain("retryAfterSeconds");
+  });
+
+  it("BUDGET_EXCEEDED sets Retry-After from details and keeps details out of the body", async () => {
+    const res = await fetch(`${app.url}/v1/test/budget-exceeded/50400`);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("retry-after")).toBe("50400");
+    const text = await res.text();
+    const body = JSON.parse(text) as ErrorBody;
+    expect(body.error).toEqual({
+      code: "BUDGET_EXCEEDED",
+      message: "Daily token budget exceeded",
+      requestId: res.headers.get("x-request-id"),
+    });
+    expect(text).not.toContain("retryAfterSeconds");
+  });
+
+  it.each(["0", "-5", "1.5"])(
+    "BUDGET_EXCEEDED with retryAfterSeconds %s, not a positive integer, sets no Retry-After",
+    async (seconds) => {
+      const res = await fetch(`${app.url}/v1/test/budget-exceeded/${seconds}`);
+      expect(res.status).toBe(429);
+      expect(res.headers.get("retry-after")).toBeNull();
+    },
+  );
+
+  it.each(
+    Object.keys(HTTP_STATUS).filter(
+      (code) => code !== "RATE_LIMITED" && code !== "BUDGET_EXCEEDED",
+    ),
+  )("%s with details.retryAfterSeconds sets no Retry-After", async (code) => {
+    const res = await fetch(`${app.url}/v1/test/retry-details/${code}`);
+    expect(res.headers.get("retry-after")).toBeNull();
   });
 
   it("unknown Error is 500 INTERNAL without its message", async () => {

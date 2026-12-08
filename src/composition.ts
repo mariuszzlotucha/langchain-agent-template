@@ -13,6 +13,7 @@ import { InMemoryIdempotencyStore } from "./adapters/in-memory-idempotency-store
 import { InMemoryRateLimiter } from "./adapters/in-memory-rate-limiter.js";
 import { InMemoryThreadLease } from "./adapters/in-memory-thread-lease.js";
 import { InMemoryTicketRepository } from "./adapters/in-memory-ticket-repository.js";
+import { InMemoryUsageLedger } from "./adapters/in-memory-usage-ledger.js";
 import { InMemoryVectorIndex } from "./adapters/in-memory-vector-index.js";
 import { PgAuditLog } from "./adapters/pg-audit-log.js";
 import { PgIdempotencyStore } from "./adapters/pg-idempotency-store.js";
@@ -20,6 +21,7 @@ import { PgIndexVersions } from "./adapters/pg-index-versions.js";
 import { PgRateLimiter } from "./adapters/pg-rate-limiter.js";
 import { PgThreadLease } from "./adapters/pg-thread-lease.js";
 import { PgTicketRepository } from "./adapters/pg-ticket-repository.js";
+import { PgUsageLedger } from "./adapters/pg-usage-ledger.js";
 import { PgVectorIndex } from "./adapters/pg-vector-index.js";
 import { PrometheusMetrics } from "./adapters/prometheus-metrics.js";
 import { seedTickets } from "./adapters/seed-tickets.js";
@@ -38,6 +40,7 @@ import {
   createPostgresStore,
 } from "./memory/postgres.js";
 import { createCircuit } from "./middleware/circuit-breaker.js";
+import type { OnRunBudgetExceeded } from "./middleware/run-token-budget.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
@@ -56,6 +59,7 @@ import type { RateLimiter } from "./ports/rate-limiter.js";
 import type { Retriever } from "./ports/retriever.js";
 import type { ThreadLease } from "./ports/thread-lease.js";
 import type { TicketRepository } from "./ports/ticket-repository.js";
+import type { UsageLedger } from "./ports/usage-ledger.js";
 import type { VectorIndex } from "./ports/vector-index.js";
 import { createMultiQueryTransform } from "./retrieval/query-transforms.js";
 import { createRetriever } from "./retrieval/retriever.js";
@@ -89,7 +93,13 @@ export interface CorePorts {
    * `clock` with `memory`.
    */
   readonly rateLimiter: RateLimiter;
-  /** Time of audit entries: `systemClock` unless overridden. */
+  /**
+   * Tokens of the model calls of API runs per tenant and UTC day: `PgUsageLedger` (table
+   * `usage_daily`, shared by instances) with `PERSISTENCE=postgres`, `InMemoryUsageLedger` (one
+   * process, lost on restart) with `memory`. `RunUsageCollector` writes it.
+   */
+  readonly usageLedger: UsageLedger;
+  /** Time of audit entries and of the usage ledger's day: `systemClock` unless overridden. */
   readonly clock: Clock;
   /**
    * Metric events of the core: `PrometheusMetrics` with its own registry (`GET /metrics`) unless
@@ -183,6 +193,7 @@ export interface CoreOverrides {
   idempotency?: IdempotencyStore;
   audit?: AuditLog;
   rateLimiter?: RateLimiter;
+  usageLedger?: UsageLedger;
   clock?: Clock;
   metrics?: Metrics;
   checkpointer?: BaseCheckpointSaver;
@@ -293,6 +304,7 @@ async function createPersistence(
         idempotency: overrides.idempotency ?? new InMemoryIdempotencyStore(),
         audit: overrides.audit ?? new InMemoryAuditLog(),
         rateLimiter: overrides.rateLimiter ?? new InMemoryRateLimiter(clock),
+        usageLedger: overrides.usageLedger ?? new InMemoryUsageLedger(),
         clock,
         metrics,
       },
@@ -346,6 +358,7 @@ async function createPersistence(
             logger.warn(fields, "rate limit cleanup failed");
           },
         }),
+      usageLedger: overrides.usageLedger ?? new PgUsageLedger(pool),
       clock,
       metrics,
     },
@@ -412,6 +425,14 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       else logger.info({ label, to }, "model circuit transition");
     },
   });
+  // Both agents stop a turn at RUN_TOKEN_BUDGET. The log line carries the tenant; the metric has
+  // only the scope. The log comes first, so a failing metrics sink does not lose it: the middleware
+  // swallows what this hook throws and the turn still ends with the fixed text.
+  const onRunBudgetExceeded: OnRunBudgetExceeded = (info) => {
+    logger.warn(info, "run token budget exceeded");
+    ports.metrics.record({ type: "budget_exceeded", scope: "run" });
+  };
+  const runTokenBudget = { maxTokens: env.RUN_TOKEN_BUDGET, onExceeded: onRunBudgetExceeded };
   // With PERSISTENCE=postgres tickets come from the `tickets` table (`npm run db:seed`); in memory
   // they are the seed of SEED_TENANT_ID, lost on restart. A new refund's `refund.executed` entry is
   // written by the repository with the refund: in Postgres to `audit_events` in the same
@@ -461,7 +482,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       metrics: ports.metrics,
       logger,
     });
-    supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever, circuit });
+    supportAgent = createSupportAgent({
+      ...agentDeps,
+      tickets,
+      retriever,
+      circuit,
+      runTokenBudget,
+    });
     // `null` (platformManagedPersistence): both get no checkpointer, the platform sets its own.
     const checkpointer = persistence.checkpointer ?? undefined;
     conversationAgent = createSupportAgent({
@@ -470,6 +497,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       retriever,
       checkpointer,
       circuit,
+      runTokenBudget,
       // MCP tools do not exist yet (task 11.15), so no tool output is untrusted.
       refund: {
         refundWorkflow,

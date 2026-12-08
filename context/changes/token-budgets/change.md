@@ -1,7 +1,7 @@
 ---
 change_id: token-budgets
 title: Budżety tokenów na bieg i na tenanta na dzień
-status: plan_reviewed
+status: impl_reviewed
 created: 2026-12-08
 updated: 2026-12-08
 archived_at: null

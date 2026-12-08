@@ -1,3 +1,4 @@
+import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { InMemoryStore, MemorySaver } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
@@ -13,6 +14,7 @@ import { PgVectorIndex } from "../../src/adapters/pg-vector-index.js";
 import { PrometheusMetrics } from "../../src/adapters/prometheus-metrics.js";
 import { createCore } from "../../src/composition.js";
 import { toAppError } from "../../src/errors/app-error.js";
+import { RUN_BUDGET_ANSWER_TEXT } from "../../src/middleware/run-token-budget.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { systemClock } from "../../src/ports/clock.js";
@@ -24,7 +26,7 @@ import { FixedClock } from "../fakes/fixed-clock.js";
 import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { testEnv } from "../support/test-env.js";
-import { TEST_CONTEXT } from "../support/test-identity.js";
+import { TEST_CONTEXT, TEST_REQUEST_ID } from "../support/test-identity.js";
 
 /**
  * Stand-ins for the Postgres pool and store, so the postgres mode runs without a database.
@@ -432,6 +434,102 @@ describe("createCore", () => {
         { label: "primary", to: "half_open" },
         "model circuit transition",
       ]);
+      await core.close();
+    });
+  });
+
+  describe("run token budget", () => {
+    /** A model reply that calls `get_ticket` and used 600 tokens. */
+    const ticketCall = (id: string) =>
+      new AIMessage<StandardMessageStructure>({
+        content: "",
+        tool_calls: [
+          { name: TOOL_NAMES.getTicket, args: { ticketId: "T-1001" }, id, type: "tool_call" },
+        ],
+        usage_metadata: { input_tokens: 500, output_tokens: 100, total_tokens: 600 },
+      });
+
+    /** Core with `RUN_TOKEN_BUDGET` 1000 and a model whose two replies use 1200 tokens. */
+    async function coreOverBudget(metrics: Metrics = new RecordingMetrics()) {
+      const model = fakeModel().respond(ticketCall("g1")).respond(ticketCall("g2"));
+      const logger = createLogger({ LOG_LEVEL: "fatal" });
+      const warn = vi.spyOn(logger, "warn");
+      const core = await createCore(testEnv({ RUN_TOKEN_BUDGET: 1000 }), {
+        logger,
+        metrics,
+        models: { agent: model, utility: fakeModel(), summary: fakeModel(), fallback: null },
+      });
+      const config = { context: TEST_CONTEXT, recursionLimit: core.env.RECURSION_LIMIT };
+      const input = { messages: [{ role: "user" as const, content: "Status T-1001?" }] };
+      return { core, model, warn, config, input };
+    }
+
+    it("gives both agents the budget of RUN_TOKEN_BUDGET", async () => {
+      const model = fakeModel();
+      const core = await createCore(testEnv(), {
+        logger: createLogger({ LOG_LEVEL: "fatal" }),
+        models: { agent: model, utility: model, summary: model, fallback: null },
+      });
+      for (const agent of [core.supportAgent, core.conversationAgent]) {
+        expect((agent.options.middleware ?? []).map((m) => m.name)).toContain("RunTokenBudget");
+      }
+      await core.close();
+    });
+
+    it("stops the chat agent at the budget and reports it to the metrics and the log with the tenant", async () => {
+      const metrics = new RecordingMetrics();
+      const { core, model, warn, config, input } = await coreOverBudget(metrics);
+
+      const result = await core.supportAgent.invoke(input, config);
+
+      expect(result.messages.at(-1)?.text).toBe(RUN_BUDGET_ANSWER_TEXT);
+      expect(model.callCount).toBe(2);
+      expect(metrics.events.filter((e) => e.type === "budget_exceeded")).toEqual([
+        { type: "budget_exceeded", scope: "run" },
+      ]);
+      expect(warn.mock.calls).toEqual([
+        [
+          {
+            requestId: TEST_REQUEST_ID,
+            tenantId: TEST_CONTEXT.tenantId,
+            usedTokens: 1200,
+            maxTokens: 1000,
+            modelCalls: 2,
+            reason: "turn",
+          },
+          "run token budget exceeded",
+        ],
+      ]);
+      await core.close();
+    });
+
+    it("stops the conversation agent at the same budget", async () => {
+      const metrics = new RecordingMetrics();
+      const { core, model, config, input } = await coreOverBudget(metrics);
+
+      const result = await core.conversationAgent.invoke(input, {
+        ...config,
+        configurable: { thread_id: "budget" },
+      });
+
+      expect(result.messages.at(-1)?.text).toBe(RUN_BUDGET_ANSWER_TEXT);
+      expect(model.callCount).toBe(2);
+      expect(metrics.events.filter((e) => e.type === "budget_exceeded")).toHaveLength(1);
+      await core.close();
+    });
+
+    it("ends the run with the budget text and the log when the metrics sink throws", async () => {
+      const failing: Metrics = {
+        record: (event) => {
+          if (event.type === "budget_exceeded") throw new Error("metrics down");
+        },
+      };
+      const { core, warn, config, input } = await coreOverBudget(failing);
+
+      const result = await core.supportAgent.invoke(input, config);
+
+      expect(result.messages.at(-1)?.text).toBe(RUN_BUDGET_ANSWER_TEXT);
+      expect(warn.mock.calls.map(([, message]) => message)).toEqual(["run token budget exceeded"]);
       await core.close();
     });
   });

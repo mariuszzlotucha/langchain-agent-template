@@ -2,6 +2,10 @@ import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { toTranscript } from "../../../src/agents/support/transcript.js";
+import {
+  RUN_BUDGET_ANSWER_TEXT,
+  RUN_TOKEN_BUDGET_SOURCE,
+} from "../../../src/middleware/run-token-budget.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 
 const answerCall = (answer: string) =>
@@ -41,6 +45,28 @@ describe("toTranscript", () => {
       { role: "assistant", text: "T-1001 jest otwarty." },
       { role: "user", text: "Dzięki" },
       { role: "assistant", text: "Proszę bardzo." },
+    ]);
+  });
+
+  it("shows the text of a run stopped by the token budget as an assistant message", () => {
+    const messages = [
+      new HumanMessage("Status T-1001?"),
+      new AIMessage({
+        content: "",
+        tool_calls: [
+          { name: TOOL_NAMES.getTicket, args: { ticketId: "T-1001" }, id: "g1", type: "tool_call" },
+        ],
+      }),
+      new ToolMessage({ content: '{"status":"open"}', tool_call_id: "g1", name: "get_ticket" }),
+      new AIMessage({
+        content: RUN_BUDGET_ANSWER_TEXT,
+        additional_kwargs: { lc_source: RUN_TOKEN_BUDGET_SOURCE, budget_reason: "turn" },
+      }),
+    ];
+
+    expect(toTranscript(messages)).toEqual([
+      { role: "user", text: "Status T-1001?" },
+      { role: "assistant", text: RUN_BUDGET_ANSWER_TEXT },
     ]);
   });
 
