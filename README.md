@@ -211,6 +211,29 @@ Zmienne zwrotów (kwoty w groszach, 1 zł = 100):
 
 Aplikacja nie wystartuje, gdy limit automatycznego zwrotu jest większy niż maksimum albo gdy któraś z tych wartości przekracza `2147483647` (kolumny `integer` w Postgresie).
 
+Zmienne budżetów tokenów:
+
+- `RUN_TOKEN_BUDGET`, domyślnie `60000`, od 1000 do 1000000: budżet jednej tury agenta obsługi. Liczy tokeny wejścia i wyjścia odpowiedzi modelu agenta (głównego i zapasowego) od ostatniej wiadomości pracownika. Tokeny multi-query i innych modeli wołanych w narzędziach nie wchodzą do tej sumy. Graf triage nie ma tego budżetu.
+- `TENANT_DAILY_TOKEN_BUDGET`, domyślnie `0` (wyłączony), liczba całkowita od 0: budżet tenanta na jeden dzień UTC. Liczy tokeny wejścia i wyjścia wszystkich wywołań modelu w biegach uruchamianych przez API, także multi-query i modelu zapasowego.
+
+**Budżet biegu** (`RunTokenBudget`, `src/middleware/run-token-budget.ts`). Gdy suma tury dojdzie do `RUN_TOKEN_BUDGET`, agent nie woła już modelu. Tura kończy się zwykłą odpowiedzią (`200`, w rozmowie zdarzenie `final`) ze stałym tekstem „Ta sprawa wymaga więcej pracy, niż pozwala limit jednej odpowiedzi. Przekażę ją konsultantowi.”, `needsHuman: true` i ostrzeżeniami `NO_STRUCTURED_RESPONSE` i `RUN_TOKEN_BUDGET`. Tekst nie przychodzi w zdarzeniach `token`: jest tylko w `final` i w `GET` rozmowy. Następna tura liczy tokeny od nowa. Gdy budżet skończył się przed decyzją o zwrocie, zatwierdzony zwrot się wykona, model nie zostanie już zawołany, a odpowiedź to „Zwrot został wykonany. Dalszą część sprawy przekażę konsultantowi.” z tymi samymi ostrzeżeniami. Każde zadziałanie zostawia log `warn` `run token budget exceeded` z `requestId`, `tenantId`, `usedTokens`, `maxTokens`, `modelCalls` i `reason`.
+
+**Budżet dzienny tenanta** (`TenantBudgetGuard`, `src/api/common/budget/tenant-budget.guard.ts`). Każde wywołanie modelu w `POST /v1/chat`, w rozmowie, w decyzji o zatwierdzeniu i w triage dopisuje tokeny do licznika tenanta i dnia UTC, także gdy budżet jest wyłączony. Z `PERSISTENCE=postgres` licznik to tabela `usage_daily` (migracja `007_usage_daily`, stosuje ją `npm run db:setup`), wspólna dla instancji. Bez tej tabeli każdy zapis kończy się logiem `warn` `usage ledger write failed`, a przy włączonym budżecie żądania zaczynające nową pracę dostają `500`, więc przy wdrożeniu najpierw `npm run db:setup`, potem nowa wersja aplikacji. Z `PERSISTENCE=memory` licznik jest w pamięci jednego procesu: nie jest wspólny dla instancji i ginie po restarcie. Evale i Studio nie zapisują do licznika.
+
+Gdy `TENANT_DAILY_TOKEN_BUDGET` jest większy od 0, a tenant ma w bieżącym dniu UTC co najmniej tyle tokenów, żądania zaczynające nową pracę dostają `429 BUDGET_EXCEEDED` z nagłówkiem `Retry-After` (sekundy do najbliższej północy UTC): `POST /v1/chat`, `POST /v1/conversations/:conversationId/messages` (jako JSON, bez otwarcia SSE) i `POST /v1/tickets/:ticketId/triage`. Model nie jest wtedy wołany. Decyzje (`POST /v1/conversations/:conversationId/approvals/:interruptId` i `POST /v1/tickets/:ticketId/triage/resume`) przechodzą, żeby dało się dokończyć zaczętą sprawę. Limit jest miękki: sprawdzany na wejściu żądania, więc bieg w toku i żądania równoległe mogą go przekroczyć. Odmowa zostawia log `warn` `tenant daily token budget exceeded` z `requestId`, `tenantId`, `usedTokens` i `maxTokens`.
+
+Zadziałania obu budżetów liczy licznik `budget_exceeded_total` w `GET /metrics`, z etykietą `scope`: `run` albo `tenant_day`. Tenanta nie ma w etykiecie, jest w logu. Dzisiejsze zużycie tenanta w Postgresie (dzień liczony w UTC, bo `current_date` zależy od strefy sesji bazy):
+
+```
+SELECT tokens FROM usage_daily WHERE tenant_id = 't1' AND day = (now() AT TIME ZONE 'utc')::date;
+```
+
+Ograniczenia budżetów:
+
+- **Długa rozmowa.** Każde wywołanie modelu wysyła całą historię rozmowy, a stos jej nie przycina ani nie podsumowuje. Gdy sama historia dojdzie do `RUN_TOKEN_BUDGET`, już pierwsze wywołanie tury zużywa budżet. Tura, która potrzebuje drugiego wywołania modelu (np. po wyniku narzędzia), kończy się wtedy tekstem „Ta rozmowa jest za długa, żeby ją kontynuować. Zacznij nową rozmowę albo przekaż sprawę konsultantowi.”, a każda taka próba kosztuje jedno pełne wywołanie modelu. Tura, której wystarcza jedno wywołanie modelu, nadal dostaje odpowiedź. Taka rozmowa nie wraca do działania: trzeba zacząć nową.
+- **Co nie wchodzi do sum.** Nieudane próby modelu (ponowienia, główny model przed zapasowym, przerwany strumień) nie trafiają ani do budżetu biegu, ani do `usage_daily`, choć dostawca może je naliczyć. Odpowiedź bez `usage_metadata` liczy się jako 0 w obu sumach; jedynym sygnałem jest licznik `llm_usage_missing_total`.
+- **Kolejność odmowy.** `429 BUDGET_EXCEEDED` przychodzi przed sprawdzeniem roli i przed walidacją body: przy przekroczonym budżecie użytkownik bez roli albo ze złym body dostaje `429`, a nie `403` ani `400`. Odrzucone żądanie liczy się do limitu żądań (`RATE_LIMIT_PER_MINUTE`), bo limit żądań działa pierwszy.
+
 ### 1.2. Wersje indeksu
 
 Baza wiedzy w Postgresie ma wersje indeksu. Każda wersja ma manifest (model embeddingów, wymiar wektora, chunker) i własny indeks HNSW. Aplikacja czyta wersję z `INDEX_VERSION`. `GET /v1/ready` zwraca `503 INDEX_NOT_READY`, gdy tej wersji nie ma w manifeście albo gdy manifest ma inne ustawienia niż `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` i chunker. Powód jest tylko w logu (`warn`, `index not ready`).
@@ -381,18 +404,19 @@ Studio nie pokazuje schematu kontekstu, więc wpisz ten JSON ręcznie. Kontekst 
    2. `PiiRedaction` (`src/middleware/pii-redaction.ts`): `iban_pl` z NRB, `email`, `credit_card` (maska) i `phone_pl`
    3. `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund`
    4. `humanInTheLoopMiddleware`
-   5. `modelFallbackMiddleware`
-   6. `CircuitBreaker` (`src/middleware/circuit-breaker.ts`)
-   7. `modelRetryMiddleware`
-   8. `ModelAttemptReset`
-   9. `toolErrorSanitizerMiddleware`
-   10. `toolRetryMiddleware`
+   5. `RunTokenBudget` (`src/middleware/run-token-budget.ts`)
+   6. `modelFallbackMiddleware`
+   7. `CircuitBreaker` (`src/middleware/circuit-breaker.ts`)
+   8. `modelRetryMiddleware`
+   9. `ModelAttemptReset`
+   10. `toolErrorSanitizerMiddleware`
+   11. `toolRetryMiddleware`
 
-   W `wrapModelCall` i `wrapToolCall` pierwsze middleware w tablicy jest najbardziej zewnętrzne, więc fallback obejmuje retry: główny model ma 3 próby, potem model zapasowy, a retry przed fallbackiem dawałby jedną próbę głównego modelu. `CircuitBreaker` stoi między nimi: liczy całe wywołania, a nie pojedyncze próby, a otwarty obwód głównego modelu od razu oddaje wywołanie zapasowemu.
+   W `wrapModelCall` i `wrapToolCall` pierwsze middleware w tablicy jest najbardziej zewnętrzne, więc fallback obejmuje retry: główny model ma 3 próby, potem model zapasowy, a retry przed fallbackiem dawałby jedną próbę głównego modelu. `CircuitBreaker` stoi między nimi: liczy całe wywołania, a nie pojedyncze próby, a otwarty obwód głównego modelu od razu oddaje wywołanie zapasowemu. `RunTokenBudget` jest pierwszym middleware z `wrapModelCall`, czyli najbardziej zewnętrznym: po przekroczeniu `RUN_TOKEN_BUDGET` zwraca wiadomość zamiast wołać model, a to zatrzymanie nie przechodzi przez fallback, obwód ani ponawianie (sekcja 1.1). Ma tylko `wrapModelCall`, więc nie dodaje kroku grafu. Zwrócona wiadomość liczy się w `modelCallLimitMiddleware` jako wywołanie modelu biegu i wątku.
 
    `PiiRedaction` usuwa dane z ostatniej wiadomości pracownika i z nowych wyników narzędzi przed każdym wywołaniem modelu i zapisuje zredagowany tekst w stanie, więc historia rozmowy ma `[REDACTED_EMAIL]`. Podmienia tylko treść: wynik narzędzia zachowuje `artifact` (źródła cytatów) i `status`, a wiadomość pracownika `additional_kwargs`. Wbudowane `piiMiddleware` gubiło te pola (ustalenie 86 w `docs/plan-implementacji/ustalenia.md`). IBAN i NRB idą przed kartą, bo reguła karty trafiłaby w ich cyfry. Wzorce IBAN, NRB i telefonu są wspólne z `redactText` (`PII_PATTERNS` w `src/observability/redact.ts`). Middleware to jeden krok grafu na wywołanie modelu; domyślne `RECURSION_LIMIT=80` mieści 8 wywołań modelu z `modelRunLimit` (ustalenie 87).
 
-   Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, `PiiRedaction`, `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `modelFallbackMiddleware`, `CircuitBreaker`, `modelRetryMiddleware`, `ModelAttemptReset`, `toolErrorSanitizerMiddleware`, `toolRetryMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `toolRetryMiddleware` stoi za sanitizerem: ponowienia widzą surowy błąd, a model tylko ostateczny `TOOL_ERROR`. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL.
+   Stan w kodzie dla `conversationAgent` (`createSupportAgent` w `src/agents/support/support.agent.ts` i `createSupportMiddlewareStack` w `src/middleware/stack.ts`): `danglingToolCallsMiddleware`, `runLimitResetMiddleware`, `PiiRedaction`, `modelCallLimitMiddleware`, `toolCallLimitMiddleware`, `toolCallLimitMiddleware` dla `request_refund` (`runLimit: 1`), `humanInTheLoopMiddleware` w trybie `per_call`, `RunTokenBudget`, `modelFallbackMiddleware`, `CircuitBreaker`, `modelRetryMiddleware`, `ModelAttemptReset`, `toolErrorSanitizerMiddleware`, `toolRetryMiddleware`, `structuredAnswerRetryMiddleware`. Limity działają w `afterModel`, a HITL w `per_call` tylko w `wrapToolCall`, więc wywołanie zwrotu liczy się przed przerwaniem. HITL stoi przed `toolErrorSanitizerMiddleware`, bo w `wrapToolCall` pierwsze middleware jest najbardziej zewnętrzne i sanitizer nie widzi przerwania. `toolRetryMiddleware` stoi za sanitizerem: ponowienia widzą surowy błąd, a model tylko ostateczny `TOOL_ERROR`. `supportAgent` (`/v1/chat`) nie ma limitu zwrotu ani HITL; `RunTokenBudget` stoi w nim po `toolCallLimitMiddleware`.
 6. **Każde wywołanie grafu lub agenta** dostaje `recursionLimit`, `thread_id` z `src/memory/thread-id.ts` oraz `runName`, `tags` i `metadata`.
 7. **HITL wymaga dwóch rzeczy:** trwałego checkpointera (`PostgresSaver`) i endpointu wznowienia z autoryzacją.
 8. **Testy importują kod produkcyjny.** Testy, które kopiują kod, nie wykrywają regresji.

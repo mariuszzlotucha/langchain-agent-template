@@ -493,16 +493,16 @@ Kroki 2–4 wymagają klucza dostawcy modelu i Dockera. Wyścigi sprawdza tylko 
 
 #### Automated
 
-- [x] 3.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
-- [x] 3.2 Testy na Postgresie nadal przechodzą: `npm run test:integration`
-- [x] 3.3 Typy są poprawne: `npm run typecheck`
-- [x] 3.4 Lint przechodzi: `npm run lint`
+- [x] 3.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test` — 608c8ac
+- [x] 3.2 Testy na Postgresie nadal przechodzą: `npm run test:integration` — 608c8ac
+- [x] 3.3 Typy są poprawne: `npm run typecheck` — 608c8ac
+- [x] 3.4 Lint przechodzi: `npm run lint` — 608c8ac
 
 ### Phase 4: Dokumenty i sprawdzenia ręczne
 
 #### Automated
 
-- [ ] 4.1 Pełna bramka przechodzi po zmianach w dokumentach: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Pełna bramka przechodzi po zmianach w dokumentach: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 
