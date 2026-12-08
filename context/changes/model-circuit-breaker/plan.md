@@ -349,8 +349,8 @@ Bez migracji danych. Dwie nowe zmienne mają wartości domyślne, więc istniej�
 
 #### Automated
 
-- [ ] 1.1 Testy obwodu i błędów przechodzą: `npm test -- tests/unit/middleware/circuit-breaker.test.ts tests/unit/errors`
-- [ ] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy obwodu i błędów przechodzą: `npm test -- tests/unit/middleware/circuit-breaker.test.ts tests/unit/errors`
+- [x] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
 
 ### Phase 2: Podłączenie do agenta i rdzenia
 

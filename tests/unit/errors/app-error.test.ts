@@ -8,6 +8,7 @@ import {
   HTTP_STATUS,
   toAppError,
 } from "../../../src/errors/app-error.js";
+import { CircuitOpenError } from "../../../src/middleware/circuit-breaker.js";
 
 const SECRET = "db password=123";
 
@@ -242,6 +243,31 @@ describe("toAppError", () => {
   it("rule 7: reads status from a plain object", () =>
     expect(toAppError({ status: 502 }).code).toBe("UPSTREAM_UNAVAILABLE"));
 
+  it("rule 7: CircuitOpenError gives UPSTREAM_UNAVAILABLE", () => {
+    const original = new CircuitOpenError("x");
+    const result = toAppError(original);
+    expect(result).toMatchObject({
+      code: "UPSTREAM_UNAVAILABLE",
+      httpStatus: 503,
+      message: "Upstream service unavailable",
+    });
+    expect(result.cause).toBe(original);
+  });
+
+  it("rule 2 before rule 7: MiddlewareError wrapping CircuitOpenError", () => {
+    const original = new CircuitOpenError("x");
+    const wrapped = MiddlewareError.wrap(original, "CircuitBreaker");
+    expect(MiddlewareError.isInstance(wrapped)).toBe(true);
+    const result = toAppError(wrapped);
+    expect(result.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(result.cause).toBe(original);
+  });
+
+  it("rule 7: CircuitOpenError matches by name, also on a plain object", () => {
+    expect(toAppError(named("CircuitOpenError")).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(toAppError({ name: "CircuitOpenError" }).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
   it.each([["str"], [null], [undefined], [42]])("rule 8: %p gives INTERNAL", (input) => {
     const result = toAppError(input);
     expect(result).toMatchObject({ code: "INTERNAL", httpStatus: 500, message: "Internal error" });
@@ -258,6 +284,7 @@ describe("toAppError", () => {
     ["rule 6", () => named("AbortError")],
     ["rule 7 status", () => withStatus(429)],
     ["rule 7 name", () => named("APIConnectionError")],
+    ["rule 7 circuit", () => named("CircuitOpenError")],
     ["rule 8", () => new Error(SECRET)],
     ["rule 8 string", () => SECRET],
   ])("%s: keeps the original as cause and never leaks its text", (_rule, make) => {

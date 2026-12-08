@@ -1,7 +1,7 @@
 ---
 change_id: model-circuit-breaker
 title: Wyłącznik obwodu modelu przy dłuższej awarii dostawcy
-status: plan_reviewed
+status: implementing
 created: 2026-12-08
 updated: 2026-12-08
 archived_at: null

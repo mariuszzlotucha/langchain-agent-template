@@ -103,7 +103,8 @@ export function toAppError(error: unknown): AppError {
 /**
  * Rules 3-8 for an error that is neither an AppError nor a MiddlewareError with a cause:
  * 3 ZodError, 4 run limits, 5 timeouts (TimeoutError, provider APIConnectionTimeoutError),
- * 6 AbortError, 7 provider 429/5xx and other APIConnection* errors, 8 INTERNAL.
+ * 6 AbortError, 7 provider 429/5xx, other APIConnection* errors and CircuitOpenError (the open
+ * model circuit of `src/middleware/circuit-breaker.ts`, matched by name), 8 INTERNAL.
  */
 function classify(error: unknown): AppError {
   const cause = { cause: error };
@@ -134,7 +135,8 @@ function classify(error: unknown): AppError {
   if (name === "AbortError") return new AppError("RUN_ABORTED", "Run aborted", undefined, cause);
   if (
     (typeof status === "number" && (status === 429 || status >= 500)) ||
-    (typeof name === "string" && name.startsWith("APIConnection"))
+    (typeof name === "string" && name.startsWith("APIConnection")) ||
+    name === "CircuitOpenError"
   ) {
     return new AppError("UPSTREAM_UNAVAILABLE", "Upstream service unavailable", undefined, cause);
   }
