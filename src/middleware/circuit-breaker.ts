@@ -5,6 +5,12 @@ import type { Clock } from "../ports/clock.js";
 export type CircuitState = "closed" | "open" | "half_open";
 
 /**
+ * Name of a circuit in `onTransition`. A closed set, because it is a metric label: the agent's
+ * main model, its fallback model, and any other model instance.
+ */
+export type CircuitLabel = "primary" | "fallback" | "unknown";
+
+/**
  * Thrown instead of calling the model while its circuit is open, and for every call but the probe
  * in `half_open`. `toAppError` matches it by `name` and gives `UPSTREAM_UNAVAILABLE`.
  */
@@ -18,10 +24,10 @@ export interface CircuitOptions {
   /** How long an open circuit rejects calls before it lets one probe through. */
   openMs: number;
   clock: Clock;
-  /** Default: `isModelFailure`. */
+  /** Default: `isModelFailure`. An exception it throws makes the result neutral. */
   isFailure?: (error: unknown) => boolean;
   /** Gets every state change. An exception it throws is swallowed. */
-  onTransition?: (event: { label: string; to: CircuitState }) => void;
+  onTransition?: (event: { label: CircuitLabel; to: CircuitState }) => void;
 }
 
 export interface Circuit {
@@ -32,7 +38,7 @@ export interface Circuit {
    */
   run<T>(
     key: object,
-    label: string,
+    label: CircuitLabel,
     call: () => Promise<T>,
     options?: { signal?: AbortSignal | undefined },
   ): Promise<T>;
@@ -69,14 +75,16 @@ interface CircuitEntry {
  * - `closed`: a success resets the failure count, a failure raises it, and `failureThreshold`
  *   failures in a row open the circuit.
  * - `open`: calls end with `CircuitOpenError` until `openMs` passed since the opening. The first
- *   call after that moves the circuit to `half_open` and is the probe.
+ *   call after that moves the circuit to `half_open` and is the probe. So is a call at a clock
+ *   time before the opening: the wall clock went back, and one probe costs less than a circuit
+ *   that stays open for as long as the clock was moved.
  * - `half_open`: one probe at a time, other calls end with `CircuitOpenError`. A successful probe
  *   closes the circuit, a failed one opens it for another `openMs`.
  *
- * An error that is not a failure (the run's signal is aborted, or `isFailure` says no) is neutral:
- * it leaves the count as it is, and in `half_open` it frees the probe slot without a state change,
- * so the next call is the probe. Otherwise a probe the client aborted would block the circuit in
- * `half_open` for good. The error of `call` is always rethrown unchanged.
+ * An error that is not a failure (the run's signal is aborted, `isFailure` says no or throws) is
+ * neutral: it leaves the count as it is, and in `half_open` it frees the probe slot without a
+ * state change, so the next call is the probe. Otherwise a probe the client aborted would block
+ * the circuit in `half_open` for good. The error of `call` is always rethrown unchanged.
  *
  * Every state change starts a new period. A call changes the state only when the period is still
  * the one it began in; the name of the state is not enough, because a slow call that began in
@@ -98,7 +106,17 @@ export function createCircuit(options: CircuitOptions): Circuit {
     return entry;
   };
 
-  const transition = (entry: CircuitEntry, label: string, to: CircuitState): void => {
+  /** The run was aborted, or the predicate says no. A predicate that throws must not hold a probe. */
+  const isNeutral = (error: unknown, signal: AbortSignal | undefined): boolean => {
+    if (signal?.aborted === true) return true;
+    try {
+      return !isFailure(error);
+    } catch {
+      return true;
+    }
+  };
+
+  const transition = (entry: CircuitEntry, label: CircuitLabel, to: CircuitState): void => {
     entry.state = to;
     entry.period += 1;
     entry.failures = 0;
@@ -115,7 +133,8 @@ export function createCircuit(options: CircuitOptions): Circuit {
     async run(key, label, call, runOptions) {
       const entry = entryFor(key);
       if (entry.state === "open") {
-        if (clock.now().getTime() - entry.openedAt < openMs) {
+        const sinceOpening = clock.now().getTime() - entry.openedAt;
+        if (sinceOpening >= 0 && sinceOpening < openMs) {
           throw new CircuitOpenError(`Circuit open: ${label}`);
         }
         transition(entry, label, "half_open");
@@ -135,7 +154,7 @@ export function createCircuit(options: CircuitOptions): Circuit {
         return result;
       } catch (error) {
         if (entry.period !== period) throw error;
-        if (runOptions?.signal?.aborted === true || !isFailure(error)) {
+        if (isNeutral(error, runOptions?.signal)) {
           if (probe) entry.probing = false;
           throw error;
         }
@@ -160,7 +179,7 @@ export function createCircuit(options: CircuitOptions): Circuit {
  */
 export function circuitBreakerMiddleware(options: {
   circuit: Circuit;
-  labels: ReadonlyMap<object, string>;
+  labels: ReadonlyMap<object, CircuitLabel>;
 }) {
   return createMiddleware({
     name: "CircuitBreaker",

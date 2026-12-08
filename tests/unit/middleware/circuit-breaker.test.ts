@@ -3,6 +3,7 @@ import { fakeModel } from "@langchain/core/testing";
 import { describe, expect, it, vi } from "vitest";
 import {
   type Circuit,
+  type CircuitLabel,
   CircuitOpenError,
   type CircuitOptions,
   type CircuitState,
@@ -441,6 +442,57 @@ describe("createCircuit", () => {
       [{ label: LABEL, to: "closed" }],
     ]);
   });
+
+  it("takes an exception from isFailure as a neutral result: the call's error goes on and the probe slot is free", async () => {
+    let broken = false;
+    const { circuit, key, advance, transitions } = setup({
+      isFailure: (error) => {
+        if (broken) throw new Error("predicate broke");
+        return isModelFailure(error);
+      },
+    });
+    await open(circuit, key);
+    advance(1000);
+    broken = true;
+    const failure = withStatus(503);
+
+    expect(await fail(circuit, key, failure)).toBe(failure);
+
+    expect(circuit.state(key)).toBe("half_open");
+    // The slot is free: the next call is the probe, not a CircuitOpenError.
+    broken = false;
+    await expect(succeed(circuit, key)).resolves.toBe("ok");
+    expect(circuit.state(key)).toBe("closed");
+    expect(transitions.map((t) => t.to)).toEqual(["open", "half_open", "closed"]);
+  });
+
+  it("takes an exception from isFailure in closed as a neutral result: the count stays", async () => {
+    const { circuit, key } = setup({
+      failureThreshold: 1,
+      isFailure: () => {
+        throw new Error("predicate broke");
+      },
+    });
+    const failure = withStatus(503);
+
+    expect(await fail(circuit, key, failure)).toBe(failure);
+
+    expect(circuit.state(key)).toBe("closed");
+  });
+
+  it("lets a probe through when the clock went back before the opening time", async () => {
+    const { circuit, key, advance, transitions } = setup();
+    await open(circuit, key);
+    // A wall clock set back an hour: the time since the opening is negative, not "less than openMs".
+    advance(-3_600_000);
+    const call = vi.fn(async () => "ok");
+
+    await expect(circuit.run(key, LABEL, call)).resolves.toBe("ok");
+
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(circuit.state(key)).toBe("closed");
+    expect(transitions.map((t) => t.to)).toEqual(["open", "half_open", "closed"]);
+  });
 });
 
 describe("isModelFailure", () => {
@@ -479,7 +531,7 @@ describe("circuitBreakerMiddleware", () => {
     const { circuit, transitions } = setup({ failureThreshold: 1 });
     const middleware = circuitBreakerMiddleware({
       circuit,
-      labels: new Map<object, string>([[primary, "primary"]]),
+      labels: new Map<object, CircuitLabel>([[primary, "primary"]]),
     });
     const wrap = middleware.wrapModelCall;
     if (!wrap) throw new Error("wrapModelCall missing");

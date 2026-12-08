@@ -361,10 +361,10 @@ Bez migracji danych. Dwie nowe zmienne mają wartości domyślne, więc istniej�
 
 #### Manual
 
-- [ ] 2.3 Atrapa dostawcy zwraca 503, `CIRCUIT_FAILURE_THRESHOLD=2`: dwa `POST /v1/chat` dają 503 po 3 trafieniach w atrapę każde; trzecie daje 503 bez nowego trafienia; `/metrics` ma `circuit_breaker_transitions_total{label="primary",to="open"} 1`, a log wpis `model circuit transition`
-- [ ] 2.4 Po `CIRCUIT_OPEN_MS` następne żądanie trafia w atrapę (próba), `/metrics` ma przejście `to="half_open"` i drugie `to="open"`
-- [ ] 2.5 Atrapa wisi, `MODEL_TIMEOUT_MS=1000`: po dwóch żądaniach z `RUN_TIMEOUT` trzecie dostaje od razu 503 `UPSTREAM_UNAVAILABLE`
-- [ ] 2.6 Rozmowa przez SSE przy otwartym obwodzie: `event: error` z `UPSTREAM_UNAVAILABLE`, bez `event: retry`
+- [x] 2.3 Atrapa dostawcy zwraca 503, `CIRCUIT_FAILURE_THRESHOLD=2`: dwa `POST /v1/chat` dają 503 po 3 trafieniach w atrapę każde; trzecie daje 503 bez nowego trafienia; `/metrics` ma `circuit_breaker_transitions_total{label="primary",to="open"} 1`, a log wpis `model circuit transition` — reviews/manual-checks.md
+- [x] 2.4 Po `CIRCUIT_OPEN_MS` następne żądanie trafia w atrapę (próba), `/metrics` ma przejście `to="half_open"` i drugie `to="open"` — reviews/manual-checks.md
+- [x] 2.5 Atrapa wisi, `MODEL_TIMEOUT_MS=1000`: po dwóch żądaniach z `RUN_TIMEOUT` trzecie dostaje od razu 503 `UPSTREAM_UNAVAILABLE` — reviews/manual-checks.md
+- [x] 2.6 Rozmowa przez SSE przy otwartym obwodzie: `event: error` z `UPSTREAM_UNAVAILABLE`, bez `event: retry` — reviews/manual-checks.md
 
 ### Phase 3: Dokumenty
 
@@ -375,4 +375,4 @@ Bez migracji danych. Dwie nowe zmienne mają wartości domyślne, więc istniej�
 
 #### Manual
 
-- [ ] 3.3 Zadanie 11.10, README i `THREAT-MODEL.md` zgadzają się z kodem po fazie 2: predykat porażki, miejsce w stosie, nazwy testów
+- [x] 3.3 Zadanie 11.10, README i `THREAT-MODEL.md` zgadzają się z kodem po fazie 2: predykat porażki, miejsce w stosie, nazwy testów — reviews/manual-checks.md

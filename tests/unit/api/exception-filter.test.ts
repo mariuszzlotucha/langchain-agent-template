@@ -1,9 +1,13 @@
-import { Body, Controller, Get, Param, Post } from "@nestjs/common";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type ArgumentsHost, Body, Controller, Get, Param, Post } from "@nestjs/common";
+import { MiddlewareError } from "langchain";
+import type { Logger } from "nestjs-pino";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Public } from "../../../src/api/common/auth/public.decorator.js";
+import { AppExceptionFilter } from "../../../src/api/common/filters/app-exception.filter.js";
 import { ZodValidationPipe } from "../../../src/api/common/pipes/zod-validation.pipe.js";
 import { AppError, type AppErrorCode, HTTP_STATUS } from "../../../src/errors/app-error.js";
+import { CircuitOpenError } from "../../../src/middleware/circuit-breaker.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
 
 const echoSchema = z.object({ name: z.string().min(1) });
@@ -113,6 +117,75 @@ describe("AppExceptionFilter and ZodValidationPipe", () => {
       expect(body.error.message).toBe("Invalid input");
       expect(text).not.toContain("paths");
       expect(text).not.toContain("name");
+    },
+  );
+});
+
+describe("AppExceptionFilter log", () => {
+  /** Runs the filter on `exception` with a recording logger and a response that keeps its body. */
+  function run(exception: unknown) {
+    const logger = { error: vi.fn(), warn: vi.fn(), log: vi.fn() };
+    const res = {
+      headersSent: false,
+      statusCode: 0,
+      body: undefined as unknown,
+      setHeader: vi.fn(),
+      status(code: number) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body: unknown) {
+        this.body = body;
+        return this;
+      },
+    };
+    const req = { id: "req-1", headers: {} };
+    const host = {
+      switchToHttp: () => ({ getRequest: () => req, getResponse: () => res }),
+    } as unknown as ArgumentsHost;
+    new AppExceptionFilter(logger as unknown as Logger).catch(exception, host);
+    return { logger, res };
+  }
+
+  it("logs a provider failure at error with the error", () => {
+    const failure = Object.assign(new Error("503 provider down"), { status: 503 });
+
+    const { logger, res } = run(failure);
+
+    expect(res.statusCode).toBe(503);
+    expect(logger.error).toHaveBeenCalledWith(
+      { err: failure, code: "UPSTREAM_UNAVAILABLE", requestId: "req-1" },
+      "request failed",
+      "AppExceptionFilter",
+    );
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  // The opening of the circuit is logged once, as a transition. Every request it then rejects is
+  // the same known state, not a new failure: one warn line each, without the error and its stack.
+  it.each([
+    ["the error itself", (error: Error) => error],
+    ["wrapped by the middleware", (error: Error) => MiddlewareError.wrap(error, "CircuitBreaker")],
+  ])(
+    "logs a request rejected by the open model circuit at warn without the error: %s",
+    (_case, wrap) => {
+      const { logger, res } = run(wrap(new CircuitOpenError("Circuit open: primary")));
+
+      expect(res.statusCode).toBe(503);
+      expect(res.body).toEqual({
+        error: {
+          code: "UPSTREAM_UNAVAILABLE",
+          message: "Upstream service unavailable",
+          requestId: "req-1",
+        },
+      });
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(
+        { code: "UPSTREAM_UNAVAILABLE", requestId: "req-1" },
+        "request rejected: model circuit open",
+        "AppExceptionFilter",
+      );
+      expect(logger.error).not.toHaveBeenCalled();
     },
   );
 });

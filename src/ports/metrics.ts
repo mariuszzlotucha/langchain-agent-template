@@ -41,8 +41,12 @@ export type MetricEvent =
     }
   | { type: "structured_output"; agent: "support"; outcome: StructuredOutputOutcome }
   | { type: "answer"; agent: "support"; needsHuman: boolean }
-  /** State change of a model circuit; `label` is only `primary`, `fallback` or `unknown`. */
-  | { type: "circuit_transition"; label: string; to: "closed" | "open" | "half_open" };
+  /** State change of a model circuit. `label` is a closed set, so the metric label stays bounded. */
+  | {
+      type: "circuit_transition";
+      label: "primary" | "fallback" | "unknown";
+      to: "closed" | "open" | "half_open";
+    };
 
 /**
  * Metrics sink of the core. `render` gives the scrape body of `GET /metrics`; a sink without it

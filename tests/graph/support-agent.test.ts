@@ -1185,7 +1185,9 @@ describe("support agent with the model circuit breaker", () => {
 
   // The model call of an aborted run rejects with the reason of the run's signal. A `TimeoutError`
   // (RUN_TIMEOUT_MS) has the same code as a timeout of a model attempt, so only the aborted signal
-  // tells the circuit that the provider did not fail.
+  // tells the circuit that the provider did not fail: that row fails when the middleware does not
+  // pass the run's signal. An `AbortError` is neutral by its code alone, so its row checks the
+  // classification, not the signal.
   it.each([
     ["the client closes the stream", "AbortError"],
     ["RUN_TIMEOUT_MS passes", "TimeoutError"],
@@ -1218,9 +1220,7 @@ describe("support agent with the model circuit breaker", () => {
         })
         .catch((e: unknown) => e);
 
-      // The run rejects at once on abort, while the model node goes on in the background: wait for
-      // the failed attempt to reach the circuit before reading its state.
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      // The circuit got the rejection before the run did, so its state is final here.
       expect((error as Error).name).toBe(name);
       expect(starts).toHaveBeenCalledTimes(1);
       expect(circuit.state(primary)).toBe("closed");

@@ -56,7 +56,7 @@ tests/
              unit/api/rate-limit.test.ts, integration/pg-rate-limiter.test.ts,
              support/contracts/rate-limiter.contract.ts, unit/middleware/pii-redaction.test.ts,
              unit/adapters/pg-rate-limiter.test.ts
-             S-11: unit/middleware/circuit-breaker.test.ts
+             S-11: unit/middleware/circuit-breaker.test.ts, unit/models/provider-failures.test.ts
 evals/       datasets/support-qa.jsonl, fixtures/kb/*.md, evaluators/*.ts, target.ts,
              thresholds.ts, check-thresholds.ts, run-evals.ts
 scripts/     db-setup.ts, ingest.ts, sync-dataset.ts, time-travel.ts

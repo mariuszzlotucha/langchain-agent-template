@@ -69,10 +69,24 @@ export class AppError extends Error {
 }
 
 /** Reads a field from any object; anything else has no fields. */
-function field(error: unknown, key: "name" | "status"): unknown {
+function field(error: unknown, key: "name" | "status" | "statusCode" | "message"): unknown {
   return typeof error === "object" && error !== null
     ? (error as Record<string, unknown>)[key]
     : undefined;
+}
+
+/** Name of the error's class; `undefined` for anything that is not an object with a constructor. */
+function className(error: unknown): unknown {
+  if (typeof error !== "object" || error === null) return undefined;
+  return (Object.getPrototypeOf(error) as { constructor?: { name?: unknown } } | null)?.constructor
+    ?.name;
+}
+
+/** `TypeError` messages of Node's fetch for a connection that failed or was cut mid-response. */
+const FETCH_FAILURES: ReadonlySet<unknown> = new Set(["fetch failed", "terminated"]);
+
+function startsWithApiConnection(value: unknown): boolean {
+  return typeof value === "string" && value.startsWith("APIConnection");
 }
 
 /** Deeper chains are treated as a cycle: the current node falls through to rule 3. */
@@ -103,8 +117,15 @@ export function toAppError(error: unknown): AppError {
 /**
  * Rules 3-8 for an error that is neither an AppError nor a MiddlewareError with a cause:
  * 3 ZodError, 4 run limits, 5 timeouts (TimeoutError, provider APIConnectionTimeoutError),
- * 6 AbortError, 7 provider 429/5xx, other APIConnection* errors and CircuitOpenError (the open
- * model circuit of `src/middleware/circuit-breaker.ts`, matched by name), 8 INTERNAL.
+ * 6 AbortError, 7 provider 429/5xx, connection errors and CircuitOpenError (the open model circuit
+ * of `src/middleware/circuit-breaker.ts`, matched by name), 8 INTERNAL.
+ *
+ * Rules 5 and 7 are also what the model circuit counts as a failure of the provider
+ * (`isModelFailure`), so they read every shape the provider SDKs use
+ * (`tests/unit/models/provider-failures.test.ts` pins them): the HTTP status is `status` (OpenAI,
+ * Anthropic) or `statusCode` (OpenRouter); a connection error is an `APIConnection*` name
+ * (Anthropic), an `APIConnection*` class whose `name` is still `Error` (OpenAI), or the
+ * `TypeError` of Node's fetch (OpenRouter, a stream cut mid-response).
  */
 function classify(error: unknown): AppError {
   const cause = { cause: error };
@@ -116,7 +137,8 @@ function classify(error: unknown): AppError {
     return new AppError("VALIDATION_FAILED", "Invalid input", details, cause);
   }
   const name = field(error, "name");
-  const status = field(error, "status");
+  const kind = className(error);
+  const status = field(error, "status") ?? field(error, "statusCode");
   // Rule 4: GraphRecursionError, ToolCallLimitExceededError and ModelCallLimitMiddlewareError.
   // Name fallback: instanceof fails if a second copy of the package is installed.
   // ModelCallLimitMiddlewareError matches by name only: langchain does not export its class.
@@ -130,12 +152,18 @@ function classify(error: unknown): AppError {
     return new AppError("RUN_LIMIT_EXCEEDED", "Run limit exceeded", undefined, cause);
   }
   // Rule 5 runs before rule 7: the provider SDK timeout is also an "APIConnection*" error.
-  if (name === "TimeoutError" || name === "APIConnectionTimeoutError")
+  if (
+    name === "TimeoutError" ||
+    name === "APIConnectionTimeoutError" ||
+    kind === "APIConnectionTimeoutError"
+  )
     return new AppError("RUN_TIMEOUT", "Run timed out", undefined, cause);
   if (name === "AbortError") return new AppError("RUN_ABORTED", "Run aborted", undefined, cause);
   if (
     (typeof status === "number" && (status === 429 || status >= 500)) ||
-    (typeof name === "string" && name.startsWith("APIConnection")) ||
+    startsWithApiConnection(name) ||
+    startsWithApiConnection(kind) ||
+    (name === "TypeError" && FETCH_FAILURES.has(field(error, "message"))) ||
     name === "CircuitOpenError"
   ) {
     return new AppError("UPSTREAM_UNAVAILABLE", "Upstream service unavailable", undefined, cause);

@@ -26,7 +26,7 @@ import type { RefundPolicy } from "../domain/refund.js";
 import { AppError } from "../errors/app-error.js";
 import type { TicketRepository } from "../ports/ticket-repository.js";
 import { TOOL_NAMES } from "../tools/tool-names.js";
-import { type Circuit, circuitBreakerMiddleware } from "./circuit-breaker.js";
+import { type Circuit, type CircuitLabel, circuitBreakerMiddleware } from "./circuit-breaker.js";
 import { modelAttemptResetMiddleware } from "./model-attempt-reset.js";
 import { piiRedactionMiddleware } from "./pii-redaction.js";
 import { runLimitResetMiddleware } from "./run-limit-reset.js";
@@ -158,8 +158,8 @@ function isRetryableToolError(error: Error): boolean {
 function circuitLabels(
   primaryModel: BaseChatModel,
   fallbackModel: BaseChatModel | null | undefined,
-): ReadonlyMap<object, string> {
-  const labels = new Map<object, string>([[primaryModel, "primary"]]);
+): ReadonlyMap<object, CircuitLabel> {
+  const labels = new Map<object, CircuitLabel>([[primaryModel, "primary"]]);
   if (fallbackModel != null) labels.set(fallbackModel, "fallback");
   return labels;
 }

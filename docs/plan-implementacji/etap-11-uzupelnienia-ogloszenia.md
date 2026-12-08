@@ -879,45 +879,50 @@ Zasady:
 ## Zadanie 11.10: Circuit breaker modelu
 
 **Files:**
-- Create: `src/middleware/circuit-breaker.ts`, `tests/unit/middleware/circuit-breaker.test.ts`
+- Create: `src/middleware/circuit-breaker.ts`, `tests/unit/middleware/circuit-breaker.test.ts`, `tests/unit/models/provider-failures.test.ts`
 - Modify: `src/middleware/stack.ts`, `src/agents/support/support.agent.ts`, `src/errors/app-error.ts`, `src/config/env.ts`, `.env.example`
-- Modify: `src/ports/metrics.ts`, `src/adapters/prometheus-metrics.ts`, `src/composition.ts`
-- Modify (testy): testy z zadań 0.3 i 5.3
+- Modify: `src/ports/metrics.ts`, `src/adapters/prometheus-metrics.ts`, `src/composition.ts`, `src/api/common/filters/app-exception.filter.ts`
+- Modify (testy): `tests/unit/errors/app-error.test.ts` (0.3), `tests/unit/middleware/stack.test.ts` i `tests/graph/support-agent.test.ts` (5.3), `tests/unit/composition.test.ts`, `tests/unit/api/chat.test.ts`, `tests/unit/api/conversations.test.ts`, `tests/unit/api/exception-filter.test.ts`, `tests/unit/adapters/prometheus-metrics.test.ts`, `tests/unit/config/env.test.ts`, `tests/support/test-env.ts`
 
 **Interfaces:**
-- Consumes: `Clock` (2.2), `FixedClock` (2.2, 10.4), `toAppError` (0.3), `SupportMiddlewareDeps` (5.3), `Metrics` (11.3).
+- Consumes: `Clock` (2.2), `FixedClock` (2.2, 10.4), `toAppError` (0.3), `createSupportMiddlewareStack` i `SupportAgentDeps` (5.3), `Metrics` (11.3).
 - Produces i zmienia:
 
 ```ts
 type CircuitState = "closed" | "open" | "half_open";
+type CircuitLabel = "primary" | "fallback" | "unknown"; // closed set: it is a metric label
 class CircuitOpenError extends Error {} // name "CircuitOpenError"
 interface CircuitOptions {
   failureThreshold: number; openMs: number; clock: Clock;
-  isFailure?: (error: unknown) => boolean; // default: isModelFailure
-  onTransition?: (event: { label: string; to: CircuitState }) => void;
+  isFailure?: (error: unknown) => boolean; // default: isModelFailure; an exception it throws makes the result neutral
+  onTransition?: (event: { label: CircuitLabel; to: CircuitState }) => void;
 }
 interface Circuit {
   // an error caught while options.signal is aborted is neutral, isFailure is not asked
-  run<T>(key: object, label: string, call: () => Promise<T>, options?: { signal?: AbortSignal | undefined }): Promise<T>;
+  run<T>(key: object, label: CircuitLabel, call: () => Promise<T>, options?: { signal?: AbortSignal | undefined }): Promise<T>;
   state(key: object): CircuitState;
 }
 function isModelFailure(error: unknown): boolean; // toAppError(error).code is "UPSTREAM_UNAVAILABLE" or "RUN_TIMEOUT"
 function createCircuit(options: CircuitOptions): Circuit; // state per key in a WeakMap
-function circuitBreakerMiddleware(options: { circuit: Circuit; labels: ReadonlyMap<object, string> });
+function circuitBreakerMiddleware(options: { circuit: Circuit; labels: ReadonlyMap<object, CircuitLabel> });
 // name "CircuitBreaker"; wrapModelCall → circuit.run(request.model, labels.get(request.model) ?? "unknown", () => handler(request), { signal: request.runtime.signal })
 // SupportAgentDeps += { circuit?: Circuit }; createSupportMiddlewareStack deps += { breaker?: { circuit: Circuit; primaryModel: BaseChatModel } }
 // createCore: one createCircuit({ failureThreshold: env.CIRCUIT_FAILURE_THRESHOLD, openMs: env.CIRCUIT_OPEN_MS, clock: ports.clock, onTransition }) for supportAgent and conversationAgent
 // labels: primaryModel → "primary", fallbackModel → "fallback"
 // toAppError rule 7 += name "CircuitOpenError" → UPSTREAM_UNAVAILABLE
-// MetricEvent += { type: "circuit_transition"; label: string; to: CircuitState } → circuit_breaker_transitions_total{label,to}
+// toAppError rules 5 and 7 read every shape of the provider SDKs (ustalenie 114): `status ?? statusCode`,
+//   an APIConnection* class whose name is still "Error", TypeError "fetch failed" / "terminated"
+// MetricEvent += { type: "circuit_transition"; label: CircuitLabel; to: CircuitState } → circuit_breaker_transitions_total{label,to}
+// AppExceptionFilter: a request rejected by the open circuit is one warn line, without the error and its stack
 ```
 
 Stany obwodu dla jednego klucza:
 - **`closed`:** sukces zeruje licznik porażek. Błąd, dla którego `isFailure` daje `true`, zwiększa licznik. Licznik równy `failureThreshold` → `open`, zapis czasu otwarcia i zdarzenie przejścia. Błąd idzie dalej.
-- **`open`:** przed upływem `openMs` każde wywołanie kończy się `CircuitOpenError` bez wywołania `call`. Po upływie → `half_open`.
+- **`open`:** przed upływem `openMs` każde wywołanie kończy się `CircuitOpenError` bez wywołania `call`. Po upływie → `half_open`. Czas zegara wcześniejszy niż czas otwarcia (cofnięty zegar ścienny) liczy się jak upłynięty okres: następne wywołanie jest próbą.
 - **`half_open`:** przepuszcza dokładnie jedno wywołanie próbne. Inne wywołania w tym czasie dostają `CircuitOpenError`. Sukces → `closed`. Porażka → znowu `open` z nowym czasem otwarcia.
 - Porażka to błąd z kodem `UPSTREAM_UNAVAILABLE` (429, 5xx, błąd połączenia) albo `RUN_TIMEOUT`, gdy bieg nie jest przerwany: timeout próby modelu też jest porażką (ustalenie 113). Błąd złapany przy przerwanym sygnale biegu (klient odszedł albo minął `RUN_TIMEOUT_MS`) i błędy 4xx poza 429 są neutralne.
-- Wynik neutralny nie zmienia licznika. W `half_open` zwalnia miejsce próby bez przejścia stanu, więc następne wywołanie jest próbą. Bez tego próba przerwana przez klienta zablokowałaby obwód w `half_open` na stałe.
+- Wynik neutralny nie zmienia licznika. W `half_open` zwalnia miejsce próby bez przejścia stanu, więc następne wywołanie jest próbą. Bez tego próba przerwana przez klienta zablokowałaby obwód w `half_open` na stałe. Wyjątek rzucony przez `isFailure` też daje wynik neutralny, a błąd wywołania idzie dalej bez zmian.
+- Każde przejście stanu zaczyna nowy okres obwodu. Wynik wywołania zmienia stan tylko w okresie, w którym wywołanie się zaczęło: spóźniony sukces nie zamyka otwartego obwodu, a spóźniona porażka nie przesuwa czasu otwarcia i nie liczy się w nowym okresie `closed`.
 
 Zasady:
 - `CircuitBreaker` stoi między `modelFallbackMiddleware` a `modelRetryMiddleware` (ustalenie 37). Jedna porażka obwodu to wywołanie, które przegrało wszystkie próby `modelRetryMiddleware`.
@@ -927,20 +932,28 @@ Zasady:
 - Obwód powstaje raz w `createCore` (progi z env, czas z `ports.clock`, `onTransition` zapisuje metrykę i log) i trafia do `supportAgent` i `conversationAgent` przez `SupportAgentDeps.circuit`. Awaria zauważona w `/v1/chat` chroni więc też rozmowy. Stos dostaje od agenta `breaker: { circuit, primaryModel }`; agent bez `circuit` nie ma `CircuitBreaker` w stosie.
 - `run` przyjmuje `options.signal`. Middleware podaje `request.runtime.signal` i obwód czyta z niego tylko `aborted`.
 - Testy zadania 5.3 nie podają `circuit` i nie zmieniają zachowania. Testy breakera tworzą obwód przez `createCircuit` z `FixedClock`.
+- `testEnvSource()` ma `CIRCUIT_FAILURE_THRESHOLD: "20"`: aplikacje testowe dzielą jeden rdzeń na `describe`, więc przy domyślnym progu 3 porażki modelu z wcześniejszych testów otwierałyby obwód kolejnym. Testy breakera w kompozycji i API ustawiają próg jawnie i startują własną aplikację.
+- Żądanie odrzucone przez otwarty obwód `AppExceptionFilter` loguje jako `warn` z `{ code, requestId }`, bez błędu i stosu: otwarcie obwodu jest już w logu jako przejście, a każde kolejne odrzucenie to ten sam znany stan.
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
   - `createCircuit` z `FixedClock`, `failureThreshold: 2`, `openMs: 1000`:
     - dwie porażki → `state(key) === "open"` i jedno zdarzenie przejścia do `open`;
     - trzecie wywołanie → `CircuitOpenError`, a `call` nie jest wywołane;
-    - `clock.set` o 1001 ms później → wywołanie próbne wykonuje się; równoległe drugie wywołanie → `CircuitOpenError`;
+    - granica czasu: 999 ms po otwarciu → `CircuitOpenError`; 1000 ms → wywołanie próbne wykonuje się; równoległe drugie wywołanie → `CircuitOpenError`;
     - sukces próby → `closed`; porażka próby → `open`;
     - `AbortError` i błąd ze `status: 400` nie zmieniają licznika;
     - błąd o nazwie `APIConnectionTimeoutError` albo `TimeoutError` przy nieprzerwanym sygnale liczy się jako porażka; ten sam błąd przy `signal.aborted` nie zmienia licznika;
-    - próba zakończona wynikiem neutralnym zostawia `half_open`, a następne wywołanie jest próbą.
+    - próba zakończona wynikiem neutralnym zostawia `half_open`, a następne wywołanie jest próbą;
+    - wyjątek z `isFailure` w próbie zwalnia miejsce próby; zegar cofnięty przed czas otwarcia → następne wywołanie jest próbą;
+    - spóźniony wynik wywołania z wcześniejszego okresu nie zmienia stanu.
   - Agent (`createSupportAgent` z `circuit: createCircuit({ failureThreshold: 2, openMs: 60_000, clock })`, szybkie opóźnienia ponowień):
     - **[RF13]** bez modelu zapasowego: dwa wywołania kończą się błędem, `primary.callCount === 6`; trzecie → `toAppError(error).code === "UPSTREAM_UNAVAILABLE"`, a `primary.callCount` nadal 6;
     - z modelem zapasowym: po otwarciu obwodu odpowiada model zapasowy, a `primary.callCount` się nie zmienia;
-    - timeouty: model rzuca błąd o nazwie `APIConnectionTimeoutError`; po dwóch biegach trzeci dostaje `UPSTREAM_UNAVAILABLE` bez wywołania modelu.
+    - timeouty: model rzuca błąd o nazwie `APIConnectionTimeoutError`; po dwóch biegach trzeci dostaje `UPSTREAM_UNAVAILABLE` bez wywołania modelu;
+    - oba obwody otwarte → `UPSTREAM_UNAVAILABLE` bez wywołania modelu; powrót dostawcy po `openMs` zamyka obwód; 401 i przerwany bieg nie otwierają obwodu przy progu 1.
+  - Rdzeń (`testEnv({ CIRCUIT_FAILURE_THRESHOLD: 1 })`): nieudany bieg `supportAgent` odcina model także w `conversationAgent`; metryka `circuit_transition` i log `warn` z `{ label, to }`.
+  - API (własny `startTestApp` z `CIRCUIT_FAILURE_THRESHOLD: "1"`): drugie `POST /v1/chat` → 503 `UPSTREAM_UNAVAILABLE` bez `Retry-After`; rozmowa → zdarzenie SSE `error` bez `retry`; model nie jest wołany.
+  - Prawdziwe SDK trzech dostawców przeciw lokalnemu serwerowi (`tests/unit/models/provider-failures.test.ts`): 503, 429 i odrzucone połączenie → `UPSTREAM_UNAVAILABLE` i `isModelFailure === true`; 401 → nie.
   - Kolejność stosu: `"CircuitBreaker"` stoi między `"modelFallbackMiddleware"` a `"modelRetryMiddleware"`.
   - `toAppError(new CircuitOpenError("x")).code` → `UPSTREAM_UNAVAILABLE`.
 - [ ] **Step 2:** Run `npm test` → FAIL.
@@ -1920,7 +1933,7 @@ Zasady:
 **Files:**
 - Istnieje od S-08: `describeErrorForLog` w `src/observability/redact.ts` z testami w `tests/unit/observability/redact.test.ts`. Nie twórz `src/errors/log-safe.ts`.
 - Modify: `src/config/env.ts`, `.env.example`, `src/memory/postgres.ts`, `src/memory/migrations.ts`, `src/composition.ts`
-- Modify: `src/api/common/filters/app-exception.filter.ts`, `src/middleware/circuit-breaker.ts`, `src/mcp/client-tools.ts`
+- Modify: `src/api/common/filters/app-exception.filter.ts`, `src/mcp/client-tools.ts`
 - Modify: `evals/evaluators/groundedness.ts`
 - Modify: `tsconfig.json`, `biome.json`, `Dockerfile`
 - Modify (testy): `tests/unit/config/env.test.ts`, `tests/integration/migrations.test.ts`, `tests/unit/evals/groundedness.test.ts`
@@ -1946,7 +1959,7 @@ const GroundednessSchema = z.object({
 Zasady:
 - **Limit czasu SQL.** Pula ma `statement_timeout`, więc zawieszone zapytanie (blokada, brak indeksu) kończy się błędem `57014`, a nie trzyma bieg do `RUN_TIMEOUT_MS`. Migracje wyłączają limit w swojej transakcji, bo budowa indeksu HNSW na dużej tabeli trwa dłużej. `PostgresStore` ma własną pulę (ustalenie 17), więc limit dla niego dochodzi parametrem `options=-c statement_timeout=<ms>` w adresie połączenia. Sprawdź to w `node_modules/@langchain/langgraph-checkpoint-postgres/dist/store/*.d.ts` przed implementacją.
 - **Uzasadnienie przed werdyktem.** Model generuje pola w kolejności schematu. Gdy `grounded` stoi pierwsze, uzasadnienie tylko tłumaczy gotowy werdykt. Schemat z zadania 8.1 zmienia kolejność pól, a test sprawdza kolejność w schemacie JSON.
-- **Bezpieczne logi błędów** (ograniczenie globalne etapu 11). `describeErrorForLog` istnieje od S-08 i loguje zredagowany `message` (`redactText`, do 500 znaków). Pierwszym użytkownikiem jest log `tool error` w `createCore` (hak `onToolError` w `ToolErrorSanitizer`). To zadanie podłącza ją dalej: zastępuje surowy `err` w `logger.error` i `logger.warn` w `AppExceptionFilter`, w circuit breakerze i w `connectMcpServers`. Stos błędu zostaje tylko w logu na poziomie `debug`.
+- **Bezpieczne logi błędów** (ograniczenie globalne etapu 11). `describeErrorForLog` istnieje od S-08 i loguje zredagowany `message` (`redactText`, do 500 znaków). Pierwszym użytkownikiem jest log `tool error` w `createCore` (hak `onToolError` w `ToolErrorSanitizer`). To zadanie podłącza ją dalej: zastępuje surowy `err` w `logger.error` i `logger.warn` w `AppExceptionFilter` i w `connectMcpServers`. Circuit breaker nie wymaga zmiany: `src/middleware/circuit-breaker.ts` nie ma loggera, log przejść obwodu jest w `createCore` i niesie tylko `{ label, to }`, a odrzucenie przez otwarty obwód `AppExceptionFilter` loguje już jako `warn` bez błędu (S-11). Stos błędu zostaje tylko w logu na poziomie `debug`.
 - **Biome:** `linter.rules.suspicious.noConsole` = `"error"`. Wyjątek przez `overrides` dla `scripts/**` i `evals/**`, bo to narzędzia CLI. Kod w `src/` loguje przez `pino` z redakcją (zadanie 1.2).
 - **TypeScript:** `noImplicitReturns` i `noUncheckedSideEffectImports` w `tsconfig.json`. Jeśli TS 7.0.2 nie zna którejś opcji, dopisz to do „Ustaleń z weryfikacji” i pomiń tę opcję.
 - **Obraz Dockera** (zmienia zadanie 10.9):
