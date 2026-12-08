@@ -15,8 +15,19 @@ describe("langgraph.json and src/studio.ts", () => {
     }
   });
 
+  /** Listeners of the test worker before the import: the entry adds its own (`closeCoreOnSignal`). */
+  const before = {
+    SIGTERM: process.listeners("SIGTERM"),
+    SIGINT: process.listeners("SIGINT"),
+  };
+
   afterAll(() => {
     vi.unstubAllEnvs();
+    for (const signal of ["SIGTERM", "SIGINT"] as const) {
+      for (const listener of process.listeners(signal)) {
+        if (!before[signal].includes(listener)) process.removeListener(signal, listener);
+      }
+    }
   });
 
   it("lists exactly support_agent and ticket_triage, each an exported graph without a checkpointer", async () => {
@@ -39,5 +50,8 @@ describe("langgraph.json and src/studio.ts", () => {
       expect(graph?.checkpointer, spec).toBeUndefined();
     }
     expect(config.graphs.support_agent).not.toBe(config.graphs.ticket_triage);
+    // The entry closes its core when the dev CLI stops the process (`closeCoreOnSignal`).
+    expect(process.listenerCount("SIGTERM")).toBe(before.SIGTERM.length + 1);
+    expect(process.listenerCount("SIGINT")).toBe(before.SIGINT.length + 1);
   });
 });

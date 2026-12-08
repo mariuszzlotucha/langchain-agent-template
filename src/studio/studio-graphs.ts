@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Core } from "../composition.js";
 import type { Env } from "../config/env.js";
+import { METADATA_ID_KEYS } from "../observability/langsmith.js";
 import { hmacId } from "../observability/redact.js";
 import { type RunVersions, supportRunVersions, triageRunVersions } from "../prompts/registry.js";
 import { type ToolContext, ToolContextSchema } from "../tools/tool-context.js";
@@ -25,6 +26,7 @@ export function studioDefaultContext(
 /** The options of one run this module reads; every other option passes through unchanged. */
 interface RunOptions {
   callbacks?: unknown;
+  configurable?: Record<string, unknown>;
   context?: unknown;
   metadata?: Record<string, unknown>;
   tags?: string[];
@@ -98,6 +100,44 @@ function isLangChainTracer(handler: unknown): boolean {
   );
 }
 
+/** A `CallbackManager` as far as this module needs it. */
+interface CallbackManagerLike {
+  handlers: unknown[];
+  copy(): CallbackManagerLike;
+  removeHandler(handler: unknown): void;
+}
+
+function isCallbackManager(callbacks: unknown): callbacks is CallbackManagerLike {
+  return (
+    typeof callbacks === "object" &&
+    callbacks !== null &&
+    "handlers" in callbacks &&
+    Array.isArray(callbacks.handlers) &&
+    "copy" in callbacks &&
+    typeof callbacks.copy === "function" &&
+    "removeHandler" in callbacks &&
+    typeof callbacks.removeHandler === "function"
+  );
+}
+
+/**
+ * The run's `metadata` and `configurable` without the keys of `METADATA_ID_KEYS`. A value under
+ * these keys reaches LangSmith unmasked, and run metadata wins over the metadata bound with
+ * `withConfig`, so a run never sets them: they come from the configuration and, for the agent,
+ * from the parsed context. `configurable` too: LangChain copies `configurable.model` into the
+ * metadata, and every primitive value of `configurable` into the metadata of the LangSmith tracer,
+ * under each key the metadata does not have (ustalenie 111).
+ */
+function withoutUnmaskedKeys(options: RunOptions): RunOptions {
+  const strip = (record: Record<string, unknown>): Record<string, unknown> =>
+    Object.fromEntries(Object.entries(record).filter(([key]) => !METADATA_ID_KEYS.has(key)));
+  return {
+    ...options,
+    ...(options.metadata === undefined ? {} : { metadata: strip(options.metadata) }),
+    ...(options.configurable === undefined ? {} : { configurable: strip(options.configurable) }),
+  };
+}
+
 /**
  * Graphs of `langgraph.json`, prepared for runs the platform starts. Such a run skips
  * `buildSupportRunConfig` and `buildTriageRunConfig`, so this gives it what the API gives: the
@@ -106,8 +146,9 @@ function isLangChainTracer(handler: unknown): boolean {
  *
  * Both graphs lose every `langchain_tracer` of the run callbacks that is not the core's own: the
  * dev server adds a `LangChainTracer` with the default client, without the anonymizer, when a run
- * has `configurable.langsmith_project`. Other handlers stay. The server passes an array; another
- * shape passes through unchanged.
+ * has `configurable.langsmith_project`. Other handlers stay. The server passes an array; a
+ * `CallbackManager` is copied and filtered the same way. The run's metadata and `configurable`
+ * lose the keys the trace anonymizer skips (`withoutUnmaskedKeys`).
  *
  * The agent's context is `ToolContextSchema.parse` of the default context with the run context
  * on top, key by key. Parsing drops keys outside the schema: LangGraph keeps them, and
@@ -122,10 +163,20 @@ export function createStudioGraphs(core: Core): {
 } {
   const { env } = core;
   const coreCallbacks = new Set<unknown>(core.tracing.callbacks);
-  const withoutForeignTracers = (callbacks: unknown): unknown =>
-    Array.isArray(callbacks)
-      ? callbacks.filter((handler) => !isLangChainTracer(handler) || coreCallbacks.has(handler))
-      : callbacks;
+  const isForeignTracer = (handler: unknown): boolean =>
+    isLangChainTracer(handler) && !coreCallbacks.has(handler);
+  const withoutForeignTracers = (callbacks: unknown): unknown => {
+    if (Array.isArray(callbacks)) return callbacks.filter((handler) => !isForeignTracer(handler));
+    if (isCallbackManager(callbacks)) {
+      // A copy: the caller's manager keeps its handlers.
+      const copy = callbacks.copy();
+      for (const handler of [...copy.handlers]) {
+        if (isForeignTracer(handler)) copy.removeHandler(handler);
+      }
+      return copy;
+    }
+    return callbacks;
+  };
 
   const supportAgent = prepareForStudio(
     core.conversationAgent.graph,
@@ -135,21 +186,24 @@ export function createStudioGraphs(core: Core): {
         typeof options.context === "object" && options.context !== null ? options.context : {};
       const context = ToolContextSchema.parse({ ...studioDefaultContext(env), ...runContext });
       const { requestId, tenantId, userIdHash } = context;
+      const run = withoutUnmaskedKeys(options);
       return {
-        ...options,
+        ...run,
         callbacks: withoutForeignTracers(options.callbacks),
         context,
-        // Tags and ids as in `buildSupportRunConfig`. The ids come last: these three metadata keys
-        // skip the trace anonymizer, so they are never taken from the run's own metadata.
+        // Tags and ids as in `buildSupportRunConfig`; the ids come from the parsed context.
         tags: [...(options.tags ?? []), `tenant:${tenantId}`],
-        metadata: { ...options.metadata, requestId, tenantId, userIdHash },
+        metadata: { ...run.metadata, requestId, tenantId, userIdHash },
       };
     },
   );
   const ticketTriage = prepareForStudio(
     core.triageGraph,
     staticRunConfig(core, "ticket-triage", "graph:triage", triageRunVersions(env)),
-    (options) => ({ ...options, callbacks: withoutForeignTracers(options.callbacks) }),
+    (options) => ({
+      ...withoutUnmaskedKeys(options),
+      callbacks: withoutForeignTracers(options.callbacks),
+    }),
   );
   return { supportAgent, ticketTriage };
 }

@@ -169,8 +169,27 @@ Wynik: zgodny z planem. Po sprawdzeniu 2.11 dopisane do README 1.5 zdanie o logo
 
 Wynik: zgodny z planem. Bieg staje przed `classify`, a bieg z `input: null` idzie dalej, do przerwania eskalacji.
 
+## Po przeglądzie implementacji (2026-12-08)
+
+Poprawki F1, F3 i F6 z `reviews/impl-review.md` sprawdzone na serwerze `npm run langgraph:dev` (`PERSISTENCE=memory RECURSION_LIMIT=80 LANGSMITH_TRACING=true`, ślady do lokalnego odbiornika jak w 2.10).
+
+```text
+bieg support_agent i bieg ticket_triage, każdy z adresem "anna.nowak@example.org" pod kluczami
+requestId, tenantId, userIdHash, model, promptVersion, indexVersion
+w "metadata", "config.metadata" i "config.configurable"                      → 200, 200 skipped
+
+odebrano: 4 × POST /runs/multipart, 269 301 bajtów
+"anna.nowak@example.org"   0 wystąpień
+"nowak" (dowolna wielkość) 0
+"model"     "openai:gpt-4.1-mini-2025-04-14" (z konfiguracji)
+"tenantId"  "t1" (z kontekstu domyślnego)
+
+kill -TERM <pid procesu serwera na porcie 2024>  → proces zakończony po 116 ms
+```
+
+Wynik: metadane i `configurable` biegu nie nadpisują kluczy, które omijają anonimizator. Słuchacz `closeCoreOnSignal` nie blokuje zakończenia procesu.
+
 ## Uwagi poza planem
 
 - Lokalne `.env` ma `RECURSION_LIMIT=25` (patrz 2.8). Warto ustawić 80 jak w `.env.example`.
-- Metadane biegu ze Studio mogą nadpisać `model`, `promptVersion` i `indexVersion`, a w triage także `requestId`, `tenantId` i `userIdHash`. Te klucze omijają anonimizator śladów. W agencie trzy identyfikatory są wymuszane ze sparsowanego kontekstu. Do oceny w przeglądzie implementacji.
-- Komentarz przy `refundIdFor` w `src/tools/request-refund.tool.ts` podaje Studio jako przykład biegu bez wątku. Biegi Studio mają `thread_id` serwera. Plik jest poza zakresem tej zmiany.
+- Dwie wcześniejsze uwagi (metadane biegu omijające anonimizator, komentarz przy `refundIdFor`) naprawione w triage przeglądu implementacji: F1 i F4 w `reviews/impl-review.md`.

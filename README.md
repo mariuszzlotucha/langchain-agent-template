@@ -45,7 +45,8 @@ langchain-agent-template/
 │  ├─ composition.ts         # createCore(env, overrides): rdzeń bez frameworka, wszystko tworzone raz (ADR 0002)
 │  ├─ studio.ts              # wejście langgraph.json: rdzeń bez Nest, eksporty supportAgent i ticketTriage
 │  ├─ studio/
-│  │  └─ studio-graphs.ts    # createStudioGraphs(core): kontekst domyślny, tracer rdzenia, etykiety biegu
+│  │  ├─ studio-graphs.ts    # createStudioGraphs(core): kontekst domyślny, tracer rdzenia, etykiety biegu
+│  │  └─ close-on-signal.ts  # closeCoreOnSignal(core): zamyka rdzeń, gdy CLI zatrzymuje proces
 │  │
 │  ├─ api/                   # NestJS tylko tutaj (ADR 0001)
 │  │  ├─ main.ts             # bootstrap: NestFactory, enableShutdownHooks
@@ -364,8 +365,8 @@ Studio nie pokazuje schematu kontekstu, więc wpisz ten JSON ręcznie. Kontekst 
 **Dane i bezpieczeństwo.**
 
 - Tickety, zwroty, audyt i baza wiedzy idą do bazy z `.env` (`PERSISTENCE`, `DATABASE_URL`). Zwrot wykonany w Studio to prawdziwy zapis w tej bazie.
-- Studio omija zabezpieczenia API: uwierzytelnianie, limit żądań, lease wątku, idempotencję i TTL zatwierdzeń. Role deklaruje sam bieg, a zwrot zatwierdza ta sama osoba, która go zleciła. Uruchamiaj serwer tylko na `localhost` i nigdy z bazą produkcyjną.
-- Z `LANGSMITH_TRACING=true` ślady biegów idą przez tracer rdzenia z anonimizatorem, tak jak w API. Tracer, który serwer dokłada przy `configurable.langsmith_project`, jest usuwany, bo nie ma anonimizatora. Biegi ze Studio mają tag `source:studio`.
+- Studio omija zabezpieczenia API: uwierzytelnianie, limit żądań, lease wątku, idempotencję i TTL zatwierdzeń. Role deklaruje sam bieg, a zwrot zatwierdza ta sama osoba, która go zleciła. Uruchamiaj serwer tylko na `localhost` i nigdy z bazą produkcyjną. Nie używaj flag `--host` (innej wartości niż `localhost`) ani `--tunnel`: wystawiają serwer bez uwierzytelniania do sieci albo do internetu.
+- Z `LANGSMITH_TRACING=true` ślady biegów idą przez tracer rdzenia z anonimizatorem, tak jak w API. Tracer, który serwer dokłada przy `configurable.langsmith_project`, jest usuwany, bo nie ma anonimizatora. Metadane `requestId`, `tenantId`, `userIdHash`, `model`, `promptVersion` i `indexVersion` idą do LangSmith bez maskowania, więc bieg nie może ich ustawić ani w `metadata`, ani w `configurable`: pochodzą z konfiguracji i z kontekstu agenta. Biegi ze Studio mają tag `source:studio`.
 
 ---
 

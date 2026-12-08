@@ -1,10 +1,12 @@
 import { BaseCallbackHandler } from "@langchain/core/callbacks/base";
+import { CallbackManager } from "@langchain/core/callbacks/manager";
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { Serialized } from "@langchain/core/load/serializable";
 import { type BaseMessage, ToolMessage } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { Command, MemorySaver } from "@langchain/langgraph";
 import { afterEach, describe, expect, it } from "vitest";
+import { ZodError } from "zod";
 import { buildSupportRunConfig } from "../../../src/agents/support/run-config.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { type Core, createCore } from "../../../src/composition.js";
@@ -34,7 +36,9 @@ type Version = "v2" | "v3";
 /** What a run adds to the options the dev server always sends. */
 interface RunExtras {
   context?: Record<string, unknown>;
-  callbacks?: BaseCallbackHandler[];
+  callbacks?: BaseCallbackHandler[] | CallbackManager;
+  metadata?: Record<string, unknown>;
+  configurable?: Record<string, unknown>;
 }
 
 /**
@@ -44,8 +48,8 @@ interface RunExtras {
  */
 const serverOptions = (extras: RunExtras = {}) => ({
   context: extras.context ?? {},
-  configurable: { thread_id: THREAD },
-  metadata: { run_attempt: 1, langgraph_host: "self-hosted" },
+  configurable: { ...extras.configurable, thread_id: THREAD },
+  metadata: { run_attempt: 1, langgraph_host: "self-hosted", ...extras.metadata },
   ...(extras.callbacks === undefined ? {} : { callbacks: extras.callbacks }),
 });
 
@@ -117,6 +121,20 @@ const triageModel = (category = "billing") =>
     .answer("triage_draft", { draftReply: "Masz 14 dni na zwrot. [S1]", citedSourceIds: ["S1"] });
 
 const triageInput: TriageInput = { tenantId: TENANT, ticketId: "T-1001" };
+
+/**
+ * Text of a request under every metadata key the trace anonymizer skips (`METADATA_ID_KEYS`), as a
+ * run could send it in its metadata or `configurable`.
+ */
+const RAW = "jan.kowalski@example.com";
+const UNMASKED_KEYS = {
+  requestId: RAW,
+  tenantId: RAW,
+  userIdHash: RAW,
+  model: RAW,
+  promptVersion: RAW,
+  indexVersion: RAW,
+};
 
 const tracingWith = (callbacks: BaseCallbackHandler[]): Tracing => ({
   client: null,
@@ -312,7 +330,7 @@ describe("studio graphs", () => {
 
       await expect(
         runAgent(supportAgent, "v2", userSays("hej"), { context: { tenantId: "not a segment!" } }),
-      ).rejects.toThrow();
+      ).rejects.toBeInstanceOf(ZodError);
 
       expect(model.callCount).toBe(0);
     });
@@ -361,6 +379,34 @@ describe("studio graphs", () => {
       });
       expect(recorder.roots[0]?.tags).toContain(`tenant:${TENANT}`);
     });
+
+    it.each(["metadata", "configurable"] as const)(
+      "never takes a metadata key the anonymizer skips from the run's %s",
+      async (source) => {
+        const recorder = new RootRunRecorder();
+        const model = fakeModel().respondWithTools([answer()]);
+        const { core, supportAgent } = await studio({
+          agent: model,
+          tracing: tracingWith([recorder]),
+        });
+        const versions = supportRunVersions(core.env);
+
+        await runAgent(supportAgent, "v2", userSays("hej"), { [source]: UNMASKED_KEYS });
+
+        const metadata = recorder.roots[0]?.metadata;
+        expect(metadata).toMatchObject({
+          tenantId: TENANT,
+          userIdHash: hmacId("studio", ENV.REDACTION_HMAC_SECRET),
+          model: versions.model,
+          promptVersion: versions.prompt,
+          indexVersion: versions.index,
+          // The run's other metadata stays.
+          run_attempt: 1,
+        });
+        expect(String(metadata?.requestId)).toMatch(/^studio_/);
+        expect(JSON.stringify(metadata)).not.toContain(RAW);
+      },
+    );
   });
 
   describe("ticket triage", () => {
@@ -392,6 +438,33 @@ describe("studio graphs", () => {
       const { model, promptVersion, indexVersion } = expected.metadata;
       expect(root.metadata).toMatchObject({ model, promptVersion, indexVersion });
     });
+
+    it.each(["metadata", "configurable"] as const)(
+      "never takes a metadata key the anonymizer skips from the run's %s",
+      async (source) => {
+        const recorder = new RootRunRecorder();
+        const { core, ticketTriage } = await studio({
+          utility: triageModel(),
+          tracing: tracingWith([recorder]),
+        });
+        const versions = triageRunVersions(core.env);
+
+        await runTriage(ticketTriage, "v2", triageInput, { [source]: UNMASKED_KEYS });
+
+        const metadata = recorder.roots[0]?.metadata;
+        expect(metadata).toMatchObject({
+          model: versions.model,
+          promptVersion: versions.prompt,
+          indexVersion: versions.index,
+          run_attempt: 1,
+        });
+        // A Studio triage run has no caller: no ids at all, not the run's own.
+        expect(metadata).not.toHaveProperty("requestId");
+        expect(metadata).not.toHaveProperty("tenantId");
+        expect(metadata).not.toHaveProperty("userIdHash");
+        expect(JSON.stringify(metadata)).not.toContain(RAW);
+      },
+    );
 
     it.each(["v2", "v3"] as const)(
       "reaches an outcome through streamEvents %s",
@@ -491,6 +564,26 @@ describe("studio graphs", () => {
 
         expect(foreign.starts).toEqual([]);
         expect(coreTracer.starts.length).toBeGreaterThan(0);
+      },
+    );
+
+    it.each(cases)(
+      "$graph $version: drops a foreign langchain_tracer from a CallbackManager and keeps the rest",
+      async ({ graph, version }) => {
+        const coreHandler = new RecordingCallbackHandler();
+        const foreign = new NamedTracer();
+        const ordinary = new RecordingCallbackHandler();
+        const manager = new CallbackManager();
+        manager.addHandler(foreign, true);
+        manager.addHandler(ordinary, true);
+
+        await runs[graph](version, tracingWith([coreHandler]), { callbacks: manager });
+
+        expect(foreign.starts).toEqual([]);
+        expect(ordinary.starts.length).toBeGreaterThan(0);
+        expect(coreHandler.starts.length).toBeGreaterThan(0);
+        // The run got a copy: the caller's manager is untouched.
+        expect(manager.handlers).toEqual([foreign, ordinary]);
       },
     );
   });

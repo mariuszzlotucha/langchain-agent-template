@@ -1,5 +1,6 @@
 import { createCore } from "./composition.js";
 import { loadEnv } from "./config/env.js";
+import { closeCoreOnSignal } from "./studio/close-on-signal.js";
 import { createStudioGraphs } from "./studio/studio-graphs.js";
 
 /**
@@ -8,5 +9,6 @@ import { createStudioGraphs } from "./studio/studio-graphs.js";
  * graphs and what Studio skips compared with the API: `createStudioGraphs`.
  */
 const core = await createCore(loadEnv(process.env), { platformManagedPersistence: true });
+closeCoreOnSignal(core);
 
 export const { supportAgent, ticketTriage } = createStudioGraphs(core);

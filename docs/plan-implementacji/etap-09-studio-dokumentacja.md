@@ -3,7 +3,7 @@
 ## Zadanie 9.1: LangGraph Studio
 
 **Files:**
-- Create: `src/studio.ts`, `src/studio/studio-graphs.ts`, `tests/unit/studio/studio-graphs.test.ts`, `tests/unit/studio/studio-entry.test.ts`
+- Create: `src/studio.ts`, `src/studio/studio-graphs.ts`, `src/studio/close-on-signal.ts`, `tests/unit/studio/studio-graphs.test.ts`, `tests/unit/studio/studio-entry.test.ts`, `tests/unit/studio/close-on-signal.test.ts`
 - Modify: `langgraph.json`, `package.json` (`"langgraph:dev": "langgraphjs dev --no-browser"`), `src/composition.ts`, `src/graphs/ticket-triage/graph.ts`
 
 **Interfaces:**
@@ -15,7 +15,9 @@
   - `langgraph.json`: `{ "node_version": "22", "dependencies": ["."], "graphs": { "support_agent": "./src/studio.ts:supportAgent", "ticket_triage": "./src/studio.ts:ticketTriage" }, "env": ".env" }`
 - Oba grafy:
   - Stałe wartości przez `withConfig`: `recursionLimit` z `env.RECURSION_LIMIT` (ustalenie 106), `callbacks` z `core.tracing.callbacks`, czyli tracer rdzenia z anonimizatorem, oraz `runName`, tagi (`agent:support` albo `graph:triage`, `source:studio`, `prompt:<wersje>`) i metadane wersji jak w API.
-  - Przy każdym biegu z `callbacks` znika każdy `langchain_tracer`, który nie jest tracerem rdzenia (ustalenie 107).
+  - Przy każdym biegu z `callbacks` znika każdy `langchain_tracer`, który nie jest tracerem rdzenia (ustalenie 107). Dotyczy tablicy i obiektu `CallbackManager`.
+  - Przy każdym biegu z `metadata` i `configurable` znikają klucze `METADATA_ID_KEYS`, bo idą do LangSmith bez maskowania (ustalenie 111).
+  - `closeCoreOnSignal(core)` w `src/studio/close-on-signal.ts` zamyka rdzeń na `SIGTERM` i `SIGINT`, żeby przy przeładowaniu nie ginęły niewysłane ślady (ustalenie 112).
 - Tylko agent:
   - Kontekst domyślny `studioDefaultContext(env)`: `tenantId` z `SEED_TENANT_ID`, `userIdHash` z `hmacId("studio", …)`, nowy `requestId` z prefiksem `studio_` i `roles: []`.
   - Kontekst biegu wygrywa klucz po kluczu. Całość przechodzi `ToolContextSchema.parse`, więc klucze spoza schematu (np. `interruptOn`) odpadają (ustalenie 109).
