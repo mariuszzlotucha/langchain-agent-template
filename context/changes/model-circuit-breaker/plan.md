@@ -370,8 +370,8 @@ Bez migracji danych. Dwie nowe zmienne mają wartości domyślne, więc istniej�
 
 #### Automated
 
-- [x] 3.1 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 3.2 Dokumenty wymieniają zmienne i plik breakera: `grep -l "CIRCUIT_FAILURE_THRESHOLD" README.md .env.example docs/THREAT-MODEL.md` zwraca trzy pliki
+- [x] 3.1 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — 1b95658
+- [x] 3.2 Dokumenty wymieniają zmienne i plik breakera: `grep -l "CIRCUIT_FAILURE_THRESHOLD" README.md .env.example docs/THREAT-MODEL.md` zwraca trzy pliki — 1b95658
 
 #### Manual
 
