@@ -37,9 +37,15 @@ function toResponseError(exception: unknown): AppError {
   return toAppError(exception);
 }
 
-/** Seconds of `Retry-After`: only RATE_LIMITED with a positive integer `details.retryAfterSeconds`. */
+/** Codes of a refusal that ends by itself: the client is told when to try again. */
+const RETRY_AFTER_CODES: ReadonlySet<AppErrorCode> = new Set(["RATE_LIMITED", "BUDGET_EXCEEDED"]);
+
+/**
+ * Seconds of `Retry-After`: only RATE_LIMITED and BUDGET_EXCEEDED with a positive integer
+ * `details.retryAfterSeconds`.
+ */
 function retryAfterSeconds({ code, details }: AppError): number | undefined {
-  if (code !== "RATE_LIMITED") return undefined;
+  if (!RETRY_AFTER_CODES.has(code)) return undefined;
   const value = details?.retryAfterSeconds;
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 }

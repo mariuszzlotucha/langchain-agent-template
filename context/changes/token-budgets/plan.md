@@ -484,19 +484,19 @@ Kroki 2–4 wymagają klucza dostawcy modelu i Dockera. Wyścigi sprawdza tylko 
 
 #### Automated
 
-- [x] 2.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
-- [x] 2.2 Testy na Postgresie przechodzą, w tym kontrakt `PgUsageLedger` i migracja `007_usage_daily`: `npm run test:integration`
-- [x] 2.3 Typy są poprawne: `npm run typecheck`
-- [x] 2.4 Lint przechodzi: `npm run lint`
+- [x] 2.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test` — 486be07
+- [x] 2.2 Testy na Postgresie przechodzą, w tym kontrakt `PgUsageLedger` i migracja `007_usage_daily`: `npm run test:integration` — 486be07
+- [x] 2.3 Typy są poprawne: `npm run typecheck` — 486be07
+- [x] 2.4 Lint przechodzi: `npm run lint` — 486be07
 
 ### Phase 3: Odmowa po przekroczeniu dziennego budżetu
 
 #### Automated
 
-- [ ] 3.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
-- [ ] 3.2 Testy na Postgresie nadal przechodzą: `npm run test:integration`
-- [ ] 3.3 Typy są poprawne: `npm run typecheck`
-- [ ] 3.4 Lint przechodzi: `npm run lint`
+- [x] 3.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
+- [x] 3.2 Testy na Postgresie nadal przechodzą: `npm run test:integration`
+- [x] 3.3 Typy są poprawne: `npm run typecheck`
+- [x] 3.4 Lint przechodzi: `npm run lint`
 
 ### Phase 4: Dokumenty i sprawdzenia ręczne
 

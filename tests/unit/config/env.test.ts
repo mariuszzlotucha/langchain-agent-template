@@ -157,6 +157,24 @@ describe("loadEnv", () => {
     );
   });
 
+  describe("tenant daily token budget", () => {
+    it("defaults TENANT_DAILY_TOKEN_BUDGET to 0 (off)", () =>
+      expect(loadEnv(base).TENANT_DAILY_TOKEN_BUDGET).toBe(0));
+
+    it.each(["0", "1", "5000000000"])("accepts TENANT_DAILY_TOKEN_BUDGET=%s", (value) =>
+      expect(loadEnv({ ...base, TENANT_DAILY_TOKEN_BUDGET: value }).TENANT_DAILY_TOKEN_BUDGET).toBe(
+        Number(value),
+      ),
+    );
+
+    it.each([
+      ["-1", /TENANT_DAILY_TOKEN_BUDGET: must be >= 0/],
+      ["100.5", /TENANT_DAILY_TOKEN_BUDGET: must be an integer/],
+    ])("rejects TENANT_DAILY_TOKEN_BUDGET=%s", (value, message) =>
+      expect(() => loadEnv({ ...base, TENANT_DAILY_TOKEN_BUDGET: value })).toThrow(message),
+    );
+  });
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),
