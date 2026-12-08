@@ -445,3 +445,48 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     expect(lastUserTexts(model)).toEqual(["Cześć"]);
   });
 });
+
+describe("POST /v1/conversations/:conversationId/messages with CIRCUIT_FAILURE_THRESHOLD=1", () => {
+  let app: TestApp;
+  let model: FakeBuiltModel;
+
+  beforeAll(async () => {
+    // A TimeoutError is not retried, so one request is one model call and one failure of the circuit.
+    model = fakeModel().alwaysThrow(
+      Object.assign(new Error("provider failed"), { name: "TimeoutError" }),
+    );
+    // An app of its own: the open circuit must not reach the tests of the other apps.
+    app = await startTestApp({
+      env: { CIRCUIT_FAILURE_THRESHOLD: "1" },
+      core: { models: { agent: model } },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it("ends the stream with error UPSTREAM_UNAVAILABLE, without retry and without a model call, after a failed POST /v1/chat opened the circuit", async () => {
+    const headers = { "content-type": "application/json", ...authHeaders() };
+    const body = JSON.stringify({ message: "Cześć" });
+    const chat = await fetch(`${app.url}/v1/chat`, { method: "POST", headers, body });
+    expect(chat.status).toBe(504);
+    expect(model.callCount).toBe(1);
+
+    const res = await fetch(`${app.url}/v1/conversations/c-circuit/messages`, {
+      method: "POST",
+      headers,
+      body,
+    });
+
+    expect(res.status).toBe(200);
+    const events = parseSse(await res.text());
+    expect(events.map((e) => e.event)).toEqual(["error", "done"]);
+    expect(events[0]?.data).toEqual({
+      code: "UPSTREAM_UNAVAILABLE",
+      message: "Upstream service unavailable",
+      requestId: res.headers.get("x-request-id"),
+    });
+    expect(model.callCount).toBe(1);
+  });
+});

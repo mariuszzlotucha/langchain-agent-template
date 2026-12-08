@@ -3,11 +3,13 @@ import { fakeModel } from "@langchain/core/testing";
 import { describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { MODEL_RETRY } from "../../../src/config/model-retry.js";
+import { createCircuit } from "../../../src/middleware/circuit-breaker.js";
 import {
   createSupportMiddlewareStack,
   isRetryableModelError,
   SUPPORT_LIMITS,
 } from "../../../src/middleware/stack.js";
+import { FixedClock } from "../../fakes/fixed-clock.js";
 
 const refund = {
   policy: { autoApproveLimitMinor: 10000, maxAmountMinor: 100000 },
@@ -17,6 +19,12 @@ const refund = {
 
 const names = (deps: Parameters<typeof createSupportMiddlewareStack>[0]) =>
   createSupportMiddlewareStack(deps).map((m) => m.name);
+
+/** `breaker` of the stack: a circuit of its own and a main model. */
+const breaker = () => ({
+  circuit: createCircuit({ failureThreshold: 3, openMs: 30_000, clock: new FixedClock() }),
+  primaryModel: fakeModel(),
+});
 
 describe("createSupportMiddlewareStack", () => {
   it("orders middleware: run counters reset first, then PII redaction, call limits, model retry, the tool error sanitizer and tool retry", () =>
@@ -75,6 +83,38 @@ describe("createSupportMiddlewareStack", () => {
 
   it("has no fallback for a null fallbackModel", () =>
     expect(names({ fallbackModel: null })).not.toContain("modelFallbackMiddleware"));
+
+  it("puts the circuit breaker between the fallback and model retry, so it counts whole calls and an open circuit goes straight to the fallback", () =>
+    expect(names({ breaker: breaker(), fallbackModel: fakeModel() })).toEqual([
+      "RunLimitReset",
+      "PiiRedaction",
+      "ModelCallLimitMiddleware",
+      "ToolCallLimitMiddleware",
+      "modelFallbackMiddleware",
+      "CircuitBreaker",
+      "modelRetryMiddleware",
+      "ModelAttemptReset",
+      "ToolErrorSanitizer",
+      "toolRetryMiddleware",
+    ]));
+
+  it("puts the circuit breaker right before model retry without a fallback", () =>
+    expect(names({ breaker: breaker() })).toEqual([
+      "RunLimitReset",
+      "PiiRedaction",
+      "ModelCallLimitMiddleware",
+      "ToolCallLimitMiddleware",
+      "CircuitBreaker",
+      "modelRetryMiddleware",
+      "ModelAttemptReset",
+      "ToolErrorSanitizer",
+      "toolRetryMiddleware",
+    ]));
+
+  it("has no circuit breaker without breaker", () => {
+    expect(names({})).not.toContain("CircuitBreaker");
+    expect(names({ refund, fallbackModel: fakeModel() })).not.toContain("CircuitBreaker");
+  });
 
   it("has the default limits from task 5.3", () =>
     expect(SUPPORT_LIMITS).toEqual({

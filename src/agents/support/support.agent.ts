@@ -1,6 +1,7 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { type AnyAgentMiddleware, createAgent, toolStrategy } from "langchain";
+import type { Circuit } from "../../middleware/circuit-breaker.js";
 import { danglingToolCallsMiddleware } from "../../middleware/dangling-tool-calls.js";
 import {
   createSupportMiddlewareStack,
@@ -38,6 +39,11 @@ export interface SupportAgentDeps {
   fallbackModel?: BaseChatModel | null | undefined;
   /** Waits between model and tool retries; default `MODEL_RETRY`. Tests pass a few ms. */
   retryDelays?: RetryDelays | undefined;
+  /**
+   * Circuit breaker of the model calls, built outside so several agents can share one: the core
+   * gives the same circuit to both of its agents. Unset: the stack has no breaker.
+   */
+  circuit?: Circuit | undefined;
 }
 
 /** The core builds it once; tests pass their own model and checkpointer. */
@@ -52,6 +58,10 @@ export function createSupportAgent(deps: SupportAgentDeps) {
       onToolError: deps.onToolError,
       fallbackModel: deps.fallbackModel,
       retryDelays: deps.retryDelays,
+      breaker:
+        deps.circuit === undefined
+          ? undefined
+          : { circuit: deps.circuit, primaryModel: deps.model },
       refund:
         deps.refund === undefined
           ? undefined

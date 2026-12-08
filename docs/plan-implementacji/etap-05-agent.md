@@ -165,9 +165,10 @@ Stos w tej dokładnie kolejności (ustalenia 1–3, 20–21):
 | 8 | `dynamicSystemPromptMiddleware` | `buildSystemPrompt(SUPPORT_BASE_PROMPT, await preferences.get(ctx.tenantId, ctx.userIdHash))` |
 | 9 | `trimMessagesMiddleware` | `{ maxTokens: 12000 }`: `trimMessages(request.messages, { maxTokens, strategy: "last", tokenCounter: countTokensApproximately, startOn: "human" })`, stan bez zmian |
 | 10 | `modelFallbackMiddleware(fallbackModel)` | tylko gdy `fallbackModel !== null` |
-| 11 | `modelRetryMiddleware` | `{ maxRetries: 2, onFailure: "error", backoffFactor: 2, ...retryDelays }` |
-| 12 | `humanInTheLoopMiddleware` | Patrz niżej |
-| 13 | `toolRetryMiddleware` | `{ maxRetries: 2, tools: ["search_knowledge_base", "get_ticket"] }`. `request_refund` nigdy nie jest ponawiany automatycznie. |
+| 11 | `circuitBreakerMiddleware` (zadanie 11.10) | `{ circuit, labels }`, tylko gdy agent ma `circuit`; klucz obwodu to `request.model` |
+| 12 | `modelRetryMiddleware` | `{ maxRetries: 2, onFailure: "error", backoffFactor: 2, ...retryDelays }` |
+| 13 | `humanInTheLoopMiddleware` | Patrz niżej |
+| 14 | `toolRetryMiddleware` | `{ maxRetries: 2, tools: ["search_knowledge_base", "get_ticket"] }`. `request_refund` nigdy nie jest ponawiany automatycznie. |
 
 Konfiguracja `humanInTheLoopMiddleware`:
 - `interruptMode: "per_call"`;
@@ -198,7 +199,9 @@ it("orders middleware: fallback wraps retry, HITL wraps tool retry", () =>
   expect(createSupportMiddlewareStack(deps({ fallbackModel: fakeModel(), retryDelays: fast })).map((m) => m.name)).toEqual([
     "InputGuardrail", "PIIMiddleware[email]", "PIIMiddleware[credit_card]", "SummarizationMiddleware",
     "ModelCallLimitMiddleware", "ToolCallLimitMiddleware", "ToolCallLimitMiddleware[request_refund]",
-    "DynamicSystemPromptMiddleware", "TrimMessages", "modelFallbackMiddleware", "modelRetryMiddleware",
+    "DynamicSystemPromptMiddleware", "TrimMessages", "modelFallbackMiddleware",
+    // "CircuitBreaker" stands here when the agent has `circuit` (task 11.10)
+    "modelRetryMiddleware",
     "HumanInTheLoopMiddleware", "toolRetryMiddleware",
   ]));
 it("[RF4] provider failure without fallback is an error, not an answer", async () => {
@@ -245,7 +248,7 @@ it("canDecide", () => {
 - [ ] **Step 7: Commit** — `feat(middleware): add support middleware stack with verified ordering (ADR 0004)`
 
 **Stan po S-10 (2026-12-06, zmiana `agent-guardrails`):** PII, ponawianie i model zapasowy są w stosie, ale stos różni się od tabeli wyżej:
-- Kolejność nazw z `refund` i `fallbackModel` (`createSupportMiddlewareStack` w `src/middleware/stack.ts`, test „orders the full stack with refund and fallback” w `tests/unit/middleware/stack.test.ts`): `RunLimitReset`, `PiiRedaction`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, `ToolCallLimitMiddleware[request_refund]`, `HumanInTheLoopMiddleware`, `modelFallbackMiddleware`, `modelRetryMiddleware`, `ModelAttemptReset`, `ToolErrorSanitizer`, `toolRetryMiddleware`. Bez `fallbackModel` nie ma `modelFallbackMiddleware`, bez `refund` nie ma limitu zwrotów i HITL. `createSupportAgent` dokłada `danglingToolCallsMiddleware` na początku i `structuredAnswerRetryMiddleware` na końcu.
+- Kolejność nazw z `refund` i `fallbackModel` (`createSupportMiddlewareStack` w `src/middleware/stack.ts`, test „orders the full stack with refund and fallback” w `tests/unit/middleware/stack.test.ts`): `RunLimitReset`, `PiiRedaction`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`, `ToolCallLimitMiddleware[request_refund]`, `HumanInTheLoopMiddleware`, `modelFallbackMiddleware`, `CircuitBreaker` (od S-11, gdy agent ma `circuit`; test „puts the circuit breaker between the fallback and model retry, so it counts whole calls and an open circuit goes straight to the fallback” w tym samym pliku), `modelRetryMiddleware`, `ModelAttemptReset`, `ToolErrorSanitizer`, `toolRetryMiddleware`. Bez `fallbackModel` nie ma `modelFallbackMiddleware`, bez `refund` nie ma limitu zwrotów i HITL, bez `circuit` nie ma `CircuitBreaker`. `createSupportAgent` dokłada `danglingToolCallsMiddleware` na początku i `structuredAnswerRetryMiddleware` na końcu.
 - Bez `InputGuardrail`, `SummarizationMiddleware`, `DynamicSystemPromptMiddleware` i `TrimMessages`: nie należą do S-10. Długość wiadomości ogranicza `MAX_INPUT_CHARS` w DTO.
 - **PII.** Jedno własne middleware `PiiRedaction` (`src/middleware/pii-redaction.ts`, przegląd `agent-guardrails` F1) zamiast czterech `piiMiddleware`, które gubiły `artifact` i `status` wyniku narzędzia (ustalenie 86). Zakres jak `piiMiddleware` z `applyToInput` i `applyToToolResults`: ostatnia wiadomość pracownika i nowe wyniki narzędzi; odpowiedzi modelu nie przepisuje, bo to gubi `usage_metadata`. Reguły w kolejności: `iban_pl` i NRB (przed kartą, jak w `redactText`) → `[REDACTED_IBAN_PL]`, `email` → `[REDACTED_EMAIL]`, `credit_card` z Luhnem → `****-****-****-1234`, `phone_pl` → `[REDACTED_PHONE_PL]`. Detektory IBAN, NRB i telefonu to stringi `PII_PATTERNS` (`src/observability/redact.ts`, ustalenie 88). PII stoi przed limitami, więc `when` HITL i każde wywołanie modelu widzą zredagowane wiadomości. Middleware przepisuje stan, podmieniając tylko `content`, i kosztuje 1 krok grafu na wywołanie modelu; domyślne `RECURSION_LIMIT=80` zostaje (ustalenie 87).
 - **Ponawianie modelu.** `modelRetryMiddleware` z `MODEL_RETRY` (`src/config/model-retry.ts`: 2 ponowienia, 500 ms, najwyżej 8000 ms, mnożnik 2), `onFailure: "error"` i `retryOn: isRetryableModelError` (ustalenie 89). Przerwany bieg (`AbortError`, `TimeoutError`) nie jest ponawiany ani nie idzie do modelu zapasowego, a `retryAfterMs` dostawcy jest obcięty do `initialDelayMs` (ustalenie 92). Fallback obejmuje retry (ustalenie 1), więc główny model ma 3 próby, a potem model zapasowy też 3. HITL stoi przed fallbackiem, a nie po retry: działa tylko w `wrapToolCall`, więc kolejność względem middleware modelu nie zmienia zachowania.

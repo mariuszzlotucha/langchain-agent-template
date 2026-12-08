@@ -44,6 +44,20 @@ function retryAfterSeconds({ code, details }: AppError): number | undefined {
   return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : undefined;
 }
 
+/**
+ * The open model circuit rejected the request (`CircuitOpenError` of
+ * `src/middleware/circuit-breaker.ts`, matched by name like in `toAppError`, which keeps the
+ * unwrapped error as `cause`).
+ */
+function isCircuitOpen(appError: AppError): boolean {
+  const cause: unknown = appError.cause;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    (cause as { name?: unknown }).name === "CircuitOpenError"
+  );
+}
+
 /** Every error, from Nest or from the core, ends as `{ error: { code, message, requestId } }`. */
 @Catch()
 export class AppExceptionFilter implements ExceptionFilter {
@@ -67,7 +81,15 @@ export class AppExceptionFilter implements ExceptionFilter {
     const appError = toResponseError(exception);
     const requestId = resolveRequestId(req, res);
     const { code, details, httpStatus, message } = appError;
-    if (httpStatus >= 500) {
+    if (isCircuitOpen(appError)) {
+      // The opening is logged once, as a transition (`createCore`). Every request rejected until
+      // the circuit closes is that same known state: one warn line, without the error and stack.
+      this.logger.warn(
+        { code, requestId },
+        "request rejected: model circuit open",
+        AppExceptionFilter.name,
+      );
+    } else if (httpStatus >= 500) {
       this.logger.error(
         { err: exception, code, requestId },
         "request failed",

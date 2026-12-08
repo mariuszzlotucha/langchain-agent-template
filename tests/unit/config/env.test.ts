@@ -124,6 +124,22 @@ describe("loadEnv", () => {
     expect(() => loadEnv({ ...base, RATE_LIMIT_PER_MINUTE: value })).toThrow(message),
   );
 
+  describe("model circuit", () => {
+    it("defaults CIRCUIT_FAILURE_THRESHOLD to 3 and CIRCUIT_OPEN_MS to 30000", () => {
+      // testEnvSource() sets the threshold to 20, so the default needs a source without it.
+      const env = loadEnv({ ...base, CIRCUIT_FAILURE_THRESHOLD: undefined });
+      expect([env.CIRCUIT_FAILURE_THRESHOLD, env.CIRCUIT_OPEN_MS]).toEqual([3, 30000]);
+    });
+
+    it.each([
+      ["CIRCUIT_FAILURE_THRESHOLD", "0", /CIRCUIT_FAILURE_THRESHOLD: must be >= 1/],
+      ["CIRCUIT_FAILURE_THRESHOLD", "21", /CIRCUIT_FAILURE_THRESHOLD: must be <= 20/],
+      ["CIRCUIT_OPEN_MS", "999", /CIRCUIT_OPEN_MS: must be >= 1000/],
+    ])("rejects %s=%s", (name, value, message) =>
+      expect(() => loadEnv({ ...base, [name]: value })).toThrow(message),
+    );
+  });
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),
@@ -403,4 +419,7 @@ describe("buildStartupSummary", () => {
 describe("testEnv", () => {
   it("accepts an explicit undefined override for an optional variable", () =>
     expect(testEnv({ FALLBACK_MODEL: undefined }).FALLBACK_MODEL).toBeUndefined());
+
+  it("sets CIRCUIT_FAILURE_THRESHOLD to 20, so failed model calls of a shared app do not open the circuit", () =>
+    expect(testEnv().CIRCUIT_FAILURE_THRESHOLD).toBe(20));
 });

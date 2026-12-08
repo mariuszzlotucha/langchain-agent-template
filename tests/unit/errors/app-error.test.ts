@@ -8,6 +8,7 @@ import {
   HTTP_STATUS,
   toAppError,
 } from "../../../src/errors/app-error.js";
+import { CircuitOpenError } from "../../../src/middleware/circuit-breaker.js";
 
 const SECRET = "db password=123";
 
@@ -242,6 +243,73 @@ describe("toAppError", () => {
   it("rule 7: reads status from a plain object", () =>
     expect(toAppError({ status: 502 }).code).toBe("UPSTREAM_UNAVAILABLE"));
 
+  it("rule 7: CircuitOpenError gives UPSTREAM_UNAVAILABLE", () => {
+    const original = new CircuitOpenError("x");
+    const result = toAppError(original);
+    expect(result).toMatchObject({
+      code: "UPSTREAM_UNAVAILABLE",
+      httpStatus: 503,
+      message: "Upstream service unavailable",
+    });
+    expect(result.cause).toBe(original);
+  });
+
+  it("rule 2 before rule 7: MiddlewareError wrapping CircuitOpenError", () => {
+    const original = new CircuitOpenError("x");
+    const wrapped = MiddlewareError.wrap(original, "CircuitBreaker");
+    expect(MiddlewareError.isInstance(wrapped)).toBe(true);
+    const result = toAppError(wrapped);
+    expect(result.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(result.cause).toBe(original);
+  });
+
+  it("rule 7: CircuitOpenError matches by name, also on a plain object", () => {
+    expect(toAppError(named("CircuitOpenError")).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(toAppError({ name: "CircuitOpenError" }).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  // OpenRouter's SDK reports the HTTP status as `statusCode`, not `status`.
+  it.each([429, 500, 503])("rule 7: statusCode %i gives UPSTREAM_UNAVAILABLE", (statusCode) =>
+    expect(toAppError(Object.assign(new Error("x"), { statusCode })).code).toBe(
+      "UPSTREAM_UNAVAILABLE",
+    ),
+  );
+
+  it.each([400, 401, 404])("rule 7: statusCode %i gives INTERNAL", (statusCode) =>
+    expect(toAppError(Object.assign(new Error("x"), { statusCode })).code).toBe("INTERNAL"),
+  );
+
+  it("rule 7: status wins over statusCode", () =>
+    expect(toAppError(Object.assign(new Error("x"), { status: 400, statusCode: 503 })).code).toBe(
+      "INTERNAL",
+    ));
+
+  // The OpenAI SDK does not set `name` on its errors: only the class says what failed.
+  it("rule 7: an APIConnectionError class with name Error gives UPSTREAM_UNAVAILABLE", () => {
+    class APIConnectionError extends Error {}
+    const error = new APIConnectionError("Connection error.");
+    expect(error.name).toBe("Error");
+    expect(toAppError(error).code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
+  it("rule 5 before rule 7: an APIConnectionTimeoutError class with name Error gives RUN_TIMEOUT", () => {
+    class APIConnectionTimeoutError extends Error {}
+    expect(toAppError(new APIConnectionTimeoutError("Request timed out.")).code).toBe(
+      "RUN_TIMEOUT",
+    );
+  });
+
+  // undici: a refused connection is `fetch failed`, a connection cut mid-response `terminated`.
+  it.each(["fetch failed", "terminated"])(
+    "rule 7: TypeError '%s' of fetch gives UPSTREAM_UNAVAILABLE",
+    (message) => expect(toAppError(new TypeError(message)).code).toBe("UPSTREAM_UNAVAILABLE"),
+  );
+
+  it("rule 8: any other TypeError stays INTERNAL", () => {
+    expect(toAppError(new TypeError("x is not a function")).code).toBe("INTERNAL");
+    expect(toAppError(new Error("fetch failed")).code).toBe("INTERNAL");
+  });
+
   it.each([["str"], [null], [undefined], [42]])("rule 8: %p gives INTERNAL", (input) => {
     const result = toAppError(input);
     expect(result).toMatchObject({ code: "INTERNAL", httpStatus: 500, message: "Internal error" });
@@ -258,6 +326,7 @@ describe("toAppError", () => {
     ["rule 6", () => named("AbortError")],
     ["rule 7 status", () => withStatus(429)],
     ["rule 7 name", () => named("APIConnectionError")],
+    ["rule 7 circuit", () => named("CircuitOpenError")],
     ["rule 8", () => new Error(SECRET)],
     ["rule 8 string", () => SECRET],
   ])("%s: keeps the original as cause and never leaks its text", (_rule, make) => {

@@ -349,30 +349,30 @@ Bez migracji danych. Dwie nowe zmienne mają wartości domyślne, więc istniej�
 
 #### Automated
 
-- [ ] 1.1 Testy obwodu i błędów przechodzą: `npm test -- tests/unit/middleware/circuit-breaker.test.ts tests/unit/errors`
-- [ ] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Testy obwodu i błędów przechodzą: `npm test -- tests/unit/middleware/circuit-breaker.test.ts tests/unit/errors` — c89f4f5
+- [x] 1.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — c89f4f5
 
 ### Phase 2: Podłączenie do agenta i rdzenia
 
 #### Automated
 
-- [ ] 2.1 Testy stosu, agenta, kompozycji, API, metryk i env przechodzą: `npm test -- tests/unit/middleware tests/graph/support-agent.test.ts tests/unit/composition.test.ts tests/unit/api tests/unit/adapters tests/unit/config`
-- [ ] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Testy stosu, agenta, kompozycji, API, metryk i env przechodzą: `npm test -- tests/unit/middleware tests/graph/support-agent.test.ts tests/unit/composition.test.ts tests/unit/api tests/unit/adapters tests/unit/config` — 8cd22cb
+- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 8cd22cb
 
 #### Manual
 
-- [ ] 2.3 Atrapa dostawcy zwraca 503, `CIRCUIT_FAILURE_THRESHOLD=2`: dwa `POST /v1/chat` dają 503 po 3 trafieniach w atrapę każde; trzecie daje 503 bez nowego trafienia; `/metrics` ma `circuit_breaker_transitions_total{label="primary",to="open"} 1`, a log wpis `model circuit transition`
-- [ ] 2.4 Po `CIRCUIT_OPEN_MS` następne żądanie trafia w atrapę (próba), `/metrics` ma przejście `to="half_open"` i drugie `to="open"`
-- [ ] 2.5 Atrapa wisi, `MODEL_TIMEOUT_MS=1000`: po dwóch żądaniach z `RUN_TIMEOUT` trzecie dostaje od razu 503 `UPSTREAM_UNAVAILABLE`
-- [ ] 2.6 Rozmowa przez SSE przy otwartym obwodzie: `event: error` z `UPSTREAM_UNAVAILABLE`, bez `event: retry`
+- [x] 2.3 Atrapa dostawcy zwraca 503, `CIRCUIT_FAILURE_THRESHOLD=2`: dwa `POST /v1/chat` dają 503 po 3 trafieniach w atrapę każde; trzecie daje 503 bez nowego trafienia; `/metrics` ma `circuit_breaker_transitions_total{label="primary",to="open"} 1`, a log wpis `model circuit transition` — reviews/manual-checks.md
+- [x] 2.4 Po `CIRCUIT_OPEN_MS` następne żądanie trafia w atrapę (próba), `/metrics` ma przejście `to="half_open"` i drugie `to="open"` — reviews/manual-checks.md
+- [x] 2.5 Atrapa wisi, `MODEL_TIMEOUT_MS=1000`: po dwóch żądaniach z `RUN_TIMEOUT` trzecie dostaje od razu 503 `UPSTREAM_UNAVAILABLE` — reviews/manual-checks.md
+- [x] 2.6 Rozmowa przez SSE przy otwartym obwodzie: `event: error` z `UPSTREAM_UNAVAILABLE`, bez `event: retry` — reviews/manual-checks.md
 
 ### Phase 3: Dokumenty
 
 #### Automated
 
-- [ ] 3.1 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 3.2 Dokumenty wymieniają zmienne i plik breakera: `grep -l "CIRCUIT_FAILURE_THRESHOLD" README.md .env.example docs/THREAT-MODEL.md` zwraca trzy pliki
+- [x] 3.1 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test` — 1b95658
+- [x] 3.2 Dokumenty wymieniają zmienne i plik breakera: `grep -l "CIRCUIT_FAILURE_THRESHOLD" README.md .env.example docs/THREAT-MODEL.md` zwraca trzy pliki — 1b95658
 
 #### Manual
 
-- [ ] 3.3 Zadanie 11.10, README i `THREAT-MODEL.md` zgadzają się z kodem po fazie 2: predykat porażki, miejsce w stosie, nazwy testów
+- [x] 3.3 Zadanie 11.10, README i `THREAT-MODEL.md` zgadzają się z kodem po fazie 2: predykat porażki, miejsce w stosie, nazwy testów — reviews/manual-checks.md

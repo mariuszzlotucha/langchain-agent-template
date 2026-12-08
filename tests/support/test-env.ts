@@ -14,6 +14,9 @@ export function testEnvSource(): Record<string, string> {
     API_KEY: "k".repeat(32),
     REDACTION_HMAC_SECRET: "s".repeat(32),
     OPENAI_API_KEY: "sk-test-000",
+    // Test apps share one core per `describe`: with the default 3, failed model calls of earlier
+    // tests would open the model circuit for later ones. Circuit tests set the threshold themselves.
+    CIRCUIT_FAILURE_THRESHOLD: "20",
   };
 }
 

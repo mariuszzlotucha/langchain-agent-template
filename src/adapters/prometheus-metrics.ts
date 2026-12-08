@@ -20,6 +20,7 @@ export const METRIC_NAMES = [
   "retrieval_duration_seconds",
   "structured_output_total",
   "agent_answers_total",
+  "circuit_breaker_transitions_total",
 ] as const;
 
 type MetricName = (typeof METRIC_NAMES)[number];
@@ -42,6 +43,7 @@ export class PrometheusMetrics implements Metrics {
   readonly #retrievalDuration: Histogram<"mode">;
   readonly #structuredOutput: Counter<"agent" | "outcome">;
   readonly #answers: Counter<"agent" | "needs_human">;
+  readonly #circuitTransitions: Counter<"label" | "to">;
 
   constructor() {
     collectDefaultMetrics({ register: this.#registry });
@@ -107,6 +109,11 @@ export class PrometheusMetrics implements Metrics {
       "agent",
       "needs_human",
     ]);
+    this.#circuitTransitions = counter(
+      "circuit_breaker_transitions_total",
+      "State changes of the model circuit breaker by model label and target state",
+      ["label", "to"],
+    );
   }
 
   record(event: MetricEvent): void {
@@ -148,6 +155,9 @@ export class PrometheusMetrics implements Metrics {
         return;
       case "answer":
         this.#answers.inc({ agent: event.agent, needs_human: String(event.needsHuman) });
+        return;
+      case "circuit_transition":
+        this.#circuitTransitions.inc({ label: event.label, to: event.to });
         return;
     }
   }
