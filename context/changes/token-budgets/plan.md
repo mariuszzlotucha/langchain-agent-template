@@ -506,8 +506,8 @@ Kroki 2–4 wymagają klucza dostawcy modelu i Dockera. Wyścigi sprawdza tylko 
 
 #### Manual
 
-- [ ] 4.2 Migracja `007_usage_daily` stosuje się przez `npm run db:setup` na bazie z docker-compose i tabela istnieje
-- [ ] 4.3 Z `RUN_TOKEN_BUDGET=1000` i prawdziwym modelem pytanie do bazy wiedzy kończy się tekstem budżetu, `needsHuman: true`, ostrzeżeniem `RUN_TOKEN_BUDGET`, logiem i licznikiem `budget_exceeded_total{scope="run"}`
-- [ ] 4.4 Po zwykłej turze wiersz `usage_daily` tenanta ma tyle tokenów, ile podaje log `chat reply`
-- [ ] 4.5 Z `TENANT_DAILY_TOKEN_BUDGET` poniżej bieżącego zużycia `POST /v1/chat` i `POST …/messages` dają 429 z `Retry-After`, a decyzja o czekającym zwrocie przechodzi
-- [ ] 4.6 README, etap 5, etap 11 i ustalenia zgadzają się z kodem
+- [x] 4.2 Migracja `007_usage_daily` stosuje się przez `npm run db:setup` na bazie z docker-compose i tabela istnieje — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.3 Z `RUN_TOKEN_BUDGET=1000` i prawdziwym modelem pytanie do bazy wiedzy kończy się tekstem budżetu, `needsHuman: true`, ostrzeżeniem `RUN_TOKEN_BUDGET`, logiem i licznikiem `budget_exceeded_total{scope="run"}` — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.4 Po zwykłej turze wiersz `usage_daily` tenanta ma tyle tokenów, ile podaje log `chat reply` — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.5 Z `TENANT_DAILY_TOKEN_BUDGET` poniżej bieżącego zużycia `POST /v1/chat` i `POST …/messages` dają 429 z `Retry-After`, a decyzja o czekającym zwrocie przechodzi — [manual-checks.md](reviews/manual-checks.md)
+- [x] 4.6 README, etap 5, etap 11 i ustalenia zgadzają się z kodem — [manual-checks.md](reviews/manual-checks.md)
