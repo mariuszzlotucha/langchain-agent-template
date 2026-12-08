@@ -2,14 +2,16 @@ import { AIMessage, HumanMessage, type StandardMessageStructure } from "@langcha
 import { fakeModel } from "@langchain/core/testing";
 import { afterEach, beforeAll, describe, expect, inject, it } from "vitest";
 import { PgThreadLease } from "../../src/adapters/pg-thread-lease.js";
+import { PgUsageLedger } from "../../src/adapters/pg-usage-ledger.js";
 import { streamSupportAgent } from "../../src/agents/support/stream.js";
 import { SUPPORT_ANSWER_TOOL } from "../../src/agents/support/support.schema.js";
-import { type Core, createCore } from "../../src/composition.js";
+import { type Core, type CoreOverrides, createCore } from "../../src/composition.js";
 import type { Env } from "../../src/config/env.js";
 import { setupDatabase } from "../../src/memory/postgres.js";
 import { threadIds } from "../../src/memory/thread-id.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { supportRunVersions } from "../../src/prompts/registry.js";
+import { FixedClock } from "../fakes/fixed-clock.js";
 import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { testEnv } from "../support/test-env.js";
 import { TEST_CONTEXT, TEST_IDENTITY } from "../support/test-identity.js";
@@ -39,6 +41,8 @@ const turn = (core: Core, threadId: string, message: string) =>
       callbacks: core.tracing.callbacks,
       logger: core.logger,
       metrics: new RecordingMetrics(),
+      usageLedger: core.ports.usageLedger,
+      clock: core.ports.clock,
     },
     message,
     {
@@ -55,10 +59,11 @@ describe("createCore with PERSISTENCE=postgres", () => {
   const cores: Core[] = [];
 
   /** A core on the test database; `afterEach` closes it if the test did not. */
-  const newCore = async (model = fakeModel()) => {
+  const newCore = async (model = fakeModel(), overrides: CoreOverrides = {}) => {
     const core = await createCore(env, {
       logger: createLogger({ LOG_LEVEL: "fatal" }),
       models: { agent: model, utility: model, summary: model, fallback: null },
+      ...overrides,
     });
     cores.push(core);
     return core;
@@ -116,6 +121,29 @@ describe("createCore with PERSISTENCE=postgres", () => {
 
     expect([fromA, fromB].filter((handle) => handle !== null)).toHaveLength(1);
     await (fromA ?? fromB)?.release();
+  });
+
+  it("leaves the tokens of a turn in usage_daily for the tenant and the UTC day", async () => {
+    const reply = finalAnswer("Cześć");
+    reply.usage_metadata = { input_tokens: 1_000, output_tokens: 500, total_tokens: 1_500 };
+    const core = await newCore(fakeModel().respond(reply), {
+      clock: new FixedClock(new Date("2026-01-01T23:59:59Z")),
+    });
+    expect(core.ports.usageLedger).toBeInstanceOf(PgUsageLedger);
+
+    await turn(core, threadIds.conversation(TEST_IDENTITY, "usage-1"), "Cześć");
+
+    const { rows } = await (
+      core.persistence.pool as NonNullable<Core["persistence"]["pool"]>
+    ).query<{
+      tenant_id: string;
+      day: string;
+      tokens: string;
+    }>("SELECT tenant_id, day::text AS day, tokens FROM usage_daily");
+    expect(rows).toEqual([
+      { tenant_id: TEST_IDENTITY.tenantId, day: "2026-01-01", tokens: "1500" },
+    ]);
+    expect(await core.ports.usageLedger.get(TEST_IDENTITY.tenantId, "2026-01-01")).toBe(1_500);
   });
 
   it("ends its own pool on close()", async () => {

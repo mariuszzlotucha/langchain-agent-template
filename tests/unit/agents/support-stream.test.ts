@@ -10,6 +10,7 @@ import { fakeModel } from "@langchain/core/testing";
 import { MemorySaver } from "@langchain/langgraph";
 import { describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
+import { InMemoryUsageLedger } from "../../../src/adapters/in-memory-usage-ledger.js";
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { type SupportStreamChunk, streamSupportAgent } from "../../../src/agents/support/stream.js";
 import {
@@ -21,6 +22,7 @@ import { toAppError } from "../../../src/errors/app-error.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import type { ModelPriceTable } from "../../../src/observability/model-prices.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
+import { systemClock } from "../../../src/ports/clock.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
@@ -111,6 +113,8 @@ function setup(
     callbacks: [],
     logger,
     metrics: new RecordingMetrics(),
+    usageLedger: new InMemoryUsageLedger(),
+    clock: systemClock,
   };
 }
 

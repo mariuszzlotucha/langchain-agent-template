@@ -201,6 +201,9 @@ export class ApprovalsService {
       requestId,
       logger,
       metrics: ports.metrics,
+      ledger: ports.usageLedger,
+      tenantId: identity.tenantId,
+      clock: ports.clock,
     });
     const controller = new AbortController();
     const unregister = this.activeRuns.register(controller);

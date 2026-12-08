@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { InMemoryAuditLog } from "../../src/adapters/in-memory-audit-log.js";
 import { InMemoryTicketRepository } from "../../src/adapters/in-memory-ticket-repository.js";
+import { InMemoryUsageLedger } from "../../src/adapters/in-memory-usage-ledger.js";
 import { seedTickets } from "../../src/adapters/seed-tickets.js";
 import { defaultRejectMessage } from "../../src/agents/support/approval-policy.js";
 import { getPendingApprovals } from "../../src/agents/support/approvals.js";
@@ -38,6 +39,7 @@ import {
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { createUsageRecorder } from "../../src/observability/model-usage.js";
+import { systemClock } from "../../src/ports/clock.js";
 import type { ScoredChunk } from "../../src/ports/vector-index.js";
 import { collectTurnSources } from "../../src/retrieval/citations.js";
 import { createMultiQueryTransform } from "../../src/retrieval/query-transforms.js";
@@ -581,6 +583,8 @@ describe("support agent with the knowledge base", () => {
         callbacks: [],
         logger,
         metrics: new RecordingMetrics(),
+        usageLedger: new InMemoryUsageLedger(),
+        clock: systemClock,
       },
       "Ile mam dni na zwrot?",
       {

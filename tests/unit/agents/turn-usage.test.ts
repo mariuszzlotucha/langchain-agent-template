@@ -1,10 +1,12 @@
 import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
 import type { LLMResult } from "@langchain/core/outputs";
 import { describe, expect, it } from "vitest";
+import { InMemoryUsageLedger } from "../../../src/adapters/in-memory-usage-ledger.js";
 import { toTurnUsage } from "../../../src/agents/support/turn-usage.js";
 import { createLogger } from "../../../src/observability/logger.js";
 import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { RunUsageCollector } from "../../../src/observability/run-usage.js";
+import { systemClock } from "../../../src/ports/clock.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 
 /** Collector of one turn with a logger that writes nothing. */
@@ -16,6 +18,9 @@ function collector(): RunUsageCollector {
     requestId: "req-1",
     logger,
     metrics: new RecordingMetrics(),
+    ledger: new InMemoryUsageLedger(),
+    tenantId: "t1",
+    clock: systemClock,
   });
 }
 

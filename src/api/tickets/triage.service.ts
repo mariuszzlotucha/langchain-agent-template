@@ -140,7 +140,8 @@ export class TriageService {
    * The pattern of `ConversationsService`: a lease on the triage thread (`THREAD_BUSY` when it is
    * taken), a run registered in `ActiveRuns`, the `RUN_TIMEOUT_MS` limit, and in `finally` the
    * lease released and one `ticket triage` log. Cost comes from `RunUsageCollector`
-   * (`handleLLMEnd` of every model call through `usage.record`). Every run under the lease records
+   * (`handleLLMEnd` of every model call through `usage.record`), which also adds the tokens to
+   * the tenant's usage ledger. Every run under the lease records
    * `agent_turn` with `agent: "triage"`: `completed` is `final`, `awaiting_input`
    * `approval_required`, `RUN_ABORTED` `aborted`, any other error `error`.
    */
@@ -163,6 +164,9 @@ export class TriageService {
       requestId,
       logger,
       metrics: ports.metrics,
+      ledger: ports.usageLedger,
+      tenantId,
+      clock: ports.clock,
     });
     const controller = new AbortController();
     const unregister = this.activeRuns.register(controller);

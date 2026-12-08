@@ -4,7 +4,9 @@ import type { Logger } from "pino";
 import { runTimeoutError, toAppError } from "../../errors/app-error.js";
 import type { ModelUsage, UsageRecorder } from "../../observability/model-usage.js";
 import { type EstimatedInput, RunUsageCollector } from "../../observability/run-usage.js";
+import type { Clock } from "../../ports/clock.js";
 import type { Metrics, StructuredOutputOutcome } from "../../ports/metrics.js";
+import type { UsageLedger } from "../../ports/usage-ledger.js";
 import type { RunVersions } from "../../prompts/registry.js";
 import type { ToolContext } from "../../tools/tool-context.js";
 import { type FinalAnswer, finalizeSupportAnswer } from "./finalize.js";
@@ -28,12 +30,19 @@ export interface AskSupportAgentDeps {
   logger: Logger;
   /** `core.ports.metrics`: one `model_call` per model call of the turn. */
   metrics: Metrics;
+  /** `core.ports.usageLedger`: gets the tokens of every model call, for the run's tenant. */
+  usageLedger: UsageLedger;
+  /** `core.ports.clock`: the UTC day a model call's tokens are counted in. */
+  clock: Clock;
 }
 
 export interface AskSupportAgentOptions {
   signal: AbortSignal;
   recursionLimit: number;
-  /** Run context; its `requestId` goes to the run metadata and the usage logs. */
+  /**
+   * Run context; its `requestId` goes to the run metadata and the usage logs, its `tenantId` is
+   * the tenant of the usage ledger.
+   */
   context: ToolContext;
 }
 
@@ -65,7 +74,7 @@ export async function askSupportAgent(
   message: string,
   opts: AskSupportAgentOptions,
 ): Promise<SupportTurn> {
-  const { requestId } = opts.context;
+  const { requestId, tenantId } = opts.context;
   const collector = new RunUsageCollector({
     usage: deps.usage,
     spec: deps.spec,
@@ -73,6 +82,9 @@ export async function askSupportAgent(
     requestId,
     logger: deps.logger,
     metrics: deps.metrics,
+    ledger: deps.usageLedger,
+    tenantId,
+    clock: deps.clock,
   });
   let state: Awaited<ReturnType<SupportAgent["invoke"]>>;
   try {

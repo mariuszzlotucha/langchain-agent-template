@@ -12,6 +12,7 @@ const ALL = [
   "004_tickets_refunds",
   "005_audit_events",
   "006_rate_limits",
+  "007_usage_daily",
 ];
 
 async function embeddingTypmod(pool: pg.Pool): Promise<number | undefined> {
@@ -142,6 +143,24 @@ describe("runMigrations", () => {
     const once = rows.find((row) => row.indexname === "audit_events_triage_escalated_once");
     expect(once?.indexdef).toContain("UNIQUE");
     expect(once?.indexdef).toContain("WHERE (type = 'triage.escalated'::text)");
+  });
+
+  it("007 creates usage_daily with a bigint counter per tenant and day", async () => {
+    await runMigrations(pool, { embeddingDimensions: EMBEDDING_DIMENSIONS });
+
+    const columns = await pool.query<{ column_name: string; data_type: string }>(
+      `SELECT column_name, data_type FROM information_schema.columns
+       WHERE table_name = 'usage_daily' ORDER BY ordinal_position`,
+    );
+    expect(columns.rows).toEqual([
+      { column_name: "tenant_id", data_type: "text" },
+      { column_name: "day", data_type: "date" },
+      { column_name: "tokens", data_type: "bigint" },
+    ]);
+    const { rows } = await pool.query<{ indexdef: string }>(
+      "SELECT indexdef FROM pg_indexes WHERE tablename = 'usage_daily' AND indexname = 'usage_daily_pkey'",
+    );
+    expect(rows[0]?.indexdef).toContain("(tenant_id, day)");
   });
 
   it("applies each migration once when two runs race", async () => {

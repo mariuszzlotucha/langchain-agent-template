@@ -476,18 +476,18 @@ Kroki 2–4 wymagają klucza dostawcy modelu i Dockera. Wyścigi sprawdza tylko 
 
 #### Automated
 
-- [x] 1.1 Nowe i zmienione testy fazy przechodzą: `npm test`
-- [x] 1.2 Typy są poprawne: `npm run typecheck`
-- [x] 1.3 Lint przechodzi: `npm run lint`
+- [x] 1.1 Nowe i zmienione testy fazy przechodzą: `npm test` — 37e1710
+- [x] 1.2 Typy są poprawne: `npm run typecheck` — 37e1710
+- [x] 1.3 Lint przechodzi: `npm run lint` — 37e1710
 
 ### Phase 2: Dzienne zużycie tenanta
 
 #### Automated
 
-- [ ] 2.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
-- [ ] 2.2 Testy na Postgresie przechodzą, w tym kontrakt `PgUsageLedger` i migracja `007_usage_daily`: `npm run test:integration`
-- [ ] 2.3 Typy są poprawne: `npm run typecheck`
-- [ ] 2.4 Lint przechodzi: `npm run lint`
+- [x] 2.1 Nowe i zmienione testy jednostkowe przechodzą: `npm test`
+- [x] 2.2 Testy na Postgresie przechodzą, w tym kontrakt `PgUsageLedger` i migracja `007_usage_daily`: `npm run test:integration`
+- [x] 2.3 Typy są poprawne: `npm run typecheck`
+- [x] 2.4 Lint przechodzi: `npm run lint`
 
 ### Phase 3: Odmowa po przekroczeniu dziennego budżetu
 
