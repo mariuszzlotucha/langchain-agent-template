@@ -58,7 +58,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | done |
 | S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | done |
 | S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | done |
-| S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | in-progress |
+| S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | done        |
 | S-15 | heading-chunks-and-hybrid   | pracownik znajduje fragment po nazwie własnej albo kodzie błędu                      | S-13, S-14, S-22 | MS-14    | proposed |
 | S-17 | prompt-leak-guard           | prośba o prompt systemowy nie ujawnia promptu ani canary                             | S-05, S-13, S-14, S-22 | MS-15    | proposed |
 | S-16 | rerank-with-fallback        | pracownik dostaje trafniejsze źródła, a awaria rerankera nie psuje odpowiedzi        | S-15 | MS-14    | proposed |
@@ -183,7 +183,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Unknowns:**
   - Wartości budżetów (T16: wartości startowe jako ostrzeżenia, progi z danych po 2 tygodniach ruchu). — Owner: PM i osoba od kosztów. Block: no.
 - **Risk:** dzienny budżet tenanta to licznik współdzielony przez instancje, jak limit żądań z S-10; bez Postgresa liczy tylko jedna instancja.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-15: Podział po nagłówkach i wyszukiwanie hybrydowe
 
@@ -450,3 +450,4 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **S-14: zespół widzi `promptVersion` i `indexVersion` w metadanych każdego biegu w LangSmith.** — Archived 2026-12-07 → `context/archive/2026-12-07-prompt-versions/`. Lesson: —.
 - **S-27: zespół otwiera graf agenta i graf triage w LangGraph Studio i przechodzi bieg krok po kroku.** — Archived 2026-12-08 → `context/archive/2026-12-07-langgraph-studio/`. Lesson: —.
 - **S-11: pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE` (albo odpowiedź modelu zapasowego), a model nie jest wołany, dopóki breaker jest otwarty.** — Archived 2026-12-08 → `context/archive/2026-12-08-model-circuit-breaker/`. Lesson: —.
+- **S-12: bieg kończy się czytelnym błędem po przekroczeniu budżetu tokenów, a tenant po przekroczeniu dziennego budżetu dostaje odmowę.** — Archived 2026-12-08 → `context/archive/2026-12-08-token-budgets/`. Lesson: —.
