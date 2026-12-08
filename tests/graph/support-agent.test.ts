@@ -1665,6 +1665,7 @@ describe("support agent with the run token budget", () => {
     expect(onExceeded).toHaveBeenCalledTimes(1);
     // The agent overwrites `name` of the returned message; the marker in additional_kwargs stays.
     const last = result.messages.at(-1);
+    expect(last?.name).toBe("support");
     expect(last === undefined ? undefined : runBudgetReason(last)).toBe("turn");
   });
 

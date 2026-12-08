@@ -45,6 +45,23 @@ const pingReply = (tokens: number | undefined) => {
   });
 };
 
+/**
+ * A reply that calls `ping` with 100 output tokens and input tokens a provider should never send:
+ * a missing field, NaN, Infinity or a negative number.
+ */
+const brokenInputReply = (inputTokens: number | undefined) => {
+  callId += 1;
+  return new AIMessage<StandardMessageStructure>({
+    content: "",
+    tool_calls: [{ name: "ping", args: {}, id: `p${callId}`, type: "tool_call" }],
+    usage_metadata: { input_tokens: inputTokens, output_tokens: 100, total_tokens: 100 } as {
+      input_tokens: number;
+      output_tokens: number;
+      total_tokens: number;
+    },
+  });
+};
+
 /** A model reply with text only: it ends the run. */
 const textReply = (text: string, tokens = 600) =>
   new AIMessage<StandardMessageStructure>({
@@ -140,6 +157,40 @@ describe("runTokenBudgetMiddleware", () => {
     const result = await run();
 
     expect([result.messages.at(-1)?.text, model.callCount]).toEqual(["odpowiedź", 4]);
+  });
+
+  it.each([
+    ["a missing field", undefined],
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+  ])(
+    "counts input tokens that are %s as 0 instead of stopping the turn",
+    async (_name, inputTokens) => {
+      const model = fakeModel()
+        .respond(brokenInputReply(inputTokens))
+        .respond(pingReply(600))
+        .respond(textReply("odpowiedź"));
+      const { run } = setup(model);
+
+      const result = await run();
+
+      expect([result.messages.at(-1)?.text, model.callCount]).toEqual(["odpowiedź", 3]);
+    },
+  );
+
+  it("counts negative input tokens as 0, so they do not hide the tokens of later replies", async () => {
+    const onExceeded = vi.fn();
+    const model = fakeModel()
+      .respond(brokenInputReply(-5000))
+      .respond(pingReply(600))
+      .respond(pingReply(600))
+      .respond(textReply("nie powinno paść"));
+    const { run } = setup(model, { onExceeded });
+
+    const result = await run();
+
+    expect([result.messages.at(-1)?.text, model.callCount]).toEqual([RUN_BUDGET_ANSWER_TEXT, 3]);
+    expect(onExceeded).toHaveBeenCalledWith(expect.objectContaining({ usedTokens: 1300 }));
   });
 
   it("calls onExceeded once with the run's requestId and tenantId, the tokens used and the model calls", async () => {

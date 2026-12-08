@@ -512,6 +512,22 @@ describe("RunUsageCollector", () => {
       expect(adds).toEqual([]);
     });
 
+    it.each([
+      ["NaN", Number.NaN],
+      ["Infinity", Number.POSITIVE_INFINITY],
+      ["a negative number", -5],
+    ])(
+      "writes nothing when the input tokens are %s: the day's counter stays a number",
+      async (_name, input) => {
+        const { ledger, adds } = recordingLedger();
+        const { collector } = setup("openai:m", null, new RecordingMetrics(), ledger);
+
+        await collector.handleLLMEnd(llmResult({ input, output: 20 }), "run-1");
+
+        expect(adds).toEqual([]);
+      },
+    );
+
     it("logs one warning without the stack when the ledger fails, and keeps the totals and the call", async () => {
       const { ledger } = recordingLedger(async () => {
         throw new Error("usage_daily is gone for jan@example.com");

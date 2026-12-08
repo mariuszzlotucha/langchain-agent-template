@@ -213,13 +213,20 @@ describe("daily token budget of a tenant in the API (TENANT_DAILY_TOKEN_BUDGET=1
       expect(budgetEvents()).toHaveLength(1);
     });
 
-    it("keeps the 429 when the metrics sink fails", async () => {
+    it("keeps the 429 when the metrics sink fails and logs one warn with the requestId", async () => {
       await start({ metrics: new BudgetEventFailingMetrics() });
       await ledger.add("t1", DAY, 100);
 
-      await expectBudgetExceeded(await chat());
+      const res = await chat();
+      await expectBudgetExceeded(res);
 
       expect(budgetLogs()).toHaveLength(1);
+      const failures = lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((entry) => entry.msg === "tenant budget metric failed");
+      expect(failures).toHaveLength(1);
+      expect(failures[0]).toMatchObject({ level: 40, requestId: res.headers.get("x-request-id") });
+      expect(failures[0]).not.toHaveProperty("stack");
     });
   });
 

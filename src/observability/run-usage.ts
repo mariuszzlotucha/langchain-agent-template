@@ -195,11 +195,14 @@ export class RunUsageCollector extends BaseCallbackHandler {
 
   /**
    * Adds the input and output tokens of one call to the tenant's UTC day and waits for the write.
-   * No usage or 0 tokens: no write. A failing ledger is logged on `warn` without the stack and
-   * never fails the model call.
+   * No usage, 0 tokens or a count that is not a finite, non-negative number: no write. A failing
+   * ledger is logged on `warn` without the stack and never fails the model call.
    */
   async #addToLedger(usage: ModelUsage | null): Promise<void> {
     if (usage === null) return;
+    // A count that is NaN, infinite or negative would poison the day's counter: the in-memory
+    // ledger would hold NaN and the tenant budget guard would refuse the tenant until midnight.
+    if (!isTokenCount(usage.inputTokens) || !isTokenCount(usage.outputTokens)) return;
     const tokens = usage.inputTokens + usage.outputTokens;
     if (tokens <= 0) return;
     const { ledger, tenantId, clock } = this.#deps;
@@ -368,4 +371,9 @@ function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
     outputTokens: a.outputTokens + b.outputTokens,
     cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
   };
+}
+
+/** True for a token count a ledger can add: a finite number that is not negative. */
+function isTokenCount(tokens: number): boolean {
+  return Number.isFinite(tokens) && tokens >= 0;
 }

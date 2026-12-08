@@ -113,5 +113,14 @@ function turnReplies(messages: readonly BaseMessage[]): ModelReply[] {
 
 function tokensOf(reply: ModelReply): number {
   const usage = reply.usage_metadata;
-  return usage === undefined ? 0 : usage.input_tokens + usage.output_tokens;
+  return usage === undefined ? 0 : countOf(usage.input_tokens) + countOf(usage.output_tokens);
+}
+
+/**
+ * A token count a provider sent, or 0 when it is not a count: a missing field, NaN, Infinity or a
+ * negative number. NaN would fail the `<` check and stop every turn; a negative number would hide
+ * the tokens of later replies.
+ */
+function countOf(tokens: number | undefined): number {
+  return typeof tokens === "number" && Number.isFinite(tokens) && tokens > 0 ? tokens : 0;
 }

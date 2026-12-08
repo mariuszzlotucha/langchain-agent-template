@@ -13,12 +13,15 @@ src/
   domain/identity.ts             Identity, ROLES, hasRole
   domain/ticket.ts               Ticket, Refund, remainingRefundableMinor, applyRefund
   domain/refund-policy.ts        RefundPolicy, evaluateRefund, requiresHumanApproval
+  domain/usage-day.ts            utcDay, secondsUntilNextUtcDay (S-12)
   ports/*.ts                     TicketRepository, AuditLog, Clock, PreferencesRepository,
-                                 VectorIndex, Retriever, ThreadLease, IdempotencyStore, RateLimiter
+                                 VectorIndex, Retriever, ThreadLease, IdempotencyStore, RateLimiter,
+                                 UsageLedger (S-12)
   adapters/in-memory-ticket-repository.ts, seed-tickets.ts, system-clock.ts,
            logger-audit-log.ts, store-preferences-repository.ts,
            pg-vector-index.ts, pg-thread-lease.ts, pg-idempotency-store.ts,
-           in-memory-rate-limiter.ts, pg-rate-limiter.ts
+           in-memory-rate-limiter.ts, pg-rate-limiter.ts,
+           in-memory-usage-ledger.ts, pg-usage-ledger.ts
   models/create-chat-model.ts, create-embeddings.ts
   observability/redact.ts, langsmith.ts, logger.ts
   memory/thread-id.ts, postgres.ts, migrations.ts
@@ -27,7 +30,7 @@ src/
   workflows/refund.workflow.ts   Functional API nad domain/
   tools/tool-context.ts, tool-names.ts, *.tool.ts (4 narzędzia)
   middleware/guardrails.ts, trim-messages.ts, stack.ts, model-attempt-reset.ts, pii-redaction.ts,
-             circuit-breaker.ts
+             circuit-breaker.ts, run-token-budget.ts
   agents/support/support.prompt.ts, support.schema.ts, support.tools.ts, support.agent.ts,
                  approval-policy.ts, run-config.ts, approvals.ts, finalize.ts, transcript.ts
   graphs/time-travel.ts
@@ -36,6 +39,7 @@ src/
   api/common/auth/{api-key-identity.guard,current-identity.decorator,assert-role}.ts
   api/common/idempotency/idempotency.interceptor.ts
   api/common/rate-limit/rate-limit.guard.ts
+  api/common/budget/tenant-budget.guard.ts
   api/common/filters/app-exception.filter.ts
   api/common/pipes/zod-validation.pipe.ts
   api/common/sse/sse-writer.ts
@@ -57,6 +61,10 @@ tests/
              support/contracts/rate-limiter.contract.ts, unit/middleware/pii-redaction.test.ts,
              unit/adapters/pg-rate-limiter.test.ts
              S-11: unit/middleware/circuit-breaker.test.ts, unit/models/provider-failures.test.ts
+             S-12: unit/middleware/run-token-budget.test.ts, unit/domain/usage-day.test.ts,
+             unit/adapters/in-memory-usage-ledger.test.ts, integration/pg-usage-ledger.test.ts,
+             support/contracts/usage-ledger.contract.ts, unit/api/run-budget.test.ts,
+             unit/api/usage-ledger.test.ts, unit/api/tenant-budget.test.ts
 evals/       datasets/support-qa.jsonl, fixtures/kb/*.md, evaluators/*.ts, target.ts,
              thresholds.ts, check-thresholds.ts, run-evals.ts
 scripts/     db-setup.ts, ingest.ts, sync-dataset.ts, time-travel.ts
