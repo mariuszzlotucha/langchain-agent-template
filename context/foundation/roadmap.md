@@ -58,7 +58,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | done |
 | S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | done |
 | S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | done |
-| S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | proposed |
+| S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | planning |
 | S-15 | heading-chunks-and-hybrid   | pracownik znajduje fragment po nazwie własnej albo kodzie błędu                      | S-13, S-14, S-22 | MS-14    | proposed |
 | S-17 | prompt-leak-guard           | prośba o prompt systemowy nie ujawnia promptu ani canary                             | S-05, S-13, S-14, S-22 | MS-15    | proposed |
 | S-16 | rerank-with-fallback        | pracownik dostaje trafniejsze źródła, a awaria rerankera nie psuje odpowiedzi        | S-15 | MS-14    | proposed |
@@ -183,7 +183,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Unknowns:**
   - Wartości budżetów (T16: wartości startowe jako ostrzeżenia, progi z danych po 2 tygodniach ruchu). — Owner: PM i osoba od kosztów. Block: no.
 - **Risk:** dzienny budżet tenanta to licznik współdzielony przez instancje, jak limit żądań z S-10; bez Postgresa liczy tylko jedna instancja.
-- **Status:** proposed
+- **Status:** planning
 
 ### S-15: Podział po nagłówkach i wyszukiwanie hybrydowe
 
