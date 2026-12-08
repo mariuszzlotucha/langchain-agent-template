@@ -116,6 +116,54 @@ describe("createSupportMiddlewareStack", () => {
     expect(names({ refund, fallbackModel: fakeModel() })).not.toContain("CircuitBreaker");
   });
 
+  describe("run token budget", () => {
+    const runTokenBudget = { maxTokens: 60_000 };
+
+    it("puts the budget after HITL and right before the fallback in the full stack, so a stop is never retried, sent to the fallback or counted by the circuit", () =>
+      expect(
+        names({ refund, fallbackModel: fakeModel(), breaker: breaker(), runTokenBudget }),
+      ).toEqual([
+        "RunLimitReset",
+        "PiiRedaction",
+        "ModelCallLimitMiddleware",
+        "ToolCallLimitMiddleware",
+        "ToolCallLimitMiddleware[request_refund]",
+        "HumanInTheLoopMiddleware",
+        "RunTokenBudget",
+        "modelFallbackMiddleware",
+        "CircuitBreaker",
+        "modelRetryMiddleware",
+        "ModelAttemptReset",
+        "ToolErrorSanitizer",
+        "toolRetryMiddleware",
+      ]));
+
+    it("puts the budget after the tool limit and right before model retry without refund, fallback and breaker", () =>
+      expect(names({ runTokenBudget })).toEqual([
+        "RunLimitReset",
+        "PiiRedaction",
+        "ModelCallLimitMiddleware",
+        "ToolCallLimitMiddleware",
+        "RunTokenBudget",
+        "modelRetryMiddleware",
+        "ModelAttemptReset",
+        "ToolErrorSanitizer",
+        "toolRetryMiddleware",
+      ]));
+
+    it("puts the budget right before the circuit breaker without a fallback", () => {
+      const stack = names({ breaker: breaker(), runTokenBudget });
+      expect(stack.indexOf("RunTokenBudget")).toBe(stack.indexOf("CircuitBreaker") - 1);
+    });
+
+    it("has no budget without runTokenBudget", () => {
+      expect(names({})).not.toContain("RunTokenBudget");
+      expect(names({ refund, fallbackModel: fakeModel(), breaker: breaker() })).not.toContain(
+        "RunTokenBudget",
+      );
+    });
+  });
+
   it("has the default limits from task 5.3", () =>
     expect(SUPPORT_LIMITS).toEqual({
       modelRunLimit: 8,

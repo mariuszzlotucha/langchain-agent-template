@@ -3,6 +3,7 @@ import type { BaseCheckpointSaver } from "@langchain/langgraph";
 import { type AnyAgentMiddleware, createAgent, toolStrategy } from "langchain";
 import type { Circuit } from "../../middleware/circuit-breaker.js";
 import { danglingToolCallsMiddleware } from "../../middleware/dangling-tool-calls.js";
+import type { OnRunBudgetExceeded } from "../../middleware/run-token-budget.js";
 import {
   createSupportMiddlewareStack,
   type RetryDelays,
@@ -44,6 +45,12 @@ export interface SupportAgentDeps {
    * gives the same circuit to both of its agents. Unset: the stack has no breaker.
    */
   circuit?: Circuit | undefined;
+  /**
+   * Tokens the model replies of one turn may use (`RUN_TOKEN_BUDGET`); the next model call is
+   * replaced by a fixed text, which `finalizeSupportAnswer` gives with `needsHuman`. `onExceeded`
+   * gets each stop. Unset: the stack has no budget.
+   */
+  runTokenBudget?: { maxTokens: number; onExceeded?: OnRunBudgetExceeded | undefined } | undefined;
 }
 
 /** The core builds it once; tests pass their own model and checkpointer. */
@@ -58,6 +65,7 @@ export function createSupportAgent(deps: SupportAgentDeps) {
       onToolError: deps.onToolError,
       fallbackModel: deps.fallbackModel,
       retryDelays: deps.retryDelays,
+      runTokenBudget: deps.runTokenBudget,
       breaker:
         deps.circuit === undefined
           ? undefined

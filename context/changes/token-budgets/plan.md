@@ -476,9 +476,9 @@ Kroki 2–4 wymagają klucza dostawcy modelu i Dockera. Wyścigi sprawdza tylko 
 
 #### Automated
 
-- [ ] 1.1 Nowe i zmienione testy fazy przechodzą: `npm test`
-- [ ] 1.2 Typy są poprawne: `npm run typecheck`
-- [ ] 1.3 Lint przechodzi: `npm run lint`
+- [x] 1.1 Nowe i zmienione testy fazy przechodzą: `npm test`
+- [x] 1.2 Typy są poprawne: `npm run typecheck`
+- [x] 1.3 Lint przechodzi: `npm run lint`
 
 ### Phase 2: Dzienne zużycie tenanta
 

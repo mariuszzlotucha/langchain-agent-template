@@ -5,6 +5,7 @@ import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket
 import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { defaultRejectMessage } from "../../../src/agents/support/approval-policy.js";
 import { EXPIRED_REJECT_MESSAGE } from "../../../src/agents/support/approval-ttl.js";
+import { RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT } from "../../../src/agents/support/finalize.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import type { CoreOverrides } from "../../../src/composition.js";
 import { ROLES } from "../../../src/domain/identity.js";
@@ -285,6 +286,46 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       { role: "user", text: REFUND_MESSAGE },
       { role: "assistant", text: "Zwrot został wykonany." },
     ]);
+  });
+
+  it("makes the approved refund and answers that it was made, without the model, when the proposal used the run token budget", async () => {
+    await start();
+    // One model call over RUN_TOKEN_BUDGET: the turn of the decision has no tokens left.
+    const overBudget = app.core.env.RUN_TOKEN_BUDGET + 1;
+    model.respond(
+      new AIMessage<StandardMessageStructure>({
+        content: "",
+        tool_calls: [{ ...refundCall(25000), type: "tool_call" }],
+        usage_metadata: {
+          input_tokens: overBudget - 10,
+          output_tokens: 10,
+          total_tokens: overBudget,
+        },
+      }),
+    );
+    const proposed = parseSse(await (await send(REFUND_MESSAGE)).text());
+    const required = proposed.find((event) => event.event === "approval_required");
+    const { interruptId } = (required?.data ?? {}) as { interruptId: string };
+    const calls = model.callCount;
+
+    const res = await decide(interruptId, { type: "approve" }, "key-budget-1");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      status: "completed",
+      final: {
+        answer: RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT,
+        citations: [],
+        needsHuman: true,
+        warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
+      },
+      usage: expect.objectContaining({ modelCalls: 0 }),
+    });
+    expect(await refunds()).toEqual([
+      expect.objectContaining({ id: REFUND_ID, amountMinor: 25000, approvedBy: "human" }),
+    ]);
+    expect(model.callCount).toBe(calls);
+    expect(await pendingApprovals()).toEqual([]);
   });
 
   it("sends the support run versions with the conversation turn and with the resumed run", async () => {

@@ -145,6 +145,9 @@ export const envSchema = z
     ),
     // Denominator of `contextUsedPercent` in the turn usage; nothing enforces it.
     CONTEXT_BUDGET_TOKENS: variable(int(1000, 1000000).default(12000)),
+    // Input and output tokens the agent's model replies of one turn may use. At or over it the
+    // agent calls the model no more and the turn ends with a fixed text and needsHuman.
+    RUN_TOKEN_BUDGET: variable(int(1000, 1000000).default(60000)),
     // Refund amounts go to `integer` columns (migration 004): above PG_INT_MAX the INSERT overflows.
     REFUND_AUTO_APPROVE_LIMIT_MINOR: variable(int(0, PG_INT_MAX).default(10000)),
     REFUND_MAX_AMOUNT_MINOR: variable(int(1, PG_INT_MAX).default(100000)),

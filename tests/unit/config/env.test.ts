@@ -140,6 +140,23 @@ describe("loadEnv", () => {
     );
   });
 
+  describe("run token budget", () => {
+    it("defaults RUN_TOKEN_BUDGET to 60000", () =>
+      expect(loadEnv(base).RUN_TOKEN_BUDGET).toBe(60000));
+
+    it.each(["1000", "1000000"])("accepts RUN_TOKEN_BUDGET=%s", (value) =>
+      expect(loadEnv({ ...base, RUN_TOKEN_BUDGET: value }).RUN_TOKEN_BUDGET).toBe(Number(value)),
+    );
+
+    it.each([
+      ["999", /RUN_TOKEN_BUDGET: must be >= 1000/],
+      ["1000001", /RUN_TOKEN_BUDGET: must be <= 1000000/],
+      ["1000.5", /RUN_TOKEN_BUDGET: must be an integer/],
+    ])("rejects RUN_TOKEN_BUDGET=%s", (value, message) =>
+      expect(() => loadEnv({ ...base, RUN_TOKEN_BUDGET: value })).toThrow(message),
+    );
+  });
+
   it("rejects auto-approve limit above max", () =>
     expect(() =>
       loadEnv({ ...base, REFUND_AUTO_APPROVE_LIMIT_MINOR: "5", REFUND_MAX_AMOUNT_MINOR: "4" }),

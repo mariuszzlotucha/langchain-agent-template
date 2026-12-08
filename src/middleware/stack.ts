@@ -30,6 +30,7 @@ import { type Circuit, type CircuitLabel, circuitBreakerMiddleware } from "./cir
 import { modelAttemptResetMiddleware } from "./model-attempt-reset.js";
 import { piiRedactionMiddleware } from "./pii-redaction.js";
 import { runLimitResetMiddleware } from "./run-limit-reset.js";
+import { type OnRunBudgetExceeded, runTokenBudgetMiddleware } from "./run-token-budget.js";
 import { type OnToolError, toolErrorSanitizerMiddleware } from "./tool-error-sanitizer.js";
 
 export const SUPPORT_LIMITS = {
@@ -165,12 +166,13 @@ function circuitLabels(
 }
 
 /**
- * Middleware of the support agent, in order. With `refund`, `fallbackModel` and `breaker`:
- * `RunLimitReset`, `PiiRedaction`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`,
- * `ToolCallLimitMiddleware[request_refund]`, `HumanInTheLoopMiddleware`, `modelFallbackMiddleware`,
- * `CircuitBreaker`, `modelRetryMiddleware`, `ModelAttemptReset`, `ToolErrorSanitizer`,
- * `toolRetryMiddleware`. Without `fallbackModel` there is no `modelFallbackMiddleware`; without
- * `refund` no refund limit and no HITL; without `breaker` no `CircuitBreaker`. `RunLimitReset` goes
+ * Middleware of the support agent, in order. With `refund`, `runTokenBudget`, `fallbackModel` and
+ * `breaker`: `RunLimitReset`, `PiiRedaction`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`,
+ * `ToolCallLimitMiddleware[request_refund]`, `HumanInTheLoopMiddleware`, `RunTokenBudget`,
+ * `modelFallbackMiddleware`, `CircuitBreaker`, `modelRetryMiddleware`, `ModelAttemptReset`,
+ * `ToolErrorSanitizer`, `toolRetryMiddleware`. Without `fallbackModel` there is no
+ * `modelFallbackMiddleware`; without `refund` no refund limit and no HITL; without `breaker` no
+ * `CircuitBreaker`; without `runTokenBudget` no `RunTokenBudget`. `RunLimitReset` goes
  * first (task 11.1). PII redaction comes next, before the limits, so the refund approval (`when`
  * of HITL) and every model call see the redacted messages: an amount the phone rule hides is no
  * longer an amount the employee ordered, so the refund waits for a human. `PiiRedaction` adds one
@@ -188,6 +190,14 @@ function circuitLabels(
  * model's circuit is an error the fallback catches, so the call goes straight to the fallback
  * model. The circuit is keyed by the model instance of the request: the fallback model has a
  * circuit of its own, labelled `fallback`, and the main model's is labelled `primary`.
+ *
+ * `RunTokenBudget` (task 11.11) is the first middleware with `wrapModelCall`, so the outermost:
+ * after HITL (or the tool limit without `refund`) and right before the fallback (or the circuit
+ * breaker or retry when those are missing). Over the budget it returns a message instead of
+ * calling the model, and that stop must not pass through retry, the fallback model or the circuit:
+ * inside them it would be retried, answered by the fallback model or counted as a model result.
+ * The returned message still passes `afterModel` of `ModelCallLimitMiddleware`, so it counts as a
+ * model call of the run and of the thread.
  *
  * With `refund`, the refund limit (`ToolCallLimitMiddleware[request_refund]`) and HITL come after
  * the general tool limit. The limits act in `afterModel` and HITL in `per_call` mode only in
@@ -212,6 +222,11 @@ export function createSupportMiddlewareStack(deps: {
    * The caller owns the circuit, so several agents can share one. Unset: no breaker.
    */
   breaker?: { circuit: Circuit; primaryModel: BaseChatModel } | undefined;
+  /**
+   * Tokens the model replies of one turn may use before the turn ends with a fixed text, and the
+   * hook that gets each stop. Unset: no budget.
+   */
+  runTokenBudget?: { maxTokens: number; onExceeded?: OnRunBudgetExceeded | undefined } | undefined;
 }): readonly AnyAgentMiddleware[] {
   const limits: SupportLimits = { ...SUPPORT_LIMITS, ...deps.limits };
   const delays: RetryDelays = deps.retryDelays ?? {
@@ -281,6 +296,7 @@ export function createSupportMiddlewareStack(deps: {
           toolCallLimitMiddleware(refundLimits as ToolCallLimitConfig),
           refundApprovalMiddleware(deps.refund),
         ]),
+    ...(deps.runTokenBudget === undefined ? [] : [runTokenBudgetMiddleware(deps.runTokenBudget)]),
     ...(deps.fallbackModel == null ? [] : [modelFallbackMiddleware(deps.fallbackModel)]),
     ...(deps.breaker === undefined
       ? []

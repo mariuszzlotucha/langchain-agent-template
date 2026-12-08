@@ -6,12 +6,18 @@ import {
   finalizeSupportAnswer,
   PENDING_REFUND_CLAIM_REGEX,
   REFUND_CLAIM_REGEX,
+  RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT,
   TOOL_LIMIT_ANSWER_TEXT,
 } from "../../../src/agents/support/finalize.js";
 import {
   SUPPORT_ANSWER_MAX_CHARS,
   SupportAnswerSchema,
 } from "../../../src/agents/support/support.schema.js";
+import {
+  RUN_BUDGET_ANSWER_TEXT,
+  RUN_TOKEN_BUDGET_SOURCE,
+  THREAD_TOO_LONG_ANSWER_TEXT,
+} from "../../../src/middleware/run-token-budget.js";
 import type { SourceRef } from "../../../src/tools/search-knowledge-base.tool.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 
@@ -649,6 +655,147 @@ describe("finalizeSupportAnswer: pending refund claim after a rejection", () => 
   ])("PENDING_REFUND_CLAIM_REGEX on %s is %s", (text, claims) =>
     expect(PENDING_REFUND_CLAIM_REGEX.test(text)).toBe(claims),
   );
+});
+
+describe("finalizeSupportAnswer: run token budget (task 11.11)", () => {
+  /** The message `RunTokenBudget` returns instead of a model call. */
+  const budgetMessage = (reason: "turn" | "thread") =>
+    new AIMessage({
+      content: reason === "turn" ? RUN_BUDGET_ANSWER_TEXT : THREAD_TOO_LONG_ANSWER_TEXT,
+      additional_kwargs: { lc_source: RUN_TOKEN_BUDGET_SOURCE, budget_reason: reason },
+    });
+  const ticketResult = (id: string) =>
+    new ToolMessage({ content: "{}", tool_call_id: id, name: TOOL_NAMES.getTicket });
+  const budgetWarnings = ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"];
+
+  it("gives the budget text with needsHuman and RUN_TOKEN_BUDGET for a turn the budget stopped", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Status T-1001?"),
+          ticketCall("c1"),
+          ticketResult("c1"),
+          ticketCall("c2"),
+          ticketResult("c2"),
+          budgetMessage("turn"),
+        ],
+      }),
+    ).toEqual({
+      answer: RUN_BUDGET_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: budgetWarnings,
+    }));
+
+  it("gives the long-thread text when the first model call of the turn used the budget", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Status T-1001?"),
+          ticketCall("c1"),
+          ticketResult("c1"),
+          budgetMessage("thread"),
+        ],
+      }),
+    ).toEqual({
+      answer: THREAD_TOO_LONG_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: budgetWarnings,
+    }));
+
+  it.each([["turn" as const], ["thread" as const]])(
+    "says the refund was made when the %s budget stops a turn with REFUND_EXECUTED, without UNBACKED_REFUND_CLAIM",
+    (reason) =>
+      expect(
+        finalizeSupportAnswer({
+          messages: [
+            new HumanMessage("Zwróć 250 zł dla T-1001"),
+            refundCall("r1"),
+            refundResult("r1", "REFUND_EXECUTED remaining=0"),
+            budgetMessage(reason),
+          ],
+        }),
+      ).toEqual({
+        answer: RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT,
+        citations: [],
+        needsHuman: true,
+        warnings: budgetWarnings,
+      }),
+  );
+
+  it("keeps the budget text after a rejected refund: no refund was made", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "REFUND_REJECTED reason=EXCEEDS_REMAINING"),
+          budgetMessage("thread"),
+        ],
+      }),
+    ).toEqual({
+      answer: THREAD_TOO_LONG_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: budgetWarnings,
+    }));
+
+  it("gives the budget answer, not the tool error answer, after a failed tool call", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Zwróć 250 zł dla T-1001"),
+          refundCall("r1"),
+          refundResult("r1", "TOOL_ERROR: request_refund failed.", "error"),
+          budgetMessage("thread"),
+        ],
+      }),
+    ).toEqual({
+      answer: THREAD_TOO_LONG_ANSWER_TEXT,
+      citations: [],
+      needsHuman: true,
+      warnings: budgetWarnings,
+    }));
+
+  it("keeps the turn checks: a get_ticket call without a result adds its warning", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [new HumanMessage("Status T-1001?"), ticketCall("c1"), budgetMessage("thread")],
+      }).warnings,
+    ).toEqual([...budgetWarnings, "ANSWER_WITHOUT_TOOL_RESULT"]));
+
+  it("ignores a budget message of an earlier turn", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [
+          new HumanMessage("Status T-1001?"),
+          ticketCall("c1"),
+          ticketResult("c1"),
+          budgetMessage("thread"),
+          new HumanMessage("Dzięki"),
+          new AIMessage("Proszę bardzo."),
+        ],
+      }),
+    ).toEqual({
+      answer: "Proszę bardzo.",
+      citations: [],
+      needsHuman: false,
+      warnings: ["NO_STRUCTURED_RESPONSE"],
+    }));
+
+  it("keeps the structured response of a turn that has one", () =>
+    expect(
+      finalizeSupportAnswer({
+        messages: [new HumanMessage("Status T-1001?"), budgetMessage("turn")],
+        structuredResponse: answer("T-1001 jest otwarty"),
+      }),
+    ).toEqual({
+      answer: "T-1001 jest otwarty",
+      citations: [],
+      needsHuman: false,
+      warnings: [],
+    }));
 });
 
 describe("SupportAnswerSchema", () => {

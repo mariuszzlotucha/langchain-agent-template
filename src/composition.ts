@@ -38,6 +38,7 @@ import {
   createPostgresStore,
 } from "./memory/postgres.js";
 import { createCircuit } from "./middleware/circuit-breaker.js";
+import type { OnRunBudgetExceeded } from "./middleware/run-token-budget.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
@@ -412,6 +413,14 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       else logger.info({ label, to }, "model circuit transition");
     },
   });
+  // Both agents stop a turn at RUN_TOKEN_BUDGET. The log line carries the tenant; the metric has
+  // only the scope. The log comes first, so a failing metrics sink does not lose it: the middleware
+  // swallows what this hook throws and the turn still ends with the fixed text.
+  const onRunBudgetExceeded: OnRunBudgetExceeded = (info) => {
+    logger.warn(info, "run token budget exceeded");
+    ports.metrics.record({ type: "budget_exceeded", scope: "run" });
+  };
+  const runTokenBudget = { maxTokens: env.RUN_TOKEN_BUDGET, onExceeded: onRunBudgetExceeded };
   // With PERSISTENCE=postgres tickets come from the `tickets` table (`npm run db:seed`); in memory
   // they are the seed of SEED_TENANT_ID, lost on restart. A new refund's `refund.executed` entry is
   // written by the repository with the refund: in Postgres to `audit_events` in the same
@@ -461,7 +470,13 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       metrics: ports.metrics,
       logger,
     });
-    supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever, circuit });
+    supportAgent = createSupportAgent({
+      ...agentDeps,
+      tickets,
+      retriever,
+      circuit,
+      runTokenBudget,
+    });
     // `null` (platformManagedPersistence): both get no checkpointer, the platform sets its own.
     const checkpointer = persistence.checkpointer ?? undefined;
     conversationAgent = createSupportAgent({
@@ -470,6 +485,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       retriever,
       checkpointer,
       circuit,
+      runTokenBudget,
       // MCP tools do not exist yet (task 11.15), so no tool output is untrusted.
       refund: {
         refundWorkflow,
