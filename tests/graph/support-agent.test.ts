@@ -25,6 +25,7 @@ import {
 } from "../../src/agents/support/support.schema.js";
 import type { RefundPolicy } from "../../src/domain/refund.js";
 import { AppError, toAppError } from "../../src/errors/app-error.js";
+import { type CircuitState, createCircuit } from "../../src/middleware/circuit-breaker.js";
 import { SUPPORT_LIMITS } from "../../src/middleware/stack.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { createUsageRecorder } from "../../src/observability/model-usage.js";
@@ -1022,6 +1023,210 @@ describe("support agent with model retry and fallback", () => {
     expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
     expect(primary.callCount).toBe(2);
   });
+});
+
+describe("support agent with the model circuit breaker", () => {
+  const answered = (model: ReturnType<typeof fakeModel>, text: string) =>
+    model.respondWithTools([answerWith(text, [])]);
+  const named = (name: string) => Object.assign(new Error(name), { name });
+
+  /** A circuit with `openMs: 60_000` on a fixed clock; records its transitions. */
+  function circuitSetup(failureThreshold = 2) {
+    const clock = new FixedClock(new Date("2026-12-08T10:00:00.000Z"));
+    const transitions: Array<{ label: string; to: CircuitState }> = [];
+    const circuit = createCircuit({
+      failureThreshold,
+      openMs: 60_000,
+      clock,
+      onTransition: (event) => transitions.push(event),
+    });
+    return { circuit, clock, transitions };
+  }
+
+  /** Agent on `circuit`. `run` gives the result; `failedRun` the error of a run that must fail. */
+  function agentOn(
+    circuit: ReturnType<typeof createCircuit>,
+    models: { primary: ReturnType<typeof fakeModel>; fallback?: ReturnType<typeof fakeModel> },
+  ) {
+    const agent = createSupportAgent({
+      model: models.primary,
+      fallbackModel: models.fallback,
+      circuit,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+      retryDelays: FAST_RETRY,
+    });
+    const config = { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT };
+    const run = () => agent.invoke(userSays("x"), config);
+    const failedRun = () =>
+      run().then(
+        () => {
+          throw new Error("expected the run to fail");
+        },
+        (error: unknown) => error,
+      );
+    return { agent, run, failedRun };
+  }
+
+  it("[RF13] stops calling the main model after two failed calls and fails at once with UPSTREAM_UNAVAILABLE", async () => {
+    const { circuit, transitions } = circuitSetup();
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const { failedRun } = agentOn(circuit, { primary });
+
+    await failedRun();
+    await failedRun();
+    // Two calls of 3 attempts each: the circuit counts calls, not attempts.
+    expect(primary.callCount).toBe(6);
+    expect(transitions).toEqual([{ label: "primary", to: "open" }]);
+
+    const error = await failedRun();
+
+    expect(toAppError(error).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(primary.callCount).toBe(6);
+  });
+
+  it("answers from the fallback model without calling the main model once its circuit is open", async () => {
+    const { circuit } = circuitSetup();
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const fallback = fakeModel();
+    for (const text of ["pierwsza", "druga", "trzecia"]) answered(fallback, text);
+    const { run } = agentOn(circuit, { primary, fallback });
+
+    await run();
+    await run();
+    expect([primary.callCount, fallback.callCount]).toEqual([6, 2]);
+    expect(circuit.state(primary)).toBe("open");
+
+    const result = await run();
+
+    expect(finalizeSupportAnswer(result).answer).toBe("trzecia");
+    expect([primary.callCount, fallback.callCount]).toEqual([6, 3]);
+    expect(circuit.state(fallback)).toBe("closed");
+  });
+
+  it("fails with UPSTREAM_UNAVAILABLE and calls no model when both circuits are open", async () => {
+    const { circuit, transitions } = circuitSetup();
+    const primary = fakeModel().alwaysThrow(unavailable());
+    const fallback = fakeModel().alwaysThrow(unavailable());
+    const { failedRun } = agentOn(circuit, { primary, fallback });
+
+    await failedRun();
+    await failedRun();
+    expect([primary.callCount, fallback.callCount]).toEqual([6, 6]);
+    expect(transitions).toEqual([
+      { label: "primary", to: "open" },
+      { label: "fallback", to: "open" },
+    ]);
+
+    const error = await failedRun();
+
+    expect(toAppError(error).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect([primary.callCount, fallback.callCount]).toEqual([6, 6]);
+  });
+
+  it("closes the circuit when the provider answers the probe after openMs and calls the model again", async () => {
+    const { circuit, clock, transitions } = circuitSetup();
+    const primary = fakeModel();
+    for (let attempt = 0; attempt < 6; attempt++) primary.respond(unavailable());
+    answered(primary, "Dostawca wrócił");
+    answered(primary, "Kolejna odpowiedź");
+    const { run, failedRun } = agentOn(circuit, { primary });
+
+    await failedRun();
+    await failedRun();
+    expect(circuit.state(primary)).toBe("open");
+    clock.set(new Date(clock.now().getTime() + 60_000));
+
+    const probe = await run();
+
+    expect(finalizeSupportAnswer(probe).answer).toBe("Dostawca wrócił");
+    expect(circuit.state(primary)).toBe("closed");
+    expect(transitions.map((event) => event.to)).toEqual(["open", "half_open", "closed"]);
+
+    const next = await run();
+
+    expect(finalizeSupportAnswer(next).answer).toBe("Kolejna odpowiedź");
+    expect(primary.callCount).toBe(8);
+  });
+
+  it("counts a timeout of a model attempt as a failure: the third run gets UPSTREAM_UNAVAILABLE without a model call", async () => {
+    const { circuit } = circuitSetup();
+    const primary = fakeModel().alwaysThrow(named("APIConnectionTimeoutError"));
+    const { failedRun } = agentOn(circuit, { primary });
+
+    const first = await failedRun();
+    const second = await failedRun();
+    expect([toAppError(first).code, toAppError(second).code]).toEqual([
+      "RUN_TIMEOUT",
+      "RUN_TIMEOUT",
+    ]);
+    // An SDK timeout of an attempt is retried, unlike a `TimeoutError`: 3 attempts per call.
+    expect(primary.callCount).toBe(6);
+
+    const error = await failedRun();
+
+    expect(toAppError(error).code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(primary.callCount).toBe(6);
+  });
+
+  it("does not open the circuit on a 401: with threshold 1 the model is called in every run", async () => {
+    const { circuit, transitions } = circuitSetup(1);
+    const primary = fakeModel().alwaysThrow(Object.assign(new Error("401"), { status: 401 }));
+    const { failedRun } = agentOn(circuit, { primary });
+
+    const first = await failedRun();
+    const second = await failedRun();
+
+    expect([toAppError(first).code, toAppError(second).code]).toEqual(["INTERNAL", "INTERNAL"]);
+    expect(primary.callCount).toBe(2);
+    expect(circuit.state(primary)).toBe("closed");
+    expect(transitions).toEqual([]);
+  });
+
+  // The model call of an aborted run rejects with the reason of the run's signal. A `TimeoutError`
+  // (RUN_TIMEOUT_MS) has the same code as a timeout of a model attempt, so only the aborted signal
+  // tells the circuit that the provider did not fail.
+  it.each([
+    ["the client closes the stream", "AbortError"],
+    ["RUN_TIMEOUT_MS passes", "TimeoutError"],
+  ])(
+    "does not open the circuit with threshold 1 when %s during a model call",
+    async (_case, name) => {
+      const { circuit, transitions } = circuitSetup(1);
+      const controller = new AbortController();
+      const starts = vi.fn();
+      /** Aborts the run as the first model call starts. */
+      class AbortOnStart extends BaseCallbackHandler {
+        name = "abort_on_start";
+        constructor() {
+          super({ _awaitHandler: true });
+        }
+        override handleChatModelStart(): void {
+          starts();
+          controller.abort(new DOMException("Run ended", name));
+        }
+      }
+      const primary = fakeModel().alwaysThrow(unavailable());
+      const { agent } = agentOn(circuit, { primary });
+
+      const error = await agent
+        .invoke(userSays("x"), {
+          context: TEST_CONTEXT,
+          recursionLimit: RECURSION_LIMIT,
+          signal: controller.signal,
+          callbacks: [new AbortOnStart()],
+        })
+        .catch((e: unknown) => e);
+
+      // The run rejects at once on abort, while the model node goes on in the background: wait for
+      // the failed attempt to reach the circuit before reading its state.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((error as Error).name).toBe(name);
+      expect(starts).toHaveBeenCalledTimes(1);
+      expect(circuit.state(primary)).toBe("closed");
+      expect(transitions).toEqual([]);
+    },
+  );
 });
 
 describe("support agent with tool retry", () => {

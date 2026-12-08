@@ -12,6 +12,7 @@ import { PgThreadLease } from "../../src/adapters/pg-thread-lease.js";
 import { PgVectorIndex } from "../../src/adapters/pg-vector-index.js";
 import { PrometheusMetrics } from "../../src/adapters/prometheus-metrics.js";
 import { createCore } from "../../src/composition.js";
+import { toAppError } from "../../src/errors/app-error.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
 import { systemClock } from "../../src/ports/clock.js";
@@ -20,8 +21,10 @@ import type { ThreadLease } from "../../src/ports/thread-lease.js";
 import { TOOL_NAMES } from "../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../fakes/counting-embeddings.js";
 import { FixedClock } from "../fakes/fixed-clock.js";
+import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { testEnv } from "../support/test-env.js";
+import { TEST_CONTEXT } from "../support/test-identity.js";
 
 /**
  * Stand-ins for the Postgres pool and store, so the postgres mode runs without a database.
@@ -361,6 +364,76 @@ describe("createCore", () => {
     expect(toolNames(core.conversationAgent)).toContain(TOOL_NAMES.requestRefund);
     expect(toolNames(core.supportAgent)).not.toContain(TOOL_NAMES.requestRefund);
     await core.close();
+  });
+
+  describe("model circuit", () => {
+    const T0 = new Date("2026-12-08T10:00:00.000Z");
+
+    /**
+     * Core with `CIRCUIT_FAILURE_THRESHOLD` 1 whose agent model always fails with a `TimeoutError`:
+     * not retried, so one run is one model call and one failure of the circuit.
+     */
+    async function coreWithFailingModel() {
+      const model = fakeModel().alwaysThrow(
+        Object.assign(new Error("timed out"), { name: "TimeoutError" }),
+      );
+      const logger = createLogger({ LOG_LEVEL: "fatal" });
+      const warn = vi.spyOn(logger, "warn");
+      const info = vi.spyOn(logger, "info");
+      const metrics = new RecordingMetrics();
+      const clock = new FixedClock(T0);
+      const core = await createCore(testEnv({ CIRCUIT_FAILURE_THRESHOLD: 1 }), {
+        logger,
+        metrics,
+        clock,
+        models: { agent: model, utility: fakeModel(), summary: fakeModel(), fallback: null },
+      });
+      const config = { context: TEST_CONTEXT, recursionLimit: core.env.RECURSION_LIMIT };
+      const input = { messages: [{ role: "user" as const, content: "Cześć" }] };
+      const chat = () => core.supportAgent.invoke(input, config).catch((e: unknown) => e);
+      const conversation = () =>
+        core.conversationAgent
+          .invoke(input, { ...config, configurable: { thread_id: "circuit" } })
+          .catch((e: unknown) => e);
+      const transitions = () => metrics.events.filter((e) => e.type === "circuit_transition");
+      return { core, model, clock, warn, info, chat, conversation, transitions };
+    }
+
+    it("shares one circuit between both agents and reports its opening to the metrics and the log", async () => {
+      const { core, model, warn, chat, conversation, transitions } = await coreWithFailingModel();
+
+      expect(toAppError(await chat()).code).toBe("RUN_TIMEOUT");
+      expect(model.callCount).toBe(1);
+
+      expect(toAppError(await conversation()).code).toBe("UPSTREAM_UNAVAILABLE");
+      expect(model.callCount).toBe(1);
+      expect(transitions()).toEqual([{ type: "circuit_transition", label: "primary", to: "open" }]);
+      // Exactly these fields: the log of a transition carries no error text.
+      expect(warn.mock.calls).toEqual([
+        [{ label: "primary", to: "open" }, "model circuit transition"],
+      ]);
+      await core.close();
+    });
+
+    it("lets one probe through after CIRCUIT_OPEN_MS on ports.clock and logs half_open at info", async () => {
+      const { core, model, clock, info, chat, conversation, transitions } =
+        await coreWithFailingModel();
+      await chat();
+      clock.set(new Date(T0.getTime() + core.env.CIRCUIT_OPEN_MS - 1));
+      expect(toAppError(await conversation()).code).toBe("UPSTREAM_UNAVAILABLE");
+      expect(model.callCount).toBe(1);
+
+      clock.set(new Date(T0.getTime() + core.env.CIRCUIT_OPEN_MS));
+      expect(toAppError(await conversation()).code).toBe("RUN_TIMEOUT");
+
+      expect(model.callCount).toBe(2);
+      expect(transitions().map((e) => e.to)).toEqual(["open", "half_open", "open"]);
+      expect(info.mock.calls).toContainEqual([
+        { label: "primary", to: "half_open" },
+        "model circuit transition",
+      ]);
+      await core.close();
+    });
   });
 
   describe("PERSISTENCE=postgres", () => {

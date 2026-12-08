@@ -26,6 +26,7 @@ import type { RefundPolicy } from "../domain/refund.js";
 import { AppError } from "../errors/app-error.js";
 import type { TicketRepository } from "../ports/ticket-repository.js";
 import { TOOL_NAMES } from "../tools/tool-names.js";
+import { type Circuit, circuitBreakerMiddleware } from "./circuit-breaker.js";
 import { modelAttemptResetMiddleware } from "./model-attempt-reset.js";
 import { piiRedactionMiddleware } from "./pii-redaction.js";
 import { runLimitResetMiddleware } from "./run-limit-reset.js";
@@ -151,21 +152,42 @@ function isRetryableToolError(error: Error): boolean {
 }
 
 /**
- * Middleware of the support agent, in order. With `refund` and `fallbackModel`:
+ * Names of the model circuits for `onTransition`: the main model is `primary`, the fallback model
+ * (when there is one) `fallback`. Any other model instance of a request is `unknown`.
+ */
+function circuitLabels(
+  primaryModel: BaseChatModel,
+  fallbackModel: BaseChatModel | null | undefined,
+): ReadonlyMap<object, string> {
+  const labels = new Map<object, string>([[primaryModel, "primary"]]);
+  if (fallbackModel != null) labels.set(fallbackModel, "fallback");
+  return labels;
+}
+
+/**
+ * Middleware of the support agent, in order. With `refund`, `fallbackModel` and `breaker`:
  * `RunLimitReset`, `PiiRedaction`, `ModelCallLimitMiddleware`, `ToolCallLimitMiddleware`,
  * `ToolCallLimitMiddleware[request_refund]`, `HumanInTheLoopMiddleware`, `modelFallbackMiddleware`,
- * `modelRetryMiddleware`, `ModelAttemptReset`, `ToolErrorSanitizer`, `toolRetryMiddleware`.
- * Without `fallbackModel` there is no `modelFallbackMiddleware`; without `refund` no refund limit
- * and no HITL. `RunLimitReset` goes first (task 11.1). PII redaction comes next, before the limits,
- * so the refund approval (`when` of HITL) and every model call see the redacted messages: an amount
- * the phone rule hides is no longer an amount the employee ordered, so the refund waits for a human.
- * `PiiRedaction` adds one graph node (`beforeModel`) per model call (ustalenie 87).
+ * `CircuitBreaker`, `modelRetryMiddleware`, `ModelAttemptReset`, `ToolErrorSanitizer`,
+ * `toolRetryMiddleware`. Without `fallbackModel` there is no `modelFallbackMiddleware`; without
+ * `refund` no refund limit and no HITL; without `breaker` no `CircuitBreaker`. `RunLimitReset` goes
+ * first (task 11.1). PII redaction comes next, before the limits, so the refund approval (`when`
+ * of HITL) and every model call see the redacted messages: an amount the phone rule hides is no
+ * longer an amount the employee ordered, so the refund waits for a human. `PiiRedaction` adds one
+ * graph node (`beforeModel`) per model call (ustalenie 87).
  *
  * In `wrapModelCall` and `wrapToolCall` the first middleware in the array is the outermost
  * (ustalenia 1 and 2). Fallback wraps retry, so the main model gets 3 attempts and then the
  * fallback model gets 3; retry before fallback would give the main model a single attempt.
  * Retry uses `onFailure: "error"`: with `"continue"` it returns a "Model call failed" message and
  * the fallback never runs. `ModelAttemptReset` sits inside retry and sees every failed attempt.
+ *
+ * `CircuitBreaker` sits between fallback and retry (task 11.10). Outside retry, one failure of the
+ * circuit is a model call that lost all its attempts, not a single attempt, and an open circuit
+ * ends the call without any attempt or wait. Inside fallback, the `CircuitOpenError` of the main
+ * model's circuit is an error the fallback catches, so the call goes straight to the fallback
+ * model. The circuit is keyed by the model instance of the request: the fallback model has a
+ * circuit of its own, labelled `fallback`, and the main model's is labelled `primary`.
  *
  * With `refund`, the refund limit (`ToolCallLimitMiddleware[request_refund]`) and HITL come after
  * the general tool limit. The limits act in `afterModel` and HITL in `per_call` mode only in
@@ -185,6 +207,11 @@ export function createSupportMiddlewareStack(deps: {
   fallbackModel?: BaseChatModel | null | undefined;
   /** Default: `MODEL_RETRY`. */
   retryDelays?: RetryDelays | undefined;
+  /**
+   * Circuit of the model calls and the agent's main model, which names its circuit `primary`.
+   * The caller owns the circuit, so several agents can share one. Unset: no breaker.
+   */
+  breaker?: { circuit: Circuit; primaryModel: BaseChatModel } | undefined;
 }): readonly AnyAgentMiddleware[] {
   const limits: SupportLimits = { ...SUPPORT_LIMITS, ...deps.limits };
   const delays: RetryDelays = deps.retryDelays ?? {
@@ -255,6 +282,14 @@ export function createSupportMiddlewareStack(deps: {
           refundApprovalMiddleware(deps.refund),
         ]),
     ...(deps.fallbackModel == null ? [] : [modelFallbackMiddleware(deps.fallbackModel)]),
+    ...(deps.breaker === undefined
+      ? []
+      : [
+          circuitBreakerMiddleware({
+            circuit: deps.breaker.circuit,
+            labels: circuitLabels(deps.breaker.primaryModel, deps.fallbackModel),
+          }),
+        ]),
     modelRetryMiddleware(modelRetry as ModelRetryMiddlewareConfig),
     modelAttemptResetMiddleware(),
     toolErrorSanitizerMiddleware({ onToolError: deps.onToolError }),

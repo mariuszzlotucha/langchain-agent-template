@@ -100,6 +100,10 @@ export const envSchema = z
     JUDGE_MAX_TOKENS: variable(int(1, 64000).default(1024)),
     MODEL_MAX_RETRIES: variable(int(0, 6).default(2)),
     RUN_TIMEOUT_MS: variable(int(5000).default(120000)),
+    // Failed model calls in a row (after every retry) that open the model's circuit, and how long
+    // it stays open before one probe call. 20 is the least sensitive setting; there is no off switch.
+    CIRCUIT_FAILURE_THRESHOLD: variable(int(1, 20).default(3)),
+    CIRCUIT_OPEN_MS: variable(int(1000).default(30000)),
     // 80: a support run with refund and fallback takes 13 steps to answer and 8 more per
     // model-tool loop, one of them for PiiRedaction. Three get_ticket calls and an answer need 37;
     // 80 also fits the 8 model calls of modelRunLimit (69), so that limit ends a loop first.

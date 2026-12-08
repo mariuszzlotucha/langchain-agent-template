@@ -38,6 +38,7 @@ describe("PrometheusMetrics", () => {
         "retrieval_duration_seconds",
         "structured_output_total",
         "agent_answers_total",
+        "circuit_breaker_transitions_total",
       ].sort(),
     );
   });
@@ -139,6 +140,15 @@ describe("PrometheusMetrics", () => {
     const { body } = await metrics.render();
 
     expect(body).toContain('agent_answers_total{agent="support",needs_human="true"} 1');
+  });
+
+  it("counts a circuit transition per label and target state", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({ type: "circuit_transition", label: "primary", to: "open" });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('circuit_breaker_transitions_total{label="primary",to="open"} 1');
   });
 
   it("renders agent_turn per agent and outcome and time to first event only when known", async () => {

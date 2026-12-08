@@ -282,6 +282,51 @@ describe("POST /v1/chat with a model that calls tools without end", () => {
   });
 });
 
+describe("POST /v1/chat with CIRCUIT_FAILURE_THRESHOLD=1", () => {
+  let app: TestApp;
+  let model: FakeBuiltModel;
+
+  const post = () =>
+    fetch(`${app.url}/v1/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders() },
+      body: JSON.stringify({ message: "Cześć" }),
+    });
+
+  beforeAll(async () => {
+    // A TimeoutError is not retried, so one request is one model call and one failure of the circuit.
+    model = fakeModel().alwaysThrow(providerError({ name: "TimeoutError" }));
+    // An app of its own: the open circuit must not reach the tests of the other apps.
+    app = await startTestApp({
+      env: { CIRCUIT_FAILURE_THRESHOLD: "1" },
+      core: { models: { agent: model } },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it("answers 503 UPSTREAM_UNAVAILABLE without Retry-After and without a model call after one failed call opened the circuit", async () => {
+    const first = await post();
+    expect(first.status).toBe(504);
+    expect(((await first.json()) as ErrorBody).error.code).toBe("RUN_TIMEOUT");
+    expect(model.callCount).toBe(1);
+
+    const second = await post();
+
+    expect(second.status).toBe(503);
+    expect(second.headers.get("retry-after")).toBeNull();
+    const body = (await second.json()) as ErrorBody;
+    expect(body.error).toEqual({
+      code: "UPSTREAM_UNAVAILABLE",
+      message: "Upstream service unavailable",
+      requestId: second.headers.get("x-request-id"),
+    });
+    expect(model.callCount).toBe(1);
+  });
+});
+
 describe("POST /v1/chat with tracing callbacks", () => {
   let app: TestApp;
   let model: FakeBuiltModel;

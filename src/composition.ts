@@ -37,6 +37,7 @@ import {
   createPostgresCheckpointer,
   createPostgresStore,
 } from "./memory/postgres.js";
+import { createCircuit } from "./middleware/circuit-breaker.js";
 import { createChatModel } from "./models/create-chat-model.js";
 import { createEmbeddings } from "./models/create-embeddings.js";
 import { apiKeyFor } from "./models/providers.js";
@@ -397,6 +398,20 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     },
   };
   const { ports, persistence, owned } = await createPersistence(env, overrides, logger);
+  // One circuit per process for both agents, so a provider failure seen in `/v1/chat` also cuts
+  // the model calls of conversations. The state is keyed by the model instance: `models.agent` and
+  // `models.fallback` have separate circuits. A transition carries only the label and the new
+  // state, never the error that caused it.
+  const circuit = createCircuit({
+    failureThreshold: env.CIRCUIT_FAILURE_THRESHOLD,
+    openMs: env.CIRCUIT_OPEN_MS,
+    clock: ports.clock,
+    onTransition: ({ label, to }) => {
+      ports.metrics.record({ type: "circuit_transition", label, to });
+      if (to === "open") logger.warn({ label, to }, "model circuit transition");
+      else logger.info({ label, to }, "model circuit transition");
+    },
+  });
   // With PERSISTENCE=postgres tickets come from the `tickets` table (`npm run db:seed`); in memory
   // they are the seed of SEED_TENANT_ID, lost on restart. A new refund's `refund.executed` entry is
   // written by the repository with the refund: in Postgres to `audit_events` in the same
@@ -446,7 +461,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       metrics: ports.metrics,
       logger,
     });
-    supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever });
+    supportAgent = createSupportAgent({ ...agentDeps, tickets, retriever, circuit });
     // `null` (platformManagedPersistence): both get no checkpointer, the platform sets its own.
     const checkpointer = persistence.checkpointer ?? undefined;
     conversationAgent = createSupportAgent({
@@ -454,6 +469,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
       tickets,
       retriever,
       checkpointer,
+      circuit,
       // MCP tools do not exist yet (task 11.15), so no tool output is untrusted.
       refund: {
         refundWorkflow,
