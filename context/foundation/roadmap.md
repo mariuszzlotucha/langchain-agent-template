@@ -57,7 +57,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-22 | metrics-and-usage           | zespół czyta `/metrics`, a pracownik widzi zużycie tokenów w strumieniu              | S-03, S-05, S-06 | MS-17    | done |
 | S-27 | langgraph-studio            | zespół otwiera grafy agenta i triage w LangGraph Studio                              | S-07 | MS-18    | done |
 | S-14 | prompt-versions             | zespół widzi wersję promptu w trace'ach                                              | S-05, S-07, S-08, S-13 | MS-13    | done |
-| S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | proposed |
+| S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | planning |
 | S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | proposed |
 | S-15 | heading-chunks-and-hybrid   | pracownik znajduje fragment po nazwie własnej albo kodzie błędu                      | S-13, S-14, S-22 | MS-14    | proposed |
 | S-17 | prompt-leak-guard           | prośba o prompt systemowy nie ujawnia promptu ani canary                             | S-05, S-13, S-14, S-22 | MS-15    | proposed |
@@ -170,7 +170,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Unknowns:**
   - Próg awarii i czas otwarcia breakera (wartości startowe z 11.10). — Owner: team. Block: no.
 - **Risk:** breaker musi współgrać z ponawianiem i modelem zapasowym z S-10; zła kolejność w stosie wyłączy fallback tak jak w ustaleniach 1–2.
-- **Status:** proposed
+- **Status:** planning
 
 ### S-12: Budżety tokenów
 
