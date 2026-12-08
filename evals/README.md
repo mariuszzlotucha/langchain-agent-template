@@ -31,7 +31,7 @@ npm run evals        # eksperyment, tabela, kod wyjścia
 
 `evals:sync` wypisuje `created <n>, updated <n>, deleted <n>`. Tworzy brakujące przykłady z ich `id`, aktualizuje zmienione i usuwa te, których nie ma w pliku. Zła linia kończy skrypt błędem z numerem linii. Pusty plik też: synchronizacja usunęłaby wtedy cały dataset.
 
-`evals` wypisuje tabelę (klucz, średnia, próg, wynik), nazwę eksperymentu i jego adres w LangSmith. Kod wyjścia to 1, gdy bramka nie przeszła albo gdy bieg któregoś przykładu skończył się błędem (`failed example runs: N`). Przykład z błędem nie ma wyników, więc nie obniżyłby średniej. Dlatego sam psuje przebieg.
+`evals` wypisuje tabelę (klucz, średnia, próg, wynik), nazwę eksperymentu i jego adres w LangSmith. Kod wyjścia to 1, gdy bramka nie przeszła albo gdy bieg któregoś przykładu skończył się błędem (`failed example runs: N`). Przykład z błędem nie ma wyników, więc nie obniżyłby średniej. Dlatego sam psuje przebieg. Po trzech nieudanych wywołaniach modelu z rzędu (`CIRCUIT_FAILURE_THRESHOLD`) obwód odcina model na `CIRCUIT_OPEN_MS` (domyślnie 30 s), a przykłady w tym czasie kończą się od razu błędem `UPSTREAM_UNAVAILABLE`.
 
 ### Zmienne
 

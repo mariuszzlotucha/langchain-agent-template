@@ -147,7 +147,7 @@ LangSmith (→ etap 3), uwierzytelnianie (→ etap 5), limity wywołań (→ eta
 - Circuit breaker modelu (zadanie 11.10) i opcjonalny model zapasowy.
 - Budżety tokenów na bieg i na dzień tenanta (zadanie 11.11), liczone z `usage_metadata`.
 - Testy: z zadań 11.10 i 11.11.
-- Sprawdzenie: zły klucz → po progu awarii model nie jest wołany, a klient od razu dostaje `UPSTREAM_UNAVAILABLE` (albo odpowiada model zapasowy, jeśli jest).
+- Sprawdzenie: dostawca zwraca 5xx albo nie odpowiada → po progu awarii model nie jest wołany, a klient od razu dostaje `UPSTREAM_UNAVAILABLE` (albo odpowiada model zapasowy, jeśli jest).
 
 ## Etap 12. Ewaluacje
 

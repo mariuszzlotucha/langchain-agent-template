@@ -97,7 +97,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
   9. `DynamicSystemPromptMiddleware`
   10. `TrimMessages`
   11. `modelFallbackMiddleware` (gdy jest model zapasowy)
-  12. `CircuitBreaker` (11.10)
+  12. `CircuitBreaker` (11.10; wdrożony w S-11, zmiana `model-circuit-breaker`: w stosie tylko wtedy, gdy agent ma `circuit`)
   13. `modelRetryMiddleware`
   14. `HumanInTheLoopMiddleware`
   15. `toolRetryMiddleware`
@@ -111,7 +111,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
     - Oczekiwane: każdy fragment ma inny identyfikator, a cytowanie wskazuje właściwy fragment.
     - Test: zadanie 11.2.
 13. **Dostawca modelu nie działa przez dłuższy czas.**
-    - Oczekiwane: po `CIRCUIT_FAILURE_THRESHOLD` nieudanych wywołaniach model główny nie jest wołany przez `CIRCUIT_OPEN_MS`. Odpowiada model zapasowy. Bez niego klient od razu dostaje `UPSTREAM_UNAVAILABLE`. Po tym czasie jedno wywołanie próbne sprawdza, czy dostawca wrócił.
+    - Oczekiwane: po `CIRCUIT_FAILURE_THRESHOLD` nieudanych wywołaniach model główny nie jest wołany przez `CIRCUIT_OPEN_MS`. Odpowiada model zapasowy. Bez niego klient od razu dostaje `UPSTREAM_UNAVAILABLE`. Po tym czasie jedno wywołanie próbne sprawdza, czy dostawca wrócił. Timeout próby modelu też jest porażką.
     - Test: zadanie 11.10.
 14. **Dokument w bazie wiedzy albo wynik narzędzia MCP zawiera ukryte polecenie i zamykający tag `</document>`.**
     - Oczekiwane: tag jest zamieniony na encje. Zwrot po wyniku narzędzia MCP wymaga zatwierdzenia. Znacznik canary nie trafia do klienta.
@@ -893,14 +893,20 @@ type CircuitState = "closed" | "open" | "half_open";
 class CircuitOpenError extends Error {} // name "CircuitOpenError"
 interface CircuitOptions {
   failureThreshold: number; openMs: number; clock: Clock;
-  isFailure?: (error: unknown) => boolean; // default: toAppError(error).code === "UPSTREAM_UNAVAILABLE"
+  isFailure?: (error: unknown) => boolean; // default: isModelFailure
   onTransition?: (event: { label: string; to: CircuitState }) => void;
 }
-interface Circuit { run<T>(key: object, label: string, call: () => Promise<T>): Promise<T>; state(key: object): CircuitState }
+interface Circuit {
+  // an error caught while options.signal is aborted is neutral, isFailure is not asked
+  run<T>(key: object, label: string, call: () => Promise<T>, options?: { signal?: AbortSignal | undefined }): Promise<T>;
+  state(key: object): CircuitState;
+}
+function isModelFailure(error: unknown): boolean; // toAppError(error).code is "UPSTREAM_UNAVAILABLE" or "RUN_TIMEOUT"
 function createCircuit(options: CircuitOptions): Circuit; // state per key in a WeakMap
 function circuitBreakerMiddleware(options: { circuit: Circuit; labels: ReadonlyMap<object, string> });
-// name "CircuitBreaker"; wrapModelCall → circuit.run(request.model, labels.get(request.model) ?? "unknown", () => handler(request))
-// SupportMiddlewareDeps += { primaryModel: BaseChatModel; clock: Clock; circuit: { failureThreshold: number; openMs: number }; metrics: Metrics }
+// name "CircuitBreaker"; wrapModelCall → circuit.run(request.model, labels.get(request.model) ?? "unknown", () => handler(request), { signal: request.runtime.signal })
+// SupportAgentDeps += { circuit?: Circuit }; createSupportMiddlewareStack deps += { breaker?: { circuit: Circuit; primaryModel: BaseChatModel } }
+// createCore: one createCircuit({ failureThreshold: env.CIRCUIT_FAILURE_THRESHOLD, openMs: env.CIRCUIT_OPEN_MS, clock: ports.clock, onTransition }) for supportAgent and conversationAgent
 // labels: primaryModel → "primary", fallbackModel → "fallback"
 // toAppError rule 7 += name "CircuitOpenError" → UPSTREAM_UNAVAILABLE
 // MetricEvent += { type: "circuit_transition"; label: string; to: CircuitState } → circuit_breaker_transitions_total{label,to}
@@ -910,14 +916,17 @@ Stany obwodu dla jednego klucza:
 - **`closed`:** sukces zeruje licznik porażek. Błąd, dla którego `isFailure` daje `true`, zwiększa licznik. Licznik równy `failureThreshold` → `open`, zapis czasu otwarcia i zdarzenie przejścia. Błąd idzie dalej.
 - **`open`:** przed upływem `openMs` każde wywołanie kończy się `CircuitOpenError` bez wywołania `call`. Po upływie → `half_open`.
 - **`half_open`:** przepuszcza dokładnie jedno wywołanie próbne. Inne wywołania w tym czasie dostają `CircuitOpenError`. Sukces → `closed`. Porażka → znowu `open` z nowym czasem otwarcia.
-- Przerwanie przez klienta (`RUN_ABORTED`), `RUN_TIMEOUT` i błędy 4xx nie są porażką.
+- Porażka to błąd z kodem `UPSTREAM_UNAVAILABLE` (429, 5xx, błąd połączenia) albo `RUN_TIMEOUT`, gdy bieg nie jest przerwany: timeout próby modelu też jest porażką (ustalenie 113). Błąd złapany przy przerwanym sygnale biegu (klient odszedł albo minął `RUN_TIMEOUT_MS`) i błędy 4xx poza 429 są neutralne.
+- Wynik neutralny nie zmienia licznika. W `half_open` zwalnia miejsce próby bez przejścia stanu, więc następne wywołanie jest próbą. Bez tego próba przerwana przez klienta zablokowałaby obwód w `half_open` na stałe.
 
 Zasady:
 - `CircuitBreaker` stoi między `modelFallbackMiddleware` a `modelRetryMiddleware` (ustalenie 37). Jedna porażka obwodu to wywołanie, które przegrało wszystkie próby `modelRetryMiddleware`.
 - Otwarty obwód modelu głównego od razu oddaje wywołanie modelowi zapasowemu. Model zapasowy ma własny obwód.
 - Bez modelu zapasowego `CircuitBreaker` stoi bezpośrednio przed `modelRetryMiddleware`.
 - Stan obwodu żyje w pamięci procesu. Każda instancja aplikacji ma własny.
-- Pomocnik `deps()` z testów zadania 5.3 dostaje `primaryModel`, `clock: new FixedClock(…)`, `circuit: { failureThreshold: 3, openMs: 30_000 }` i `metrics: new RecordingMetrics()`.
+- Obwód powstaje raz w `createCore` (progi z env, czas z `ports.clock`, `onTransition` zapisuje metrykę i log) i trafia do `supportAgent` i `conversationAgent` przez `SupportAgentDeps.circuit`. Awaria zauważona w `/v1/chat` chroni więc też rozmowy. Stos dostaje od agenta `breaker: { circuit, primaryModel }`; agent bez `circuit` nie ma `CircuitBreaker` w stosie.
+- `run` przyjmuje `options.signal`. Middleware podaje `request.runtime.signal` i obwód czyta z niego tylko `aborted`.
+- Testy zadania 5.3 nie podają `circuit` i nie zmieniają zachowania. Testy breakera tworzą obwód przez `createCircuit` z `FixedClock`.
 
 - [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
   - `createCircuit` z `FixedClock`, `failureThreshold: 2`, `openMs: 1000`:
@@ -925,10 +934,13 @@ Zasady:
     - trzecie wywołanie → `CircuitOpenError`, a `call` nie jest wywołane;
     - `clock.set` o 1001 ms później → wywołanie próbne wykonuje się; równoległe drugie wywołanie → `CircuitOpenError`;
     - sukces próby → `closed`; porażka próby → `open`;
-    - `AbortError` i błąd ze `status: 400` nie zmieniają licznika.
-  - Agent (`agentWith` z zadania 5.3, szybkie opóźnienia ponowień, `circuit: { failureThreshold: 2, openMs: 60_000 }`):
+    - `AbortError` i błąd ze `status: 400` nie zmieniają licznika;
+    - błąd o nazwie `APIConnectionTimeoutError` albo `TimeoutError` przy nieprzerwanym sygnale liczy się jako porażka; ten sam błąd przy `signal.aborted` nie zmienia licznika;
+    - próba zakończona wynikiem neutralnym zostawia `half_open`, a następne wywołanie jest próbą.
+  - Agent (`createSupportAgent` z `circuit: createCircuit({ failureThreshold: 2, openMs: 60_000, clock })`, szybkie opóźnienia ponowień):
     - **[RF13]** bez modelu zapasowego: dwa wywołania kończą się błędem, `primary.callCount === 6`; trzecie → `toAppError(error).code === "UPSTREAM_UNAVAILABLE"`, a `primary.callCount` nadal 6;
-    - z modelem zapasowym: po otwarciu obwodu odpowiada model zapasowy, a `primary.callCount` się nie zmienia.
+    - z modelem zapasowym: po otwarciu obwodu odpowiada model zapasowy, a `primary.callCount` się nie zmienia;
+    - timeouty: model rzuca błąd o nazwie `APIConnectionTimeoutError`; po dwóch biegach trzeci dostaje `UPSTREAM_UNAVAILABLE` bez wywołania modelu.
   - Kolejność stosu: `"CircuitBreaker"` stoi między `"modelFallbackMiddleware"` a `"modelRetryMiddleware"`.
   - `toAppError(new CircuitOpenError("x")).code` → `UPSTREAM_UNAVAILABLE`.
 - [ ] **Step 2:** Run `npm test` → FAIL.

@@ -356,8 +356,8 @@ Bez migracji danych. Dwie nowe zmienne mają wartości domyślne, więc istniej�
 
 #### Automated
 
-- [x] 2.1 Testy stosu, agenta, kompozycji, API, metryk i env przechodzą: `npm test -- tests/unit/middleware tests/graph/support-agent.test.ts tests/unit/composition.test.ts tests/unit/api tests/unit/adapters tests/unit/config`
-- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Testy stosu, agenta, kompozycji, API, metryk i env przechodzą: `npm test -- tests/unit/middleware tests/graph/support-agent.test.ts tests/unit/composition.test.ts tests/unit/api tests/unit/adapters tests/unit/config` — 8cd22cb
+- [x] 2.2 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 8cd22cb
 
 #### Manual
 
@@ -370,8 +370,8 @@ Bez migracji danych. Dwie nowe zmienne mają wartości domyślne, więc istniej�
 
 #### Automated
 
-- [ ] 3.1 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 3.2 Dokumenty wymieniają zmienne i plik breakera: `grep -l "CIRCUIT_FAILURE_THRESHOLD" README.md .env.example docs/THREAT-MODEL.md` zwraca trzy pliki
+- [x] 3.1 Bramka repozytorium przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 3.2 Dokumenty wymieniają zmienne i plik breakera: `grep -l "CIRCUIT_FAILURE_THRESHOLD" README.md .env.example docs/THREAT-MODEL.md` zwraca trzy pliki
 
 #### Manual
 
