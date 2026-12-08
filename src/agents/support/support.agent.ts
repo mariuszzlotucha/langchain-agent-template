@@ -29,8 +29,9 @@ export interface SupportAgentDeps {
   /** The core logs the original tool errors through it. */
   onToolError?: OnToolError | undefined;
   /**
-   * `request_refund` behind `humanInTheLoopMiddleware` (ADR 0004). Only with a checkpointer: an
-   * agent without one cannot wait for an approval, so `/v1/chat` gets no refunds.
+   * `request_refund` behind `humanInTheLoopMiddleware` (ADR 0004). Only for an agent that runs on
+   * a checkpointer, its own or the platform's (`platformManagedPersistence`): an agent without one
+   * cannot wait for an approval, so `/v1/chat` gets no refunds.
    */
   refund?: RequestRefundToolDeps | undefined;
   /** Answers after the main model's last failed attempt (`FALLBACK_MODEL`); `null`: none. */

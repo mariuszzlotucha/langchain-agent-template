@@ -28,7 +28,7 @@
     "index-versions": "tsx --env-file=.env scripts/index-versions.ts",
     "prompts:lock": "tsx scripts/prompts-lock.ts",
     "model:check": "tsx --env-file=.env scripts/model-check.ts",
-    "langgraph:dev": "langgraphjs dev",
+    "langgraph:dev": "langgraphjs dev --no-browser",
     "review": "npm --prefix tools/code-reviewer run --silent review",
     "review:check": "npm --prefix tools/code-reviewer run typecheck && npm --prefix tools/code-reviewer test",
     "evals:review": "npm --prefix tools/code-reviewer/evals run eval"

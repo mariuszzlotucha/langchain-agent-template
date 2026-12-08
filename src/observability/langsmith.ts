@@ -28,7 +28,7 @@ export const anonymizeTraceValues = createAnonymizer((value) => redactText(value
  * A value under these keys skips `redactText` in every run: put there only ids and labels from
  * the configuration, never text from a request.
  */
-const METADATA_ID_KEYS: ReadonlySet<string> = new Set([
+export const METADATA_ID_KEYS: ReadonlySet<string> = new Set([
   "requestId",
   "tenantId",
   "userIdHash",

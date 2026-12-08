@@ -57,7 +57,7 @@ function originalCallArgs(
  * providers repeat ids (`call_0`) across conversations, so the id also depends on the thread:
  * `rf_` and 32 hex characters of SHA-256 of `<threadId>:<toolCallId>`. No secret is needed: the id
  * only has to be unique and the same on a retry of the call, not unguessable. A run without a
- * thread (no checkpointer, e.g. Studio or tests) uses the tool call id as it is.
+ * thread (no checkpointer, e.g. tests) uses the tool call id as it is.
  */
 export function refundIdFor(threadId: string | undefined, toolCallId: string): string {
   if (threadId === undefined || threadId === "") return toolCallId;
