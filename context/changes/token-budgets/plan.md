@@ -502,7 +502,7 @@ Kroki 2–4 wymagają klucza dostawcy modelu i Dockera. Wyścigi sprawdza tylko 
 
 #### Automated
 
-- [x] 4.1 Pełna bramka przechodzi po zmianach w dokumentach: `npm run typecheck && npm run lint && npm test`
+- [x] 4.1 Pełna bramka przechodzi po zmianach w dokumentach: `npm run typecheck && npm run lint && npm test` — db93fd1
 
 #### Manual
 
