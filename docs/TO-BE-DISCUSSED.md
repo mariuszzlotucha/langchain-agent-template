@@ -48,6 +48,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T28 | Redakcja PII w grafie triage | `redactText` na temacie ticketu w `load_ticket`, przed modelem, retrieverem i checkpointem | Przed triage na danych prawdziwych klientów | Zespół |
 | T29 | Klasa ryzyka AI Act i umowa powierzenia z dostawcą modelu | Nota o klasie (ograniczone ryzyko) i tabela podmiotów przetwarzających w `docs/DANE-I-RETENCJA.md`; OpenRouter tylko bez zbierania danych | Przed pierwszym wdrożeniem z danymi klientów | Dział prawny |
 | T30 | Limit żądań na tenanta albo globalny przy wycieku klucza API | Drugi licznik na tenanta (`RATE_LIMIT_TENANT_PER_MINUTE`) w tym samym guardzie; limit na klucz dopiero z wieloma kluczami | Przed wdrożeniem z więcej niż jednym klientem API albo po pierwszym alercie kosztu | Zespół |
+| T31 | Licencja repozytorium a warunki CodeQL | Zostać bez licencji i używać CodeQL zgodnie z dokumentacją GitHuba, do czasu decyzji o licencji szablonu | Przy decyzji o licencji szablonu albo przed użyciem szablonu w prywatnym repozytorium | Właściciel repozytorium |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest rozstrzygnięte, a zadanie 11.17 musi dodać audyt `expired` przy usuwaniu rozmów, bo usuwanie kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -639,6 +640,28 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 
 ---
 
+## T31. Licencja repozytorium a warunki CodeQL
+
+- **Pytanie:** czy repozytorium bez licencji może dalej używać CodeQL w CI, czy trzeba dodać licencję OSI albo zmienić narzędzie SAST?
+- **Kontekst:**
+  - źródło: plan zmiany `security-scans-in-ci` (S-30), job `sast` w `.github/workflows/security.yml`;
+  - warunki CodeQL CLI (https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md) pozwalają na użycie w CI dla kodu na licencji zatwierdzonej przez OSI. Dokumentacja GitHuba udostępnia code scanning każdemu publicznemu repozytorium;
+  - repozytorium jest publiczne, należy do konta osobistego i nie ma pliku `LICENSE`. Nie spełnia więc wprost warunku licencji OSI, choć mieści się w tym, co opisuje dokumentacja GitHuba;
+  - `sast` jest wymaganym checkiem rulesetu `main` od kroku 4.3 planu zmiany. Wynik joba nie zależy od ustawień code scanning: bramka czyta pliki SARIF i `.github/codeql/allowlist.json`;
+  - pomiar z planu zmiany na sześciu podatnych wzorcach: CodeQL z domyślnym zestawem zapytań zgłosił sześć (pięć z `security-severity` 7.0 lub więcej), a Semgrep CE dwa;
+  - licencja rozstrzyga też, na jakich warunkach inni używają szablonu. To decyzja prawna poza zakresem S-30.
+- **Opcje:**
+  1. Zostawić repozytorium bez licencji i używać CodeQL zgodnie z dokumentacją GitHuba (code scanning dla publicznych repozytoriów).
+  2. Dodać licencję OSI (np. MIT albo Apache-2.0). Usuwa rozbieżność, ale otwiera szablon na warunkach tej licencji.
+  3. Zmienić narzędzie SAST na takie bez tego warunku (np. Semgrep CE albo Opengrep). Wymaga nowych kroków analizy w jobie `sast`, dopasowania bramki do pliku SARIF nowego narzędzia i nowego pomiaru na próbce.
+- **Rekomendacja:** propozycja do zatwierdzenia przez właściciela repozytorium.
+  - **Wybór:** opcja 1, do czasu decyzji o licencji szablonu.
+  - **Dlaczego:** repozytorium jest publiczne na GitHub.com, czyli jest przypadkiem, który dokumentacja GitHuba obejmuje. Opcja 2 to decyzja o całym szablonie, a nie o skanie, więc nie powinna zapaść przy okazji S-30. Opcja 3 obniża wykrywalność: Semgrep CE zgłosił 2 z 6 wzorców próbki, a CodeQL 6. Ryzyko opcji 1 dotyczy warunków licencji, a nie zabezpieczeń, a wycofanie jest tanie: zdjęcie checku `sast` z rulesetu i usunięcie joba.
+  - **Zmiana w planie:** brak. S-30 nie ma zadania w `docs/plan-implementacji/`, a opcja 1 to stan po zmianie `security-scans-in-ci`. Po wyborze opcji 2: plik `LICENSE` w korzeniu, pole `license` w `package.json` i usunięcie T31 z wiersza „Podatny wzorzec w kodzie” w `docs/THREAT-MODEL.md`. Po wyborze opcji 3: nowa zmiana, która wymienia kroki CodeQL w `.github/workflows/security.yml` i dopasowuje bramkę oraz `.github/codeql/allowlist.json` do nowego narzędzia.
+  - **Wrócić, gdy:** właściciel zdecyduje o licencji szablonu, repozytorium przestanie być publiczne, szablon trafi do prywatnego repozytorium (code scanning wymaga tam płatnej licencji GitHuba) albo GitHub zmieni warunki CodeQL.
+
+---
+
 ## Zmiany w planie po przyjęciu rekomendacji
 
 | Punkt | Zadania | Zmiana | Status |
@@ -665,5 +688,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 | T28 | 6.1 | `redactText` na temacie ticketu w `load_ticket` i test w `tests/graph/ticket-triage.test.ts` | Czeka na decyzję |
 | T29 | 11.17, 11.20 | Sekcje „Podmioty przetwarzające” i „Klasa ryzyka AI Act” w `docs/DANE-I-RETENCJA.md`; ustawienia prywatności OpenRoutera w runbooku | Czeka na dział prawny |
 | T30 | 10.4 | `RATE_LIMIT_TENANT_PER_MINUTE` i drugi `hit` na tenanta w `RateLimitGuard`; test dwóch użytkowników jednego tenanta w `tests/unit/api/rate-limit.test.ts` | Czeka na decyzję |
+| T31 | brak (S-30 jest poza `docs/plan-implementacji/`) | Przy opcji 2: plik `LICENSE` i pole `license` w `package.json`. Przy opcji 3: inne narzędzie w jobie `sast` (`.github/workflows/security.yml`) i bramka dopasowana do jego pliku SARIF | Czeka na decyzję. Opcja 1 to stan po zmianie `security-scans-in-ci` |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

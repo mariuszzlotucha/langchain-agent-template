@@ -491,6 +491,22 @@ Lokalnie (4 wątki) budowa bazy CodeQL trwała 16 s, a analiza JS/TS 40 s. W CI 
 - PR z forka ma token tylko do odczytu; wysyłka SARIF może się nie udać i `sast` będzie czerwony. Zmianę z forka właściciel przenosi na gałąź repo, tak jak przy `ai-review`.
 - Ryzyko licencyjne CodeQL jest zapisane w T31.
 
+## Odchylenia z implementacji
+
+Zmiany względem planu, przyjęte w implementacji i po przeglądzie `reviews/impl-review.md` (F1–F10):
+
+- **Cel skanu Gitleaks to katalog `.git`, nie drzewo robocze.** Key Discovery o `--gitleaks-ignore-path` jest nieprawdziwe: Gitleaks czyta też `.gitleaksignore` z korzenia skanowanego katalogu, niezależnie od flagi. Skan `.git` zamyka tę drogę, bo PR nie położy tam pliku.
+- **Flagi Gitleaks: `--verbose` i `--no-color`.** `--verbose` drukuje regułę, plik i commit, na których opiera się procedura z README 5.4. `--no-color` pozwala krokom szukać poziomu `ERR` i `FTL` w logu. Obie pilnuje test.
+- **Kody wyjścia Gitleaks.** Key Discovery „1 przy wycieku albo błędzie” nie jest pełne: przy zakresie, którego git nie odczyta, Gitleaks 8.30.1 loguje `ERR`, skanuje 0 commitów i kończy się kodem 0 (F1). Krok skanu sprawdza zakres przez `git rev-list` przed skanem i jest czerwony przy linii `ERR` albo `FTL` w logu; krok zakresu oddaje też goły `range`.
+- **Wpis `.github/codeql/allowlist.json` ma pięć pól, nie cztery.** Piąte pole `sources` to posortowana lista różnych ścieżek z `relatedLocations` wyniku (F2). Nowe źródło danych dla wyjątkowanej linii daje czerwony `sast`. Dziś źródło to `src/api/common/auth/api-key-identity.guard.ts`.
+- **Wersja CodeQL CLI: `tools: linked` w kroku `init` (F3).** Key Discovery „wersja akcji wyznacza wersję CLI” bez tego wejścia nie jest prawdziwe: akcja bierze najnowsze CLI włączone flagą GitHuba.
+- **Bramka SAST wymaga dowodu analizy (F6, F7, F10).** Każdy plik SARIF to jeden dokument z co najmniej jednym runem i tablicą `results` w każdym runie. Run z paczką `codeql-action/pr-diff-range` (analiza zawężona do diffu) kończy bramkę błędem. `security-severity` `NaN` albo nie-liczba blokuje. Wpis pasujący tylko do wyniku poniżej progu jest błędem. Podsumowanie ucieka `<` i `>`.
+- **`.github/gitleaks.toml` ma trzy wyjątki pod `url-embedded-credentials`:** symbole zastępcze (`<…>`, `${VAR}`, `$VAR` tylko z wielkich liter, cyfr i `_`, F5), lokalną bazę (`localhost`, `127.0.0.1`) i wejście testu CORS w `tests/unit/config/env.test.ts`.
+- **Autotest skanera jest szerszy:** klucz i hasło w URL dodane i usunięte w następnym commicie, klucz w commicie scalającym, `.gitleaksignore` w korzeniu próbki z odciskami wszystkich trzech. Autotest jest też czerwony przy linii `ERR` albo `FTL`.
+- **Testy wykonują kroki zamiast porównywać tekst (F8).** Helper `workflow-steps.ts` ma konfigurowalne zaślepki `git` i `docker`; testy uruchamiają kroki skanu i autotestu dla kodów wyjścia 0, 1 i innych oraz sprawdzają regułę i allowlisty z `gitleaks.toml` na tabeli przypadków. Odstępstwo od „tylko `docker` w `REFUSED_COMMANDS`” z fazy 1.
+- **Luki opisane, nie zamknięte (F4, F5, F10).** Domyślna globalna allowlista Gitleaks (lockfile, `node_modules/`, pliki binarne, wiadomości commitów, wzorzec `true|false|null`), niewykrywane formy hasła w URL, anulowany oczekujący przebieg pusha do `main` i odcisk z SHA commita po squash albo rebase: README 5.4 i `docs/THREAT-MODEL.md`.
+- **Kryterium 3.3:** `.github/.gitleaksignore` nie istnieje; powstaje przy pierwszym odcisku (README 5.4). „0 wycieków w historii” zależy od domyślnej allowlisty Gitleaks.
+
 ## References
 
 - Roadmapa: `context/foundation/roadmap.md:345` (S-30), `context/foundation/roadmap.md:38` (MS-19)
@@ -510,36 +526,36 @@ Lokalnie (4 wątki) budowa bazy CodeQL trwała 16 s, a analiza JS/TS 40 s. W CI 
 
 #### Automated
 
-- [ ] 1.1 Testy pakietu recenzenta przechodzą, w tym nowy plik: `npm run review:check`
-- [ ] 1.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 1.3 Skan całej historii repo obrazem i flagami z workflow kończy się kodem 0 (uruchomiony lokalnie w Dockerze)
-- [ ] 1.4 Autotest uruchomiony lokalnie (dwa commity z kluczami z `openssl rand`, ten sam obraz i konfiguracja) kończy się wykryciem reguł `generic-api-key` i `url-embedded-credentials`
-- [ ] 1.5 Skan repo z plikiem `.gitleaksignore` dodanym w korzeniu próbnego klonu nadal zgłasza próbkę (plik spoza `.github/` nie wycisza)
-- [ ] 1.6 Autotest uruchomiony lokalnie zgłasza klucz dodany tylko w commicie scalającym, a ten sam skan bez `--diff-merges=first-parent` go nie zgłasza
+- [x] 1.1 Testy pakietu recenzenta przechodzą, w tym nowy plik: `npm run review:check` — 4b96292
+- [x] 1.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 4b96292
+- [x] 1.3 Skan całej historii repo obrazem i flagami z workflow kończy się kodem 0 (uruchomiony lokalnie w Dockerze) — 4b96292
+- [x] 1.4 Autotest uruchomiony lokalnie (dwa commity z kluczami z `openssl rand`, ten sam obraz i konfiguracja) kończy się wykryciem reguł `generic-api-key` i `url-embedded-credentials` — 4b96292
+- [x] 1.5 Skan repo z plikiem `.gitleaksignore` dodanym w korzeniu próbnego klonu nadal zgłasza próbkę (plik spoza `.github/` nie wycisza) — 4b96292
+- [x] 1.6 Autotest uruchomiony lokalnie zgłasza klucz dodany tylko w commicie scalającym, a ten sam skan bez `--diff-merges=first-parent` go nie zgłasza — 4b96292
 
 ### Phase 2: SAST
 
 #### Automated
 
-- [ ] 2.1 Testy pakietu recenzenta przechodzą, w tym przypadki bramki: `npm run review:check`
-- [ ] 2.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 2.3 Krok bramki uruchomiony przez `runStep` na SARIF z trzema znaleziskami z tabeli w Current State i z plikiem `.github/codeql/allowlist.json` z repo blokuje dokładnie dwa znaleziska z `tools/code-reviewer/` (stan sprzed poprawek)
-- [ ] 2.4 Ten sam test na SARIF z samym znaleziskiem `safe-compare.ts` kończy się kodem 0 (stan po poprawkach)
-- [ ] 2.5 Lokalny przebieg CodeQL 2.27.6 na czystym klonie gałęzi daje dokładnie jedno znalezisko (`safe-compare.ts`), a jego odcisk zgadza się z `.github/codeql/allowlist.json`
+- [x] 2.1 Testy pakietu recenzenta przechodzą, w tym przypadki bramki: `npm run review:check` — 6549fea
+- [x] 2.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 6549fea
+- [x] 2.3 Krok bramki uruchomiony przez `runStep` na SARIF z trzema znaleziskami z tabeli w Current State i z plikiem `.github/codeql/allowlist.json` z repo blokuje dokładnie dwa znaleziska z `tools/code-reviewer/` (stan sprzed poprawek) — 6549fea
+- [x] 2.4 Ten sam test na SARIF z samym znaleziskiem `safe-compare.ts` kończy się kodem 0 (stan po poprawkach) — 6549fea
+- [x] 2.5 Lokalny przebieg CodeQL 2.27.6 na czystym klonie gałęzi daje dokładnie jedno znalezisko (`safe-compare.ts`), a jego odcisk zgadza się z `.github/codeql/allowlist.json` — 6549fea
 
 ### Phase 3: Dokumentacja i decyzje
 
 #### Automated
 
-- [ ] 3.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 3.2 `README.md` zawiera nagłówek `### 5.4. Skany bezpieczeństwa`, a `docs/TO-BE-DISCUSSED.md` nagłówek `## T31.` oraz wiersze T31 w obu tabelach (sprawdzenie `grep`)
-- [ ] 3.3 Każda ścieżka pliku wymieniona w nowej sekcji README istnieje w repo
+- [x] 3.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 5752098
+- [x] 3.2 `README.md` zawiera nagłówek `### 5.4. Skany bezpieczeństwa`, a `docs/TO-BE-DISCUSSED.md` nagłówek `## T31.` oraz wiersze T31 w obu tabelach (sprawdzenie `grep`) — 5752098
+- [x] 3.3 Każda ścieżka pliku wymieniona w nowej sekcji README istnieje w repo — 5752098
 
 ### Phase 4: Dowód bramki i ruleset
 
 #### Manual
 
 - [ ] 4.1 Próbny PR: check `secret-scan` jest czerwony, a log wskazuje commit, który dodał klucz usunięty w następnym commicie; check `sast` jest czerwony, a podsumowanie wymienia `js/sql-injection`, `js/command-line-injection` i `js/code-injection`; PR zamknięty bez merge'a i gałąź usunięta
-- [ ] 4.2 PR implementacji: `sast` i `secret-scan` są zielone, a podsumowanie `sast` pokazuje dokładnie jeden wyjątek (`safe-compare.ts`) z powodem
+- [x] 4.2 PR implementacji: `sast` i `secret-scan` są zielone, a podsumowanie `sast` pokazuje dokładnie jeden wyjątek (`safe-compare.ts`) z powodem
 - [ ] 4.3 Po merge'u i potwierdzeniu właściciela: `gh api repos/{owner}/{repo}/rulesets/28815750` pokazuje konteksty `check`, `integration`, `sast` i `secret-scan` z `integration_id` 15368, a następny PR raportuje oba nowe checki jako wymagane
 - [ ] 4.4 Po merge'u i potwierdzeniu właściciela: alert `js/insufficient-password-hash` dla `safe-compare.ts` w zakładce Security ma stan odrzucony jako fałszywy alarm, z powodem z `.github/codeql/allowlist.json`

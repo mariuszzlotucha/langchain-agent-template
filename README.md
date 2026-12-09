@@ -527,9 +527,14 @@ CORS włącza `app.enableCors(options)`, czyli pakiet `cors` 2.8.6 z `@nestjs/pl
   - `evals` to na razie zaślepka. Bramkę evali dodaje zadanie 8.3.
 - `review.yml`: job `ai-review` na każdym PR do `main` (`opened`, `synchronize`, `reopened`, `labeled`), bez filtrów ścieżek. Zasady bramki i etykiet: `CODE_REVIEW.md`, sekcja 5.
 - `claude-review.yml`: doradczy przegląd Claude'a po dodaniu etykiety `claude-review`. Nie blokuje merge'a.
+- `security.yml`, na PR do `main` i na `push` do `main`, bez filtrów ścieżek i bez `if:` na jobach, więc biegnie też przy zmianie samej dokumentacji:
+  - `sast`: CodeQL dla JS/TS i dla workflow Actions. Czerwony, gdy w repozytorium jest podatny wzorzec o wysokiej wadze.
+  - `secret-scan`: Gitleaks na każdym commicie PR. Czerwony, gdy którykolwiek commit zawiera sekret.
+
+  Progi, wyjątki i procedura na czerwony check: sekcja 5.4.
 - `dependabot.yml`: raz w tygodniu PR tylko z lockfile dla korzenia, `tools/code-reviewer/` i `tools/code-reviewer/evals/`, bez majorów. Raz w miesiącu akcje GitHuba. Przebiegi Dependabota nie dostają sekretów Actions. PR npm zmieniają tylko lockfile, który wypada z diffu `ai-review`, więc check kończy się `skipped`. PR z akcjami zmieniają `.github/workflows/*.yml`, więc mają niepusty diff i potrzebują klucza (niżej).
 
-Repozytorium jest publiczne, więc ruleset `main` jest wymuszany (w prywatnym repo na koncie osobistym GitHub go nie egzekwuje). Ruleset wymaga PR i checków `check` oraz `ai-review`, blokuje force push i usunięcie `main`, a lista bypass jest pusta. Każda zmiana idzie więc przez gałąź i PR, także zmiana właściciela. Ruleset nie wymaga przeglądu Code Owners: właściciel jest jedynym współtwórcą, a autor nie może zatwierdzić własnego PR. `.github/CODEOWNERS` tylko dokumentuje, kto odpowiada za `.github/` i `tools/code-reviewer/`.
+Repozytorium jest publiczne, więc ruleset `main` jest wymuszany (w prywatnym repo na koncie osobistym GitHub go nie egzekwuje). Ruleset wymaga PR i checków `check` oraz `ai-review`, blokuje force push i usunięcie `main`, a lista bypass jest pusta. Każda zmiana idzie więc przez gałąź i PR, także zmiana właściciela. Checki `sast` i `secret-scan` są wymagane od zmiany rulesetu, którą właściciel wykonuje po merge'u zmiany `security-scans-in-ci` (krok 4.3 jej planu), a nie od samego merge'u. Do tej zmiany raportują na każdym PR, ale nie blokują merge'a. Ruleset nie wymaga przeglądu Code Owners: właściciel jest jedynym współtwórcą, a autor nie może zatwierdzić własnego PR. `.github/CODEOWNERS` tylko dokumentuje, kto odpowiada za `.github/` i `tools/code-reviewer/`.
 
 Sekrety repozytorium: `OPENROUTER_API_KEY` (recenzent, limit kredytu klucza to budżet przeglądów) i `CLAUDE_CODE_OAUTH_TOKEN` (`claude-review`). `OPENROUTER_API_KEY` dodaj też jako sekret Dependabota (Settings → Secrets and variables → Dependabot). Bez niego PR Dependabota z akcjami kończą się `error` i blokują merge. Z nim dostają prawdziwy przegląd. Etykiety `ai-cr:passed`, `ai-cr:failed`, `ai-cr:review` i `claude-review` muszą istnieć w repozytorium. Workflow tylko je dodają i zdejmują.
 
@@ -568,3 +573,89 @@ npm run review:check
 - Bez `REVIEW_BASE_REF` i `REVIEW_HEAD_REF` recenzent ocenia sam diff, bez czytania repozytorium. Trzeba podać obie zmienne albo żadnej.
 - `npm run review:check` sprawdza typy i testy pakietu, bez sieci i kluczy. Bramka korzenia (`npm run typecheck && npm run lint && npm test`) ich nie obejmuje.
 - Evale: `npm ci --prefix tools/code-reviewer/evals`, potem `npm run evals:review`. Wymagają Node 22.22 lub nowszego i klucza. Są płatne i nie biegną w CI. Szczegóły: `tools/code-reviewer/evals/README.md`.
+
+### 5.4. Skany bezpieczeństwa
+
+Workflow `.github/workflows/security.yml` ma dwa niezależne joby. Każdy decyduje o wyniku własnym kodem wyjścia, bez udziału ustawień code scanning w GitHubie.
+
+| Check | Narzędzie | Zakres | Czerwony, gdy |
+|---|---|---|---|
+| `secret-scan` | Gitleaks 8.30.1: reguły domyślne i reguła `url-embedded-credentials` (hasło w adresie URL) z `.github/gitleaks.toml` | Każdy commit PR (`base..head`), a po merge'u każdy commit pusha do `main`. Także diff commita scalającego (`--diff-merges=first-parent`) | Którykolwiek commit dodaje sekret, także gdy późniejszy commit go usuwa |
+| `sast` | CodeQL 2.27.6 dla JS/TS i dla workflow Actions, domyślny zestaw zapytań | Całe repozytorium poza katalogami testów, także na PR (nie tylko linie z diffu) | Wynik ma `security-severity` 7.0 lub więcej albo, gdy zapytanie nie ma tej właściwości, poziom `error` |
+
+- `secret-scan` zaczyna każdy przebieg od autotestu skanera na jednorazowym repozytorium z kluczami z `openssl rand`: klucz i hasło w adresie URL dodane i usunięte w następnym commicie oraz klucz dodany w commicie scalającym. Gdy skaner nie wykryje tej próbki, job jest czerwony, choć PR nie ma sekretu. Zepsuty jest wtedy obraz, konfiguracja albo flagi.
+- `secret-scan` zawodzi bezpiecznie. Gitleaks 8.30.1 przy zakresie, którego git nie umie odczytać, loguje linię `ERR`, skanuje 0 commitów i kończy się kodem 0. Dlatego krok skanu najpierw sprawdza zakres przez `git rev-list` na runnerze, a po skanie jest czerwony przy każdej linii `ERR` albo `FTL` w logu Gitleaks, niezależnie od kodu wyjścia.
+- `sast` zawodzi bezpiecznie. Jest czerwony także wtedy, gdy nie ma pliku SARIF, plik SARIF jest pusty albo nieczytelny, nie jest jednym dokumentem z co najmniej jednym runem i tablicą wyników w każdym runie, pochodzi z analizy zawężonej do diffu (paczka `codeql-action/pr-diff-range`), wynik wskazuje regułę, której nie ma w pliku SARIF, `security-severity` nie jest liczbą, plik wyjątków ma błędny kształt albo wyjątek nie pasuje do żadnego blokującego wyniku.
+- Wyniki `sast` o niższej wadze są w podsumowaniu joba (zapytanie, waga, plik z linią, status) i nie blokują.
+
+**Czego skany nie obejmują.**
+
+- Katalogów testów w `sast`: `tests/` i `tools/code-reviewer/tests/` są poza skanem (`.github/codeql/codeql-config.yml`), więc podatny wzorzec w pliku testu nie blokuje PR. `secret-scan` nie ma takiego wyłączenia.
+- Wyników o wadze poniżej 7.0, np. otwartego przekierowania (6.1).
+- Klucza wklejonego w zwykłe zdanie, bez słowa kluczowego obok. Żadna reguła Gitleaks go nie zgłasza.
+- PR z forka. Jego token ma tylko odczyt, więc wysyłka wyników CodeQL może się nie udać i `sast` będzie czerwony. Zmianę z forka właściciel przenosi na gałąź tego repozytorium, tak jak przy `ai-review`.
+- Zmian przed wypchnięciem. Natywny secret scanning i push protection GitHuba są wyłączone, więc sekret jest wykrywany dopiero w wypchniętym commicie, gdy jest już publiczny.
+- Miejsc z domyślnej globalnej allowlisty Gitleaks. `.github/gitleaks.toml` ma `useDefault = true`, więc dziedziczy ją razem z regułami, także dla `url-embedded-credentials`. Nie są skanowane: pliki binarne i graficzne, pliki z bajtem NUL, `node_modules/`, `package-lock.json` i inne lockfile (np. pole `resolved` z hasłem do rejestru), ścieżki z samym `gitleaks.toml` i wiadomości commitów. Globalny wzorzec `(?i)^true|false|null$` odrzuca też hasło, które zaczyna się od `true`, zawiera `false` albo kończy się na `null`.
+- Części form hasła w adresie URL. Reguła `url-embedded-credentials` nie łapie hasła z `/` albo cudzysłowem, tokenu w samej nazwie użytkownika (`https://TOKEN@host`) ani `password=` w parametrze zapytania.
+- Zakresu pusha do `main`, którego przebieg GitHub anulował w kolejce. Grupa concurrency trzyma jeden oczekujący przebieg: gdy trzeci push przychodzi, kiedy jeden przebieg trwa, a drugi czeka, drugi jest anulowany i jego commity nie są skanowane na `main`. Na PR te same commity przeszły już `secret-scan`.
+
+Reguła hasła w URL nie ma progu entropii. Przykładowy adres w dokumentacji ze zwykłym słowem w miejscu hasła (np. `password`) daje czerwony `secret-scan`: w miejscu hasła pisz `<hasło>`.
+
+**Wyjątki.** Własne wyjątki repozytorium są tylko w `.github/` i każdy ma powód. Poza nimi działa domyślna globalna allowlista Gitleaks (wyżej, „Czego skany nie obejmują”). Komentarz wyciszający w kodzie (`gitleaks:allow`, komentarze CodeQL) nie zdejmuje blokady. PR z wyjątkiem zmienia `.github/`, więc właściciel czyta go sam.
+
+| Plik | Kiedy | Wpis |
+|---|---|---|
+| `.github/codeql/allowlist.json` | Jedno znalezisko `sast`, które nie jest podatnością | Obiekt z dokładnie pięcioma polami: niepuste teksty `rule` (identyfikator zapytania), `path` (plik), `lineHash` (odcisk linii) i `reason` (powód po angielsku; podsumowanie joba pokazuje go przy wyniku) oraz `sources`, posortowana lista różnych ścieżek z `relatedLocations` wyniku (pliki, z których pochodzą dane) |
+| `.github/gitleaks.toml` | Ciąg, który nie jest sekretem i zostaje w plikach | Wzorzec z powodem w polu `description`: `[[rules.allowlists]]` pod regułą z tego pliku albo `[[allowlists]]` z `targetRules` dla reguły domyślnej |
+| `.github/.gitleaksignore` (jeszcze nie istnieje, powstaje przy pierwszym odcisku) | Jedno znalezisko: klucz, który jest już wymieniony i usunięty z plików | Wiersz `Fingerprint` z logu joba (`<commit>:<plik>:<reguła>:<linia>`), z powodem w komentarzu `#` nad nim |
+
+- **Wyjątek SAST dotyczy jednego znaleziska i jego źródeł.** Pasuje, gdy zgadzają się cztery pola: `rule`, `path`, `lineHash` i `sources`. Zmiana treści linii zmienia odcisk i unieważnia wyjątek. Nowy plik, z którego dane docierają do wyjątkowanej linii, zmienia `sources`: wyjątek przestaje pasować i wynik blokuje, a błąd joba podaje `lineHash` i `sources` wyniku. Nowy przepływ z pliku, który już jest w `sources`, nadal pasuje do wpisu: tę lukę zamyka tylko przegląd człowieka. Dziś jest jeden wpis: `js/insufficient-password-hash` w `src/api/common/auth/safe-compare.ts`, ze źródłem `src/api/common/auth/api-key-identity.guard.ts`.
+- **Skąd wziąć `lineHash`.** Podsumowanie czerwonego joba pokazuje zapytanie, wagę i plik z linią, ale nie odcisk. Odcisk to pole `partialFingerprints.primaryLocationLineHash` wyniku w pliku SARIF (`sources` to ścieżki z jego `relatedLocations`), a workflow nie zapisuje tego pliku jako artefaktu. Odczytaj go z lokalnego przebiegu CodeQL w tej samej wersji CLI (paczka z wydania `codeql-bundle-v2.27.6` repozytorium `github/codeql-action`), w czystym klonie gałęzi:
+
+  ```
+  codeql database create /tmp/codeql-db --language=javascript-typescript --build-mode=none \
+    --codescanning-config=.github/codeql/codeql-config.yml
+  codeql database analyze /tmp/codeql-db codeql/javascript-queries:codeql-suites/javascript-code-scanning.qls \
+    --format=sarif-latest --output=/tmp/codeql.sarif
+  jq -r '.runs[].results[] | [.ruleId, .locations[0].physicalLocation.artifactLocation.uri, .partialFingerprints.primaryLocationLineHash, ([.relatedLocations[]?.physicalLocation.artifactLocation.uri] | unique | tojson)] | @tsv' /tmp/codeql.sarif
+  ```
+
+  Dla znaleziska w workflow Actions: `--language=actions` i zestaw `codeql/actions-queries:codeql-suites/actions-code-scanning.qls`.
+
+- **Wyjątek SAST, który nie pasuje do żadnego blokującego wyniku, kończy `sast` błędem.** PR, który naprawia albo zmienia wyjątkowaną linię albo jej źródła, usuwa albo aktualizuje wpis w tym samym PR. Wpis, który pasuje tylko do wyniku poniżej progu, też jest błędem: usuń go. Ten sam błąd na PR, który nie dotyka wyjątkowanego pliku, znaczy, że analiza znów widzi tylko diff: sprawdź `CODEQL_ACTION_DIFF_INFORMED_QUERIES` w `security.yml`.
+- **`.github/gitleaks.toml` ma dziś trzy wyjątki**, wszystkie pod regułą `url-embedded-credentials`: symbole zastępcze w miejscu hasła (`<hasło>`, `${VAR}` i `$VAR` z wielkich liter, cyfr i `_`; hasło, które tylko zaczyna się od `$`, jest zgłaszane), lokalną bazę deweloperską `agent:agent@localhost` i jedno wejście testu CORS w `tests/unit/config/env.test.ts`.
+- **Trwały wyjątek sekretów idzie do `.github/gitleaks.toml`, nie do `.github/.gitleaksignore`.** Odcisk zawiera SHA commita, więc nie obejmuje tej samej linii w innym commicie. Diff scalenia `main` do gałęzi pokazuje też zmiany przyniesione z `main`: ciąg, który został w plikach, wraca wtedy jako nowe znalezisko w commicie scalającym. Odcisk służy więc tylko kluczowi, który jest wymieniony i usunięty z plików.
+- **`.gitleaksignore` w korzeniu repozytorium nic nie wycisza.** Skan czyta katalog `.git`, a nie drzewo robocze, i bierze odciski tylko z `.github/.gitleaksignore`.
+
+**O merge'u decyduje `sast`**, a nie check „CodeQL” ani alerty w zakładce Security. Check „CodeQL”, który GitHub dodaje do PR z wyników code scanning, patrzy tylko na linie z diffu i nie jest wymagany. Wyjątek z `.github/codeql/allowlist.json` nie zamyka alertu w GitHubie, a odrzucenie alertu nie zdejmuje blokady `sast`. Alert dla wyjątkowanego znaleziska właściciel odrzuca ręcznie, z tym samym powodem.
+
+**Czerwony `secret-scan`.** Log joba pokazuje regułę, plik, commit i odcisk (`Fingerprint`) każdego znaleziska. Sam sekret jest w logu zamaskowany.
+
+1. Najpierw wymień klucz u dostawcy. Repozytorium jest publiczne, więc klucz z wypchniętego commita jest ujawniony, także po usunięciu pliku i po przepisaniu gałęzi.
+2. Usuń klucz z plików.
+3. Potem jedno z dwojga: przepisz historię gałęzi PR tak, żeby żaden jej commit nie zawierał klucza (ruleset blokuje force push tylko na `main`), albo dopisz odcisk znaleziska do `.github/.gitleaksignore`. Odcisk zawiera SHA commita, więc działa na `main` tylko po merge'u, który zachowuje commity PR (merge commit). Po squash albo rebase commit na `main` ma nowy SHA i push do `main` jest czerwony: wtedy przepisz historię gałęzi.
+
+Fałszywy alarm (ciąg, który nie jest sekretem) dostaje wzorzec w `.github/gitleaks.toml`, bez wymiany klucza.
+
+**Skan lokalny.** To samo wywołanie co w jobie: ten sam obraz z digestem, te same flagi i katalog `.git` jako cel. Repozytorium jest montowane tylko do odczytu, a `safe.directory` idzie przez zmienne `GIT_CONFIG_*`. Uruchom w korzeniu klonu, po `git fetch origin main`:
+
+```
+docker run --rm \
+  -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+  -v "$PWD:/workspace:ro" \
+  ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+  git --config=/workspace/.github/gitleaks.toml --gitleaks-ignore-path=/workspace/.github \
+  --ignore-gitleaks-allow --redact --no-banner --verbose --no-color \
+  --log-opts="--diff-merges=first-parent origin/main..HEAD" /workspace/.git
+```
+
+- Skanuje commity z `origin/main..HEAD`, czyli te, które zobaczy check na PR. Zmian bez commita nie widzi.
+- Najpierw sprawdź zakres: `git rev-list --count origin/main..HEAD`. Gdy git go nie odczyta (np. bez `git fetch`), Gitleaks skanuje 0 commitów i kończy się kodem 0.
+- Kod wyjścia 1 znaczy znalezisko albo błąd skanu. Kod 0 znaczy brak znalezisk tylko wtedy, gdy log nie ma linii `ERR` ani `FTL`.
+
+**Wersje.**
+
+- **CodeQL.** Wersję CLI i zapytań wyznacza przypięta wersja `github/codeql-action` w `security.yml` (v4.39.6 daje CLI 2.27.6), bo krok `init` ma `tools: linked`. Bez tego wejścia akcja bierze najnowsze CLI włączone flagą GitHuba, więc zapytania mogłyby się zmienić bez PR. Podbija ją Dependabot w comiesięcznym PR z akcjami. Taki PR może przynieść nowe zapytania i nowe znaleziska w starym kodzie: rozwiązaniem jest poprawka albo wyjątek w tym samym PR. Może też zmienić sposób liczenia `lineHash` albo przełącznik `CODEQL_ACTION_DIFF_INFORMED_QUERIES`. W obu przypadkach `sast` jest czerwony z błędem niepasującego wyjątku: w pierwszym zaktualizuj wpis, w drugim sprawdź w źródłach nowej wersji akcji, jak wyłączyć analizę ograniczoną do diffu.
+- **Gitleaks.** Dependabot nie podbija obrazu. Nową wersję wpisuje się ręcznie w `GITLEAKS_IMAGE` w `security.yml`, tag i digest razem, i w poleceniu skanu lokalnego wyżej. Digest pokazuje `docker buildx imagetools inspect ghcr.io/gitleaks/gitleaks:<tag>`. Po zmianie obrazu sprawdź listę słów stopu reguły `generic-api-key` w komentarzu nad krokiem autotestu.
+
+**Break-glass.** Zasady są te same co dla `ai-review` (sekcja 5.2). Gdy `sast` albo `secret-scan` nie może przejść z powodów spoza PR (np. niedostępny obraz Gitleaks albo niedostępna paczka CodeQL), właściciel zdejmuje ten check z rulesetu `main`, scala PR, przywraca check ze źródłem GitHub Actions (`integration_id`) i sprawdza, że raportuje na następnym PR. Decyduje tylko właściciel. Agent nigdy sam nie zdejmuje checku, a znalezisko nie jest powodem: od niego jest poprawka kodu, wymiana klucza albo wyjątek z powodem. Przed usunięciem `security.yml` najpierw zdejmij oba checki z rulesetu.

@@ -197,6 +197,47 @@ describe("readFile", () => {
     expect(calls.map((c) => c.target)).toEqual(["../x", "../etc/passwd", ...secrets]);
   });
 
+  it("refuses a path for every secrets glob and reads paths that only look alike", async () => {
+    const { tools } = createRepoTools(repo, { maxCalls: 20 });
+    // One path per glob, in the order of SECRET_GLOBS.
+    const secrets = [
+      ".env.production",
+      "apps/worker/.dev.vars.staging",
+      "keys/id_rsa.pub",
+      "id_dsa",
+      "home/.ssh/id_ecdsa",
+      "deploy/id_ed25519.bak",
+      "tls/chain.pem",
+      "tls/server.key",
+      "certs/client.p12",
+      "certs/Client.PFX",
+    ];
+    for (const path of secrets) {
+      expect(await call(tools.readFile.execute, { path, revision: "head" }), path).toBe(
+        `Refused: ${path} looks like a secrets file.`,
+      );
+    }
+    // The dot of a glob is a dot and the name is the last segment: none of these is in the repository, so a
+    // path that passes the secrets check is answered as not found.
+    const lookalikes = [
+      "src/environment.ts",
+      "docs/keynote.md",
+      "config/aenv",
+      "config/dev.vars",
+      "docs/monkey",
+      "certs/serverpem",
+      "certs/server.pem.md",
+      "src/id_rsa/loader.ts",
+      "src/my_id_rsa",
+      "docs/notes-p12",
+    ];
+    for (const path of lookalikes) {
+      expect(await call(tools.readFile.execute, { path, revision: "head" }), path).toBe(
+        `Not found at head: ${path}`,
+      );
+    }
+  });
+
   it("answers a binary file over a megabyte as binary and charges the call", async () => {
     const { tools, calls } = createRepoTools(repo);
     expect(await call(tools.readFile.execute, { path: "assets/shot.png", revision: "head" })).toBe(
