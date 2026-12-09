@@ -1,10 +1,10 @@
 ---
 change_id: security-scans-in-ci
 title: SAST i skan sekretów jako wymagane checki PR
-status: impl_reviewed
+status: archived
 created: 2026-12-09
 updated: 2026-12-09
-archived_at: null
+archived_at: 2026-12-09T23:32:41Z
 ---
 
 ## Notes
