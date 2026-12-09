@@ -556,6 +556,6 @@ Zmiany względem planu, przyjęte w implementacji i po przeglądzie `reviews/imp
 #### Manual
 
 - [ ] 4.1 Próbny PR: check `secret-scan` jest czerwony, a log wskazuje commit, który dodał klucz usunięty w następnym commicie; check `sast` jest czerwony, a podsumowanie wymienia `js/sql-injection`, `js/command-line-injection` i `js/code-injection`; PR zamknięty bez merge'a i gałąź usunięta
-- [ ] 4.2 PR implementacji: `sast` i `secret-scan` są zielone, a podsumowanie `sast` pokazuje dokładnie jeden wyjątek (`safe-compare.ts`) z powodem
+- [x] 4.2 PR implementacji: `sast` i `secret-scan` są zielone, a podsumowanie `sast` pokazuje dokładnie jeden wyjątek (`safe-compare.ts`) z powodem
 - [ ] 4.3 Po merge'u i potwierdzeniu właściciela: `gh api repos/{owner}/{repo}/rulesets/28815750` pokazuje konteksty `check`, `integration`, `sast` i `secret-scan` z `integration_id` 15368, a następny PR raportuje oba nowe checki jako wymagane
 - [ ] 4.4 Po merge'u i potwierdzeniu właściciela: alert `js/insufficient-password-hash` dla `safe-compare.ts` w zakładce Security ma stan odrzucony jako fałszywy alarm, z powodem z `.github/codeql/allowlist.json`
