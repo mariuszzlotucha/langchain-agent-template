@@ -233,6 +233,48 @@ describe("loadEnv", () => {
       ));
   });
 
+  describe("CORS allowed origins", () => {
+    it("defaults CORS_ALLOWED_ORIGINS to an empty list", () =>
+      expect(loadEnv(base).CORS_ALLOWED_ORIGINS).toEqual([]));
+
+    it("takes the empty list for an empty string", () =>
+      expect(loadEnv({ ...base, CORS_ALLOWED_ORIGINS: "" }).CORS_ALLOWED_ORIGINS).toEqual([]));
+
+    it("parses a list, trims items and drops repeats", () =>
+      expect(
+        loadEnv({
+          ...base,
+          CORS_ALLOWED_ORIGINS:
+            " https://app.example.com , http://localhost:5173,https://app.example.com",
+        }).CORS_ALLOWED_ORIGINS,
+      ).toEqual(["https://app.example.com", "http://localhost:5173"]));
+
+    it.each([
+      ["the wildcard", "*"],
+      ["null", "null"],
+      ["an origin with a path", "https://secret-host.example/app"],
+      ["an origin with a trailing slash", "https://secret-host.example/"],
+      ["an origin with a query", "https://secret-host.example?a=1"],
+      ["an origin with credentials", "https://user:secret-pass@secret-host.example"],
+      ["the ftp: scheme", "ftp://secret-host.example"],
+      ["a text without a scheme", "secret-host.example"],
+      ["a wrong item next to a good one", "https://app.example.com,secret-host.example"],
+    ])("rejects %s without echoing it", (_label, value) => {
+      let error: unknown;
+      try {
+        loadEnv({ ...base, CORS_ALLOWED_ORIGINS: value });
+      } catch (caught: unknown) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).issues).toEqual([
+        "CORS_ALLOWED_ORIGINS: must be a comma-separated list of origins such as https://app.example.com or http://localhost:5173: scheme http or https, host and optional port, without a path, trailing slash, query or credentials; * and null are not allowed",
+      ]);
+      // The message names `*` and `null` as not allowed; nothing else of the input is in it.
+      expect((error as ConfigError).message).not.toContain("secret");
+    });
+  });
+
   describe("persistence", () => {
     it("defaults to postgres with a 15000 ms statement timeout", () => {
       const env = loadEnv({ ...base, PERSISTENCE: undefined });
@@ -427,6 +469,14 @@ describe("buildStartupSummary", () => {
 
   it("prints list variables comma-separated", () =>
     expect(buildStartupSummary(loadEnv(base)).TRIAGE_ESCALATE_PRIORITIES).toBe("high,urgent"));
+
+  it("prints CORS_ALLOWED_ORIGINS comma-separated, and empty without origins", () => {
+    expect(buildStartupSummary(loadEnv(base)).CORS_ALLOWED_ORIGINS).toBe("");
+    const origins = "https://app.example.com,http://localhost:5173";
+    expect(
+      buildStartupSummary(loadEnv({ ...base, CORS_ALLOWED_ORIGINS: origins })).CORS_ALLOWED_ORIGINS,
+    ).toBe(origins);
+  });
 
   it("drops a query that carries a password", () => {
     const url = "postgresql://localhost:5432/agent?sslmode=require";

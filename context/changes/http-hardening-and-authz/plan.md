@@ -432,18 +432,18 @@ Guard ról czyta metadane trasy przez `Reflector`, tak jak dziś guard tożsamo�
 
 #### Automated
 
-- [x] 2.1 Test macierzy przechodzi i obejmuje 10 tras: `npx vitest run tests/unit/api/authz-matrix.test.ts`
-- [x] 2.2 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Test macierzy przechodzi i obejmuje 10 tras: `npx vitest run tests/unit/api/authz-matrix.test.ts` — b21eb47
+- [x] 2.2 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — b21eb47
 
 ### Phase 3: Nagłówki bezpieczeństwa i CORS
 
 #### Automated
 
-- [ ] 3.1 Testy nagłówków i CORS przechodzą: `npx vitest run tests/unit/api/security-headers.test.ts tests/unit/api/cors.test.ts`
-- [ ] 3.2 Testy schematu env przechodzą: `npx vitest run tests/unit/config/env.test.ts`
-- [ ] 3.3 `helmet` jest przypięty dokładnie: `grep -n '"helmet": "9.0.0"' package.json` zwraca jedną linię
-- [ ] 3.4 Granice modułów bez zmian: `npx vitest run tests/unit/architecture.test.ts`
-- [ ] 3.5 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Testy nagłówków i CORS przechodzą: `npx vitest run tests/unit/api/security-headers.test.ts tests/unit/api/cors.test.ts`
+- [x] 3.2 Testy schematu env przechodzą: `npx vitest run tests/unit/config/env.test.ts`
+- [x] 3.3 `helmet` jest przypięty dokładnie: `grep -n '"helmet": "9.0.0"' package.json` zwraca jedną linię
+- [x] 3.4 Granice modułów bez zmian: `npx vitest run tests/unit/architecture.test.ts`
+- [x] 3.5 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 ### Phase 4: Dokumentacja i sprawdzenie ręczne
 
