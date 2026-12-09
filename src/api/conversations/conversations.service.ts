@@ -12,7 +12,7 @@ import { streamSupportAgent } from "../../agents/support/stream.js";
 import { toTranscript } from "../../agents/support/transcript.js";
 import { toTurnUsage } from "../../agents/support/turn-usage.js";
 import type { Core } from "../../composition.js";
-import { type Identity, ROLES } from "../../domain/identity.js";
+import type { Identity } from "../../domain/identity.js";
 import { remainingRefundableMinor } from "../../domain/ticket.js";
 import { AppError, toAppError } from "../../errors/app-error.js";
 import { threadIds } from "../../memory/thread-id.js";
@@ -21,7 +21,6 @@ import type { MetricEvent, TurnOutcome } from "../../ports/metrics.js";
 import { supportRunVersions } from "../../prompts/registry.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import { ActiveRuns } from "../common/active-runs.js";
-import { assertRole } from "../common/auth/assert-role.js";
 import {
   failedTurnOutcome,
   recordTurnMetrics,
@@ -43,16 +42,19 @@ export class ConversationsService {
   ) {}
 
   /**
-   * One agent turn of a conversation as SSE. Order: role, thread lease, pending approvals, then
-   * the stream. Every error with a status other than 200 (`FORBIDDEN`, `VALIDATION_FAILED`,
-   * `THREAD_BUSY`, `APPROVAL_PENDING`) is thrown before `writer.open()`: after the headers the
-   * exception filter can only end the response. A thread that waits on a decision takes no new
+   * One agent turn of a conversation as SSE. The route declares the role `support:agent` and
+   * `RolesGuard` enforces it before the rate limit, the budget and validation (401 → 403 → 429 →
+   * 400), so this service checks no role. Order here: thread lease, pending approvals, then the
+   * stream. Every error with a status other than 200 (the refusals before the service, then
+   * `THREAD_BUSY` and `APPROVAL_PENDING` here) is thrown before `writer.open()`: after the headers
+   * the exception filter can only end the response. A thread that waits on a decision takes no new
    * message: the check runs under the lease, so a decision cannot resume the thread meanwhile.
    * A run that ends on an interrupt sends `approval_required`, `usage` and `done`, without `final`;
    * an answer ends with `usage`, `final` and `done`.
    * From the stream on, a run error is an `error` event, then `done`. A client disconnect aborts
    * the run, also one before `writer.open()`. Every path after acquiring the lease releases it and
-   * logs one `conversation turn`; the earlier 400, 403 and 409 are logged by the exception filter.
+   * logs one `conversation turn`; the earlier 401, 403, 429, 400 and 409 are logged by the
+   * exception filter.
    *
    * A turn whose stream opened records `agent_turn` (`final`, `approval_required`, `aborted` for
    * `RUN_ABORTED`, `error` for any other code) with its duration and the time to the first event
@@ -68,7 +70,6 @@ export class ConversationsService {
     requestId: string,
   ): Promise<void> {
     const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
-    assertRole(identity, ROLES.supportAgent);
     const threadId = threadIds.conversation(identity, conversationId);
     // The metrics count from the request, the lease included; the log keeps its own `started`.
     const requestStarted = performance.now();
@@ -225,7 +226,6 @@ export class ConversationsService {
    * lease. A thread without a checkpoint is `NOT_FOUND`.
    */
   async getConversation(identity: Identity, conversationId: string): Promise<ConversationView> {
-    assertRole(identity, ROLES.supportAgent);
     const { conversationAgent, tickets, env, ports } = this.core;
     const threadId = threadIds.conversation(identity, conversationId);
     const snapshot = await conversationAgent.graph.getState({

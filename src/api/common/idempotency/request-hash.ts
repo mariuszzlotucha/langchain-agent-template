@@ -23,8 +23,10 @@ export function stableStringify(value: unknown): string {
 
 /**
  * Fingerprint of one request for `IdempotencyStore.begin`: same key, other request → mismatch.
- * `actorUserIdHash` scopes the key to one user: interceptors run before the role check in the
- * service, so another user of the tenant who knows the key gets 422, not the stored response.
+ * `actorUserIdHash` scopes the key to one user: another user of the tenant who knows the key gets
+ * 422, not the stored response. `RolesGuard` runs before interceptors, so a caller without the
+ * role the route declares gets 403 and takes no key; a check inside the service (e.g.
+ * `canDecide`) still runs after the interceptor.
  */
 export function requestHash(
   method: string,

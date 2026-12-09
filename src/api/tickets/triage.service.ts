@@ -1,7 +1,7 @@
 import { Command } from "@langchain/langgraph";
 import { Inject, Injectable } from "@nestjs/common";
 import type { Core } from "../../composition.js";
-import { type Identity, ROLES } from "../../domain/identity.js";
+import type { Identity } from "../../domain/identity.js";
 import { AppError, runTimeoutError, toAppError } from "../../errors/app-error.js";
 import type { TriageGraph } from "../../graphs/ticket-triage/graph.js";
 import { buildTriageRunConfig } from "../../graphs/ticket-triage/run-config.js";
@@ -14,7 +14,6 @@ import type { TurnOutcome } from "../../ports/metrics.js";
 import { triageRunVersions } from "../../prompts/registry.js";
 import type { SourceRef } from "../../tools/search-knowledge-base.tool.js";
 import { ActiveRuns } from "../common/active-runs.js";
-import { assertRole } from "../common/auth/assert-role.js";
 import { failedTurnOutcome, recordTurnMetrics } from "../common/metrics/turn-metrics.js";
 import { CORE } from "../tokens.js";
 import type { ResumeBody, TriageResult } from "./dto.js";
@@ -95,7 +94,6 @@ export class TriageService {
    * `awaiting_input` again, without a new run and without the model.
    */
   async triage(identity: Identity, ticketId: string, requestId: string): Promise<TriageResult> {
-    assertRole(identity, ROLES.supportAgent);
     const { triageGraph } = this.core;
     return this.runLeased(identity, ticketId, requestId, async (config) => {
       const pending = await pendingEscalation(triageGraph, config);
@@ -116,7 +114,6 @@ export class TriageService {
     body: ResumeBody,
     requestId: string,
   ): Promise<TriageResult> {
-    assertRole(identity, ROLES.supportLead);
     const { triageGraph } = this.core;
     return this.runLeased(identity, ticketId, requestId, async (config) => {
       const pending = await pendingEscalation(triageGraph, config);

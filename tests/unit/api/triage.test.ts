@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROLES } from "../../../src/domain/identity.js";
 import { threadIds } from "../../../src/memory/thread-id.js";
 import { createLogger } from "../../../src/observability/logger.js";
@@ -9,6 +9,7 @@ import { SchemaRoutedModel } from "../../fakes/schema-routed-model.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { triageClassification } from "../../support/model-replies.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 import { testEnv } from "../../support/test-env.js";
 import { TEST_IDENTITY } from "../../support/test-identity.js";
@@ -34,12 +35,6 @@ const ID_KEY = /tenant|user|conversation|thread|ticket/i;
 
 const agent = () => authHeaders({ roles: [ROLES.supportAgent] });
 const lead = () => authHeaders({ userId: "lead-1", roles: [ROLES.supportLead] });
-
-const classification = (category: string, priority = "normal") => ({
-  category,
-  priority,
-  rationale: "test",
-});
 
 describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
   let app: TestApp;
@@ -70,7 +65,7 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
 
   /** Triage of `ticketId` classified as refund: the escalation that waits for a lead. */
   const escalate = async (ticketId: string): Promise<Awaiting> => {
-    model.answer("triage_classification", classification("refund"));
+    model.answer("triage_classification", triageClassification("refund"));
     const res = await triage(ticketId);
     expect(res.status).toBe(200);
     return (await res.json()) as Awaiting;
@@ -100,7 +95,7 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
 
   beforeEach(() => {
     model.usage(undefined);
-    model.answer("triage_classification", classification("billing"));
+    model.answer("triage_classification", triageClassification("billing"));
     model.answer("triage_draft", {
       draftReply: "Masz 14 dni na zwrot. [S1]",
       citedSourceIds: ["S1"],
@@ -236,6 +231,33 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
     expect(((await fresh.json()) as ErrorBody).error.code).toBe("NO_PENDING_APPROVAL");
   });
 
+  it("answers 403 to resume without support:lead before the idempotency key is taken", async () => {
+    const { interruptId } = await escalate("T-1003");
+    const body = { interruptId, assignee: "lead_1" };
+    // One user and one key for both requests: only the roles differ.
+    const who = (roles: string[]) => authHeaders({ userId: "lead-key-1", roles });
+
+    const begin = vi.spyOn(app.core.ports.idempotency, "begin");
+    try {
+      const refused = await resume(
+        "T-1003",
+        body,
+        "key-norole-1",
+        who([ROLES.supportAgent, ROLES.refundApprove]),
+      );
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as ErrorBody).error.code).toBe("FORBIDDEN");
+      // The refusal came before the interceptor: the key was never begun.
+      expect(begin).not.toHaveBeenCalled();
+    } finally {
+      begin.mockRestore();
+    }
+
+    const res = await resume("T-1003", body, "key-norole-1", who([ROLES.supportLead]));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ outcome: "escalated", assignee: "lead_1" });
+  });
+
   it("answers 409 NO_PENDING_APPROVAL for another well-formed interruptId", async () => {
     const { interruptId } = await escalate("T-1003");
     const other = interruptId === "0".repeat(32) ? "1".repeat(32) : "0".repeat(32);
@@ -356,7 +378,7 @@ describe("POST /v1/tickets/:ticketId/triage with tracing callbacks", () => {
     // sees a model run for the classification, multi-query and the draft.
     const model = new SchemaRoutedModel()
       .usage({ input_tokens: 10, output_tokens: 5, total_tokens: 15 })
-      .answer("triage_classification", classification("billing"))
+      .answer("triage_classification", triageClassification("billing"))
       .answer("triage_draft", { draftReply: "Masz 14 dni na zwrot. [S1]", citedSourceIds: ["S1"] });
     app = await startTestApp({
       core: {

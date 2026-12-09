@@ -156,6 +156,7 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
   - smoke test po wdrożeniu (`runSmoke` z zadania 11.21 przyjmuje dowolny adres);
   - harmonogram `npm run purge` (zadanie 11.17);
   - Prometheus i Grafana: własne czy usługa zarządzana (zadanie 11.20);
+  - wartości `CORS_ALLOWED_ORIGINS`: originy aplikacji przeglądarkowej, o ile taka będzie wołać API wprost. Domyślnie lista jest pusta i API jest tylko dla serwerów (README, sekcja 1.6);
   - przechowywanie sekretów.
 - **Opcje:**
   1. Usługa kontenerowa z podziałem ruchu między rewizje, np. Cloud Run, App Runner, Fly.io albo Render.

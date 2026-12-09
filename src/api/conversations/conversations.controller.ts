@@ -14,7 +14,8 @@ import {
 } from "@nestjs/common";
 import type { Request, Response } from "express";
 import type { Core } from "../../composition.js";
-import type { Identity } from "../../domain/identity.js";
+import { type Identity, ROLES } from "../../domain/identity.js";
+import { RequireRole } from "../common/auth/access.decorator.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import { TenantBudgetGuard } from "../common/budget/tenant-budget.guard.js";
 import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
@@ -52,6 +53,7 @@ export class ConversationsController {
    * stream. Errors thrown before the stream opens (400, 403, 409) reach `AppExceptionFilter` as JSON.
    */
   @Post(":conversationId/messages")
+  @RequireRole(ROLES.supportAgent)
   @UseGuards(RateLimitGuard, TenantBudgetGuard)
   async sendMessage(
     @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,
@@ -67,6 +69,7 @@ export class ConversationsController {
 
   /** Transcript and pending approvals with `ticketNow`; `404` for a conversation without state. */
   @Get(":conversationId")
+  @RequireRole(ROLES.supportAgent)
   async get(
     @Param("conversationId", new ZodValidationPipe(conversationIdSchema)) conversationId: string,
     @CurrentIdentity() identity: Identity,
@@ -80,6 +83,7 @@ export class ConversationsController {
    */
   @Post(":conversationId/approvals/:interruptId")
   @HttpCode(HttpStatus.OK)
+  @RequireRole(ROLES.supportAgent)
   @UseGuards(RateLimitGuard)
   @UseInterceptors(IdempotencyInterceptor)
   async decide(

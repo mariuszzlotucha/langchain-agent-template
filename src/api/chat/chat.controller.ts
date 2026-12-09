@@ -10,7 +10,8 @@ import {
 } from "@nestjs/common";
 import type { Request } from "express";
 import type { Core } from "../../composition.js";
-import type { Identity } from "../../domain/identity.js";
+import { type Identity, ROLES } from "../../domain/identity.js";
+import { RequireRole } from "../common/auth/access.decorator.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import { TenantBudgetGuard } from "../common/budget/tenant-budget.guard.js";
 import { ZodValidationPipe } from "../common/pipes/zod-validation.pipe.js";
@@ -33,6 +34,7 @@ export class ChatController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
+  @RequireRole(ROLES.supportAgent)
   @UseGuards(RateLimitGuard, TenantBudgetGuard)
   async reply(
     @Body() body: unknown,

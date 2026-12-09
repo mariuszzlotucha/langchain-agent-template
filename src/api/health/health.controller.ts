@@ -3,7 +3,7 @@ import type { Core } from "../../composition.js";
 import { AppError } from "../../errors/app-error.js";
 import { CHUNKER_ID } from "../../ingestion/split.js";
 import { checkIndexReadiness, type IndexReadiness } from "../../retrieval/index-readiness.js";
-import { Public } from "../common/auth/public.decorator.js";
+import { Public } from "../common/auth/access.decorator.js";
 import { CORE } from "../tokens.js";
 
 /** Public: probes call it without the API key. */

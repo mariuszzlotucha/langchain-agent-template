@@ -22,7 +22,7 @@ import { SUPPORT_ANSWER_TOOL } from "../../agents/support/support.schema.js";
 import { structuredOutputOutcome } from "../../agents/support/turn-stats.js";
 import { toTurnUsage } from "../../agents/support/turn-usage.js";
 import type { Core } from "../../composition.js";
-import { type Identity, ROLES } from "../../domain/identity.js";
+import type { Identity } from "../../domain/identity.js";
 import { AppError, runTimeoutError, toAppError } from "../../errors/app-error.js";
 import { threadIds } from "../../memory/thread-id.js";
 import { describeErrorForLog, redactText } from "../../observability/redact.js";
@@ -34,7 +34,6 @@ import { refundIdFor } from "../../tools/request-refund.tool.js";
 import { toolContextFor } from "../../tools/tool-context.js";
 import { TOOL_NAMES } from "../../tools/tool-names.js";
 import { ActiveRuns } from "../common/active-runs.js";
-import { assertRole } from "../common/auth/assert-role.js";
 import {
   failedTurnOutcome,
   recordTurnMetrics,
@@ -121,8 +120,11 @@ export class ApprovalsService {
   ) {}
 
   /**
-   * A decision on a tool call the conversation waits on (task 7.5). Order: role `support:agent`;
-   * the interrupt among the pending approvals (`NO_PENDING_APPROVAL`); `canDecide` (`FORBIDDEN`);
+   * A decision on a tool call the conversation waits on (task 7.5). The route declares the role
+   * `support:agent` and `RolesGuard` enforces it before the rate limit, the idempotency key and
+   * validation (401 → 403 → 429 → 400), so this service checks only what depends on the decision.
+   * Order here: the interrupt among the pending approvals (`NO_PENDING_APPROVAL`); `canDecide`,
+   * which needs `refund:approve` for some decisions (`FORBIDDEN`);
    * an edit of an argument outside `editableArgs` (`INVALID_DECISION`); the thread lease
    * (`THREAD_BUSY`); the interrupt again under the lease, because two decisions with different
    * keys may both pass the first check and a resume with nothing waiting does nothing (RF2); then
@@ -141,7 +143,8 @@ export class ApprovalsService {
    * the edited values), `expired` (with `errorCode` when the resume failed), or after another
    * resume error `applied` with `errorCode` when the `request_refund` call's refund
    * (`refundIdFor`) is on the ticket and `failed` with `errorCode` otherwise. `NO_PENDING_APPROVAL`,
-   * `FORBIDDEN`, `THREAD_BUSY` and a body the DTO refuses (400) get none.
+   * `FORBIDDEN` (from `RolesGuard` or from `canDecide`), `THREAD_BUSY` and a body the DTO refuses
+   * (400) get none.
    *
    * A decision that reached the resume records `agent_turn` with `timeToFirstEventMs: null` (the
    * response is JSON): `final` for `completed`, `approval_required` for `awaiting_approval`,
@@ -158,7 +161,6 @@ export class ApprovalsService {
     body: ApprovalDecisionBody,
     requestId: string,
   ): Promise<ApprovalResult> {
-    assertRole(identity, ROLES.supportAgent);
     const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
     const threadId = threadIds.conversation(identity, conversationId);
     const stateConfig = { configurable: { thread_id: threadId } };

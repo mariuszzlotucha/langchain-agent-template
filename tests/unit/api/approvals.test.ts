@@ -6,7 +6,6 @@ import { seedTickets } from "../../../src/adapters/seed-tickets.js";
 import { defaultRejectMessage } from "../../../src/agents/support/approval-policy.js";
 import { EXPIRED_REJECT_MESSAGE } from "../../../src/agents/support/approval-ttl.js";
 import { RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT } from "../../../src/agents/support/finalize.js";
-import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import type { CoreOverrides } from "../../../src/composition.js";
 import { ROLES } from "../../../src/domain/identity.js";
 import { threadIds } from "../../../src/memory/thread-id.js";
@@ -20,6 +19,7 @@ import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { answerCall, REFUND_MESSAGE, refundCall } from "../../support/model-replies.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 import { parseSse } from "../../support/sse.js";
 import { testEnv } from "../../support/test-env.js";
@@ -45,7 +45,6 @@ type ConversationBody = {
 
 const TENANT = TEST_IDENTITY.tenantId;
 const CONVERSATION = "c1";
-const REFUND_MESSAGE = "Zwróć 250 zł dla T-1001, podwójne obciążenie";
 
 const THREAD_ID = threadIds.conversation(TEST_IDENTITY, CONVERSATION);
 /** The refund id of tool call `r1` in the conversation thread (`refundIdFor`). */
@@ -54,18 +53,6 @@ const HOUR_MS = 60 * 60 * 1000;
 
 const agentOnly = () => authHeaders({ roles: [ROLES.supportAgent] });
 const approver = () => authHeaders({ roles: [ROLES.supportAgent, ROLES.refundApprove] });
-
-const refundCall = (amountMinor: number, id = "r1") => ({
-  name: TOOL_NAMES.requestRefund,
-  args: { ticketId: "T-1001", amountMinor, reason: "Podwójne obciążenie karty" },
-  id,
-});
-
-const answerCall = (answer: string, id = "a1") => ({
-  name: SUPPORT_ANSWER_TOOL,
-  args: { answer, citations: [], needsHuman: false },
-  id,
-});
 
 /**
  * A lease that queues instead of answering `null`: a second `acquire` of a thread waits for the
@@ -523,7 +510,8 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
   it.each([
     ["another ticketId", { ticketId: "T-1003" }, ["ticketId"]],
     // Passes the DTO (min 1) but not the tool's schema (min 5): refused by HITL on resume.
-    ["a reason of 3 characters", { reason: "abc" }, ["reason"]],
+    // Not hex digits: the audit details checked below hold a random hex interruptId.
+    ["a reason of 3 characters", { reason: "xyz" }, ["reason"]],
   ])(
     "answers 422 INVALID_DECISION to an edit with %s, keeps the approval waiting and audits only the argument names",
     async (_case, args, rejectedArgs) => {

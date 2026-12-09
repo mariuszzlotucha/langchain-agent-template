@@ -2,6 +2,7 @@ import { AIMessage, type StandardMessageStructure, ToolMessage } from "@langchai
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
+import { ROLES } from "../../../src/domain/identity.js";
 import { hmacId } from "../../../src/observability/redact.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { CountingEmbeddings } from "../../fakes/counting-embeddings.js";
@@ -254,6 +255,21 @@ describe("POST /v1/chat", () => {
     });
     expect(res.status).toBe(401);
     expect(((await res.json()) as ErrorBody).error.code).toBe("UNAUTHENTICATED");
+    expect(model.callCount).toBe(before);
+  });
+
+  it.each([
+    ["without roles", []],
+    ["with every role except support:agent", [ROLES.supportLead, ROLES.refundApprove]],
+  ])("answers 403 FORBIDDEN to a caller %s and does not call the model", async (_case, roles) => {
+    const before = model.callCount;
+    const res = await fetch(`${app.url}/v1/chat`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...authHeaders({ roles }) },
+      body: JSON.stringify({ message: "Cześć" }),
+    });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("FORBIDDEN");
     expect(model.callCount).toBe(before);
   });
 });

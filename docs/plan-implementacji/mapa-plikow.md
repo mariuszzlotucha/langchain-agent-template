@@ -36,10 +36,11 @@ src/
   graphs/time-travel.ts
   graphs/ticket-triage/state.ts, routing.ts, graph.ts, nodes/{load-ticket,classify,draft-reply,escalate}.ts
   api/main.ts, configure-app.ts, app.module.ts, core.module.ts, tokens.ts
-  api/common/auth/{api-key-identity.guard,current-identity.decorator,assert-role}.ts
+  api/common/auth/{api-key-identity.guard,current-identity.decorator,access.decorator,roles.guard}.ts
   api/common/idempotency/idempotency.interceptor.ts
   api/common/rate-limit/rate-limit.guard.ts
   api/common/budget/tenant-budget.guard.ts
+  api/common/security/security-headers.ts
   api/common/filters/app-exception.filter.ts
   api/common/pipes/zod-validation.pipe.ts
   api/common/sse/sse-writer.ts

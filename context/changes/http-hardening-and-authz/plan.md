@@ -423,41 +423,41 @@ Guard ról czyta metadane trasy przez `Reflector`, tak jak dziś guard tożsamo�
 
 #### Automated
 
-- [ ] 1.1 Testy guarda i dekoratorów przechodzą: `npx vitest run tests/unit/api/roles-guard.test.ts`
-- [ ] 1.2 Testy kolejności odmów i roli czatu przechodzą: `npx vitest run tests/unit/api/chat.test.ts tests/unit/api/tenant-budget.test.ts tests/unit/api/rate-limit.test.ts tests/unit/api/triage.test.ts tests/unit/api/conversations.test.ts tests/unit/api/approvals.test.ts`
-- [ ] 1.3 W `src/` i `tests/` nie ma `assertRole`, `assert-role`, `IS_PUBLIC` ani `public.decorator`: `grep -rnE "assertRole|assert-role|IS_PUBLIC|public\.decorator" src tests` nic nie zwraca
-- [ ] 1.4 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 1.1 Testy guarda i dekoratorów przechodzą: `npx vitest run tests/unit/api/roles-guard.test.ts` — ff3c7c9
+- [x] 1.2 Testy kolejności odmów i roli czatu przechodzą: `npx vitest run tests/unit/api/chat.test.ts tests/unit/api/tenant-budget.test.ts tests/unit/api/rate-limit.test.ts tests/unit/api/triage.test.ts tests/unit/api/conversations.test.ts tests/unit/api/approvals.test.ts` — ff3c7c9
+- [x] 1.3 W `src/` i `tests/` nie ma `assertRole`, `assert-role`, `IS_PUBLIC` ani `public.decorator`: `grep -rnE "assertRole|assert-role|IS_PUBLIC|public\.decorator" src tests` nic nie zwraca — ff3c7c9
+- [x] 1.4 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — ff3c7c9
 
 ### Phase 2: Macierz autoryzacji tras
 
 #### Automated
 
-- [ ] 2.1 Test macierzy przechodzi i obejmuje 10 tras: `npx vitest run tests/unit/api/authz-matrix.test.ts`
-- [ ] 2.2 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Test macierzy przechodzi i obejmuje 10 tras: `npx vitest run tests/unit/api/authz-matrix.test.ts` — b21eb47
+- [x] 2.2 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — b21eb47
 
 ### Phase 3: Nagłówki bezpieczeństwa i CORS
 
 #### Automated
 
-- [ ] 3.1 Testy nagłówków i CORS przechodzą: `npx vitest run tests/unit/api/security-headers.test.ts tests/unit/api/cors.test.ts`
-- [ ] 3.2 Testy schematu env przechodzą: `npx vitest run tests/unit/config/env.test.ts`
-- [ ] 3.3 `helmet` jest przypięty dokładnie: `grep -n '"helmet": "9.0.0"' package.json` zwraca jedną linię
-- [ ] 3.4 Granice modułów bez zmian: `npx vitest run tests/unit/architecture.test.ts`
-- [ ] 3.5 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Testy nagłówków i CORS przechodzą: `npx vitest run tests/unit/api/security-headers.test.ts tests/unit/api/cors.test.ts` — adc89dc
+- [x] 3.2 Testy schematu env przechodzą: `npx vitest run tests/unit/config/env.test.ts` — adc89dc
+- [x] 3.3 `helmet` jest przypięty dokładnie: `grep -n '"helmet": "9.0.0"' package.json` zwraca jedną linię — adc89dc
+- [x] 3.4 Granice modułów bez zmian: `npx vitest run tests/unit/architecture.test.ts` — adc89dc
+- [x] 3.5 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — adc89dc
 
 ### Phase 4: Dokumentacja i sprawdzenie ręczne
 
 #### Automated
 
-- [ ] 4.1 Dokumenty nie wskazują usuniętych plików: `grep -rnE "assert-role|public\.decorator" README.md docs/THREAT-MODEL.md docs/plan-implementacji/mapa-plikow.md` nic nie zwraca
-- [ ] 4.2 Tech Stack wymienia `helmet`: `grep -n "helmet" docs/plan-implementacji/README.md` zwraca linię z `9.0.0`
-- [ ] 4.3 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Dokumenty nie wskazują usuniętych plików: `grep -rnE "assert-role|public\.decorator" README.md docs/THREAT-MODEL.md docs/plan-implementacji/mapa-plikow.md` nic nie zwraca — 3f58d2d
+- [x] 4.2 Tech Stack wymienia `helmet`: `grep -n "helmet" docs/plan-implementacji/README.md` zwraca linię z `9.0.0` — 3f58d2d
+- [x] 4.3 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 3f58d2d
 
 #### Manual
 
-- [ ] 4.4 `curl -i` na `GET /v1/health`, `GET /v1/me` bez klucza (401) i nieznaną trasę (404) pokazuje komplet nagłówków bezpieczeństwa
-- [ ] 4.5 `POST /v1/chat` bez `x-user-roles` daje 403, a z `support:agent` odpowiedź prawdziwego modelu
-- [ ] 4.6 Strumień `POST /v1/conversations/c1/messages` z prawdziwym modelem dochodzi do `done` i ma nagłówki bezpieczeństwa oraz `cache-control: no-cache, no-transform`
-- [ ] 4.7 `GET /metrics` z tokenem zwraca metryki z nagłówkami bezpieczeństwa
-- [ ] 4.8 Z `CORS_ALLOWED_ORIGINS=http://localhost:5173` preflight z tego originu daje 204 z `access-control-allow-origin`, a z `https://evil.example` odpowiedź bez tego nagłówka; bez zmiennej preflight daje 404
-- [ ] 4.9 README, `THREAT-MODEL.md` i `ustalenia.md` zgadzają się z kodem po zmianie
+- [x] 4.4 `curl -i` na `GET /v1/health`, `GET /v1/me` bez klucza (401) i nieznaną trasę (404) pokazuje komplet nagłówków bezpieczeństwa — `reviews/manual-checks.md`
+- [x] 4.5 `POST /v1/chat` bez `x-user-roles` daje 403, a z `support:agent` odpowiedź prawdziwego modelu — `reviews/manual-checks.md`
+- [x] 4.6 Strumień `POST /v1/conversations/c1/messages` z prawdziwym modelem dochodzi do `done` i ma nagłówki bezpieczeństwa oraz `cache-control: no-cache, no-transform` — `reviews/manual-checks.md`
+- [x] 4.7 `GET /metrics` z tokenem zwraca metryki z nagłówkami bezpieczeństwa — `reviews/manual-checks.md`
+- [x] 4.8 Z `CORS_ALLOWED_ORIGINS=http://localhost:5173` preflight z tego originu daje 204 z `access-control-allow-origin`, a z `https://evil.example` odpowiedź bez tego nagłówka; bez zmiennej preflight daje 404 — `reviews/manual-checks.md`
+- [x] 4.9 README, `THREAT-MODEL.md` i `ustalenia.md` zgadzają się z kodem po zmianie — `reviews/manual-checks.md`

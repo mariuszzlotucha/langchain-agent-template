@@ -43,6 +43,41 @@ const csvEnum = <const T extends readonly [string, ...string[]]>(values: T, fall
       }
       return [...new Set(items.data)];
     });
+/** An origin as a browser sends it in `Origin`: `scheme://host[:port]`, scheme http or https. */
+function isHttpOrigin(item: string): boolean {
+  if (!URL.canParse(item)) return false;
+  const url = new URL(item);
+  // Equal to its own `origin`: no path, trailing slash, query, fragment or credentials, a
+  // lower-case host and no default port. `*` and `null` do not parse as a URL. A `*` in the host
+  // does: refused, because origins are compared exactly and a pattern would never match.
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.origin === item &&
+    !url.hostname.includes("*")
+  );
+}
+/**
+ * Comma-separated list of origins, e.g. `"https://app.example.com, http://localhost:5173"`: each
+ * item trimmed and checked, repeats dropped. Not set gives an empty list. The issue message
+ * describes the format, never the input.
+ */
+const csvOrigins = () =>
+  z
+    .string()
+    .default("")
+    .transform((raw, ctx) => {
+      if (raw === "") return [];
+      const items = raw.split(",").map((item) => item.trim());
+      if (!items.every(isHttpOrigin)) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            "must be a comma-separated list of origins such as https://app.example.com or http://localhost:5173: scheme http or https, host and optional port, without a path, trailing slash, query or credentials; * and null are not allowed",
+        });
+        return z.NEVER;
+      }
+      return [...new Set(items)];
+    });
 const model = () => z.string().regex(MODEL_PATTERN);
 const secret = () => z.string().min(32);
 // z.coerce.boolean() would turn "false" into true.
@@ -165,6 +200,9 @@ export const envSchema = z
     // Tenant of the seed tickets in the in-memory ticket repository.
     // A request with another x-tenant-id does not see them.
     SEED_TENANT_ID: variable(z.string().regex(ID_SEGMENT).default("t1")),
+    // Origins a browser may let read the API's responses (CORS). Empty: no CORS headers at all,
+    // the API is for servers only.
+    CORS_ALLOWED_ORIGINS: variable(csvOrigins()),
   })
   // Zod skips this refinement while any single field is invalid, so cross-field
   // problems show up only once the field errors are fixed.

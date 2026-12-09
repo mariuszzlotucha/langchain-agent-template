@@ -1,5 +1,6 @@
 import { Controller, Get } from "@nestjs/common";
 import type { Identity } from "../../domain/identity.js";
+import { AnyIdentity } from "../common/auth/access.decorator.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import type { MeResponse } from "./dto.js";
 
@@ -7,6 +8,7 @@ import type { MeResponse } from "./dto.js";
 @Controller("me")
 export class MeController {
   @Get()
+  @AnyIdentity()
   me(@CurrentIdentity() identity: Identity): MeResponse {
     return { tenantId: identity.tenantId, userIdHash: identity.userIdHash, roles: identity.roles };
   }

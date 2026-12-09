@@ -4,7 +4,10 @@ import type { Identity } from "../../../domain/identity.js";
 import { AppError } from "../../../errors/app-error.js";
 import "./request-identity.js";
 
-/** Handler parameter with the identity set by the guard. On a `@Public()` route it throws INTERNAL. */
+/**
+ * Handler parameter with the identity set by `ApiKeyIdentityGuard`. A route with `@AnyIdentity()`
+ * or `@RequireRole(role)` always has one; on a `@Public()` route it throws INTERNAL.
+ */
 export const CurrentIdentity = createParamDecorator(
   (_data: unknown, context: ExecutionContext): Identity => {
     const identity = context.switchToHttp().getRequest<Request>().identity;
