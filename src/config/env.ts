@@ -48,8 +48,13 @@ function isHttpOrigin(item: string): boolean {
   if (!URL.canParse(item)) return false;
   const url = new URL(item);
   // Equal to its own `origin`: no path, trailing slash, query, fragment or credentials, a
-  // lower-case host and no default port. `*` and `null` do not parse as a URL.
-  return (url.protocol === "http:" || url.protocol === "https:") && url.origin === item;
+  // lower-case host and no default port. `*` and `null` do not parse as a URL. A `*` in the host
+  // does: refused, because origins are compared exactly and a pattern would never match.
+  return (
+    (url.protocol === "http:" || url.protocol === "https:") &&
+    url.origin === item &&
+    !url.hostname.includes("*")
+  );
 }
 /**
  * Comma-separated list of origins, e.g. `"https://app.example.com, http://localhost:5173"`: each

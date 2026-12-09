@@ -46,6 +46,9 @@ export class AppModule {
       // Global guards run in this order, before the guards of a route. Identity first: every
       // route needs the API key and identity headers unless it has `@Public()` (401). Then
       // `RolesGuard` enforces the access the route declares (403; 500 without a declaration).
+      // A guard that replaces `ApiKeyIdentityGuard` must stay a static provider: Nest runs
+      // request-scoped global guards after the static ones, so it would run after `RolesGuard`
+      // (500 on every route that is not public).
       providers: [
         { provide: APP_GUARD, useClass: ApiKeyIdentityGuard },
         { provide: APP_GUARD, useClass: RolesGuard },

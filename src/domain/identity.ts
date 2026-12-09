@@ -5,6 +5,9 @@ export const ROLES = {
   supportLead: "support:lead",
 } as const;
 
+/** A role the template knows: one of the values of `ROLES`. */
+export type Role = (typeof ROLES)[keyof typeof ROLES];
+
 /** Most roles one caller may carry. The API guard and the tool context enforce the same limit. */
 export const MAX_ROLES = 20;
 

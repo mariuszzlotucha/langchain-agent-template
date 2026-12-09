@@ -259,6 +259,10 @@ describe("loadEnv", () => {
       ["the ftp: scheme", "ftp://secret-host.example"],
       ["a text without a scheme", "secret-host.example"],
       ["a wrong item next to a good one", "https://app.example.com,secret-host.example"],
+      ["a wildcard subdomain", "https://*.secret-host.example"],
+      ["a host in upper case", "https://SECRET-HOST.example"],
+      ["an explicit default port", "https://secret-host.example:443"],
+      ["a trailing comma", "https://app.example.com,"],
     ])("rejects %s without echoing it", (_label, value) => {
       let error: unknown;
       try {
@@ -271,7 +275,7 @@ describe("loadEnv", () => {
         "CORS_ALLOWED_ORIGINS: must be a comma-separated list of origins such as https://app.example.com or http://localhost:5173: scheme http or https, host and optional port, without a path, trailing slash, query or credentials; * and null are not allowed",
       ]);
       // The message names `*` and `null` as not allowed; nothing else of the input is in it.
-      expect((error as ConfigError).message).not.toContain("secret");
+      expect((error as ConfigError).message.toLowerCase()).not.toContain("secret");
     });
   });
 

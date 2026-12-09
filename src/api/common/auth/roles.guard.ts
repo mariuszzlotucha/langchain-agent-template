@@ -33,9 +33,17 @@ export class RolesGuard implements CanActivate {
       // client error.
       throw new Error("RolesGuard needs request.identity from the identity guard");
     }
-    if (access.kind === "role" && !hasRole(identity, access.role)) {
-      throw new AppError("FORBIDDEN", "Forbidden");
+    switch (access.kind) {
+      case "identity":
+        return true;
+      case "role":
+        if (!hasRole(identity, access.role)) throw new AppError("FORBIDDEN", "Forbidden");
+        return true;
+      default: {
+        // A new kind of access must get its own case: closed until it has one.
+        const unhandled: never = access;
+        throw new Error(`RolesGuard does not know the access ${JSON.stringify(unhandled)}`);
+      }
     }
-    return true;
   }
 }

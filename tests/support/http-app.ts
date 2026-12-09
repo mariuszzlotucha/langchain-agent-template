@@ -14,7 +14,9 @@ import { testEnvSource } from "./test-env.js";
 
 /**
  * `core` is the app's own core, e.g. to read `core.usage` after a request. `routes` are the
- * routes the app serves, extra `controllers` included, each with its access declaration.
+ * routes the app serves, extra `controllers` included, each with its access declaration. They
+ * are discovered on the first read, so only the tests that read them depend on the router
+ * structures of Nest and Express; an app whose routes do not pair throws on that read.
  */
 export type TestApp = {
   url: string;
@@ -61,11 +63,15 @@ export async function startTestApp(
     await app.listen(0, "127.0.0.1");
     const url = await app.getUrl();
     const started = app;
+    let routes: DiscoveredRoute[] | undefined;
     return {
       url,
       core: started.get<Core>(CORE),
-      // After `listen`: the router has its routes only then.
-      routes: discoverRoutes(started),
+      // Read after `listen`: the router has its routes only then.
+      get routes() {
+        routes ??= discoverRoutes(started);
+        return routes;
+      },
       async close() {
         try {
           await started.close();

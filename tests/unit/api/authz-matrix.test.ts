@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { HumanMessage } from "@langchain/core/messages";
 import { type FakeBuiltModel, fakeModel } from "@langchain/core/testing";
 import { Controller, Get, type Type } from "@nestjs/common";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrometheusMetrics } from "../../../src/adapters/prometheus-metrics.js";
 import { AnyIdentity, RequireRole } from "../../../src/api/common/auth/access.decorator.js";
 import { METRICS_ROUTE } from "../../../src/api/common/metrics/http-metrics.middleware.js";
@@ -384,8 +384,6 @@ describe("authorization matrix", () => {
   };
 
   describe("of the routes the app serves", () => {
-    let idempotencyKeys = 0;
-
     beforeAll(async () => {
       await start();
     });
@@ -477,6 +475,20 @@ describe("authorization matrix", () => {
       }
       expect(failures).toEqual([]);
       expect(modelCalls()).toBe(calls);
+    });
+  });
+
+  describe("of the routes with path parameters, each on an app of its own", () => {
+    let idempotencyKeys = 0;
+
+    // A fresh app and fresh model queues for every route: a reply that one fixture leaves
+    // unused never reaches the next one, so a failure names the route it belongs to.
+    beforeEach(async () => {
+      await start();
+    });
+
+    afterEach(async () => {
+      await app?.close();
     });
 
     it.each(Object.keys(FIXTURES))(
@@ -606,12 +618,15 @@ describe("authorization matrix", () => {
 
   describe("route discovery", () => {
     it("refuses an app whose controller metadata and router layers do not pair one to one, naming the handler", async () => {
+      // The app starts: its routes are discovered on the first read, which throws.
+      const twoPaths = await startTestApp({ controllers: [TwoPathsController] });
       let error: unknown;
       try {
-        // Started against the expectation: closed, so the test leaves no open server.
-        await (await startTestApp({ controllers: [TwoPathsController] })).close();
+        void twoPaths.routes;
       } catch (caught) {
         error = caught;
+      } finally {
+        await twoPaths.close();
       }
       expect(error).toBeInstanceOf(Error);
       expect((error as Error).message).toMatch(/TwoPathsController\.read: 1 in the controller/);

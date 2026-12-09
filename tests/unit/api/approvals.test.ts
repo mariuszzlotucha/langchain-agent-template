@@ -510,7 +510,8 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
   it.each([
     ["another ticketId", { ticketId: "T-1003" }, ["ticketId"]],
     // Passes the DTO (min 1) but not the tool's schema (min 5): refused by HITL on resume.
-    ["a reason of 3 characters", { reason: "abc" }, ["reason"]],
+    // Not hex digits: the audit details checked below hold a random hex interruptId.
+    ["a reason of 3 characters", { reason: "xyz" }, ["reason"]],
   ])(
     "answers 422 INVALID_DECISION to an edit with %s, keeps the approval waiting and audits only the argument names",
     async (_case, args, rejectedArgs) => {

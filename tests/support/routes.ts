@@ -101,8 +101,14 @@ function declaredHandlers(app: NestExpressApplication): DeclaredHandler[] {
 
 function servedHandlers(app: NestExpressApplication): ServedHandler[] {
   const express = app.getHttpAdapter().getInstance() as unknown as {
-    router: { stack: RouterLayer[] };
+    router?: { stack?: RouterLayer[] };
   };
+  // A private structure of Express 5: say so when an upgrade moves it, instead of a TypeError.
+  if (!Array.isArray(express.router?.stack)) {
+    throw new Error(
+      "Route discovery: the Express app has no router.stack; discoverRoutes needs an update for this version of Express or Nest",
+    );
+  }
   const handlers: ServedHandler[] = [];
   for (const { route } of express.router.stack) {
     if (route === undefined || typeof route.path !== "string") continue;

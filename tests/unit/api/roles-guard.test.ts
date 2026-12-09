@@ -227,6 +227,45 @@ describe("routeAccess", () => {
   });
 });
 
+describe("a second access declaration on the same target", () => {
+  it("throws on a method, naming it, and keeps the first declaration", () => {
+    class Twice {
+      read() {
+        return {};
+      }
+    }
+    const descriptor = { value: Twice.prototype.read };
+    RequireRole(ROLES.supportLead)(Twice.prototype, "read", descriptor);
+
+    // `@Public()` above `@RequireRole(role)` would open the route without this.
+    expect(() => Public()(Twice.prototype, "read", descriptor)).toThrow(
+      "Twice.read has two access declarations",
+    );
+    expect(routeAccess(Twice.prototype.read, Twice)).toEqual({
+      kind: "role",
+      role: ROLES.supportLead,
+    });
+  });
+
+  it("throws on a class, naming it", () => {
+    class TwiceController {}
+    RequireRole(ROLES.supportAgent)(TwiceController);
+
+    expect(() => AnyIdentity()(TwiceController)).toThrow(
+      "TwiceController has two access declarations",
+    );
+  });
+
+  it("lets a subclass declare another access than its parent", () => {
+    @RequireRole(ROLES.supportLead)
+    class Parent {}
+    @AnyIdentity()
+    class Child extends Parent {}
+
+    expect(routeAccess(() => undefined, Child)).toEqual({ kind: "identity" });
+  });
+});
+
 describe("RolesGuard without the identity guard before it", () => {
   /** A context whose request has `identity`, for one handler of `ClassRoleController`. */
   const contextOf = (handler: () => unknown, identity: Identity | undefined): ExecutionContext =>

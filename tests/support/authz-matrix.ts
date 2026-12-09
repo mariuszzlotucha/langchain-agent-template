@@ -1,4 +1,5 @@
-import type { Role, RouteAccess } from "../../src/api/common/auth/access.decorator.js";
+import type { RouteAccess } from "../../src/api/common/auth/access.decorator.js";
+import type { Role } from "../../src/domain/identity.js";
 import { type DiscoveredRoute, routeKey } from "./routes.js";
 import { parseSse } from "./sse.js";
 

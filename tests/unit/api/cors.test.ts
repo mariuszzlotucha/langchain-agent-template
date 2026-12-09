@@ -216,9 +216,11 @@ describe(`CORS with CORS_ALLOWED_ORIGINS=${ALLOWED_ORIGINS.join(",")}`, () => {
     expect(await withKey.json()).toMatchObject({ tenantId: "t1" });
   });
 
-  it("gives the preflight of an origin outside the list no access-control-allow-origin", async () => {
+  it("answers the preflight of an origin outside the list with 204 and no access-control-allow-origin", async () => {
     const res = await preflight(app.url, OTHER_ORIGIN);
 
+    // The cors package ends every preflight itself, also for an origin it does not allow.
+    expect(res.status).toBe(204);
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
     expect(res.headers.get("access-control-allow-credentials")).toBeNull();
   });
