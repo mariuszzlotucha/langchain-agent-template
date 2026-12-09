@@ -11,7 +11,8 @@ import {
   UseInterceptors,
 } from "@nestjs/common";
 import type { Request } from "express";
-import type { Identity } from "../../domain/identity.js";
+import { type Identity, ROLES } from "../../domain/identity.js";
+import { RequireRole } from "../common/auth/access.decorator.js";
 import { CurrentIdentity } from "../common/auth/current-identity.decorator.js";
 import { TenantBudgetGuard } from "../common/budget/tenant-budget.guard.js";
 import { IdempotencyInterceptor } from "../common/idempotency/idempotency.interceptor.js";
@@ -27,6 +28,7 @@ export class TriageController {
   /** Triage of one ticket: a draft reply, an escalation waiting for a lead, or `skipped`/`not_found`. */
   @Post(":ticketId/triage")
   @HttpCode(HttpStatus.OK)
+  @RequireRole(ROLES.supportAgent)
   @UseGuards(RateLimitGuard, TenantBudgetGuard)
   async triage(
     @Param("ticketId", new ZodValidationPipe(ticketIdSchema)) ticketId: string,
@@ -43,6 +45,7 @@ export class TriageController {
    */
   @Post(":ticketId/triage/resume")
   @HttpCode(HttpStatus.OK)
+  @RequireRole(ROLES.supportLead)
   @UseGuards(RateLimitGuard)
   @UseInterceptors(IdempotencyInterceptor)
   async resume(

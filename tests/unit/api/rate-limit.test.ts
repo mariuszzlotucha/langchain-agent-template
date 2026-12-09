@@ -128,6 +128,28 @@ describe("rate limit of model and graph endpoints (RATE_LIMIT_PER_MINUTE=1)", ()
     await expectRateLimited(triage);
   });
 
+  it("does not count requests refused with 403 FORBIDDEN to the limit", async () => {
+    const calls = model.callCount;
+    for (let i = 0; i < 3; i++) {
+      const res = await fetch(`${app.url}/v1/chat`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...authHeaders({ userId: "u-norole", roles: [] }),
+        },
+        body: JSON.stringify({ message: "Jak zwrócić towar?" }),
+      });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as ErrorBody).error.code).toBe("FORBIDDEN");
+    }
+    expect(model.callCount).toBe(calls);
+
+    // The same user with the role: the first request of the minute that counts.
+    answerNow(model, "Masz 14 dni.");
+    expect((await chat("u-norole")).status).toBe(200);
+    await expectRateLimited(await chat("u-norole"));
+  });
+
   it("counts another x-user-id on its own", async () => {
     answerNow(model, "Masz 14 dni.");
     expect((await chat("u-first")).status).toBe(200);

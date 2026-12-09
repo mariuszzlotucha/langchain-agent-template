@@ -423,10 +423,10 @@ Guard ról czyta metadane trasy przez `Reflector`, tak jak dziś guard tożsamo�
 
 #### Automated
 
-- [ ] 1.1 Testy guarda i dekoratorów przechodzą: `npx vitest run tests/unit/api/roles-guard.test.ts`
-- [ ] 1.2 Testy kolejności odmów i roli czatu przechodzą: `npx vitest run tests/unit/api/chat.test.ts tests/unit/api/tenant-budget.test.ts tests/unit/api/rate-limit.test.ts tests/unit/api/triage.test.ts tests/unit/api/conversations.test.ts tests/unit/api/approvals.test.ts`
-- [ ] 1.3 W `src/` i `tests/` nie ma `assertRole`, `assert-role`, `IS_PUBLIC` ani `public.decorator`: `grep -rnE "assertRole|assert-role|IS_PUBLIC|public\.decorator" src tests` nic nie zwraca
-- [ ] 1.4 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 1.1 Testy guarda i dekoratorów przechodzą: `npx vitest run tests/unit/api/roles-guard.test.ts`
+- [x] 1.2 Testy kolejności odmów i roli czatu przechodzą: `npx vitest run tests/unit/api/chat.test.ts tests/unit/api/tenant-budget.test.ts tests/unit/api/rate-limit.test.ts tests/unit/api/triage.test.ts tests/unit/api/conversations.test.ts tests/unit/api/approvals.test.ts`
+- [x] 1.3 W `src/` i `tests/` nie ma `assertRole`, `assert-role`, `IS_PUBLIC` ani `public.decorator`: `grep -rnE "assertRole|assert-role|IS_PUBLIC|public\.decorator" src tests` nic nie zwraca
+- [x] 1.4 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 ### Phase 2: Macierz autoryzacji tras
 

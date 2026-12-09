@@ -2,7 +2,7 @@ import { Controller, Get, Headers, Inject, Res } from "@nestjs/common";
 import type { Response } from "express";
 import type { Core } from "../../composition.js";
 import { AppError } from "../../errors/app-error.js";
-import { Public } from "../common/auth/public.decorator.js";
+import { Public } from "../common/auth/access.decorator.js";
 import { timingSafeEqualText } from "../common/auth/safe-compare.js";
 import { CORE } from "../tokens.js";
 

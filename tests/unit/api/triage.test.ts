@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ROLES } from "../../../src/domain/identity.js";
 import { threadIds } from "../../../src/memory/thread-id.js";
 import { createLogger } from "../../../src/observability/logger.js";
@@ -234,6 +234,33 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
     const fresh = await resume("T-1003", { interruptId, assignee: "lead_1" }, "key-lead-2");
     expect(fresh.status).toBe(409);
     expect(((await fresh.json()) as ErrorBody).error.code).toBe("NO_PENDING_APPROVAL");
+  });
+
+  it("answers 403 to resume without support:lead before the idempotency key is taken", async () => {
+    const { interruptId } = await escalate("T-1003");
+    const body = { interruptId, assignee: "lead_1" };
+    // One user and one key for both requests: only the roles differ.
+    const who = (roles: string[]) => authHeaders({ userId: "lead-key-1", roles });
+
+    const begin = vi.spyOn(app.core.ports.idempotency, "begin");
+    try {
+      const refused = await resume(
+        "T-1003",
+        body,
+        "key-norole-1",
+        who([ROLES.supportAgent, ROLES.refundApprove]),
+      );
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as ErrorBody).error.code).toBe("FORBIDDEN");
+      // The refusal came before the interceptor: the key was never begun.
+      expect(begin).not.toHaveBeenCalled();
+    } finally {
+      begin.mockRestore();
+    }
+
+    const res = await resume("T-1003", body, "key-norole-1", who([ROLES.supportLead]));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ outcome: "escalated", assignee: "lead_1" });
   });
 
   it("answers 409 NO_PENDING_APPROVAL for another well-formed interruptId", async () => {

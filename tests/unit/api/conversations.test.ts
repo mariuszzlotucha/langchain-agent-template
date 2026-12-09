@@ -338,6 +338,18 @@ describe("POST /v1/conversations/:conversationId/messages", () => {
     await lease?.release();
   });
 
+  it("answers 403, not 400, without the support:agent role for a conversationId outside ID_SEGMENT", async () => {
+    const before = model.callCount;
+    const res = await post(
+      encodeURIComponent("a:b"),
+      { message: "Cześć" },
+      authHeaders({ roles: [] }),
+    );
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as ErrorBody).error.code).toBe("FORBIDDEN");
+    expect(model.callCount).toBe(before);
+  });
+
   it("answers 401 without the API key", async () => {
     const { authorization: _key, ...withoutKey } = authHeaders();
     const res = await post("c-key", { message: "Cześć" }, withoutKey);

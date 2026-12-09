@@ -3,7 +3,7 @@ import { MiddlewareError } from "langchain";
 import type { Logger } from "nestjs-pino";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { Public } from "../../../src/api/common/auth/public.decorator.js";
+import { Public } from "../../../src/api/common/auth/access.decorator.js";
 import { AppExceptionFilter } from "../../../src/api/common/filters/app-exception.filter.js";
 import { ZodValidationPipe } from "../../../src/api/common/pipes/zod-validation.pipe.js";
 import { AppError, type AppErrorCode, HTTP_STATUS } from "../../../src/errors/app-error.js";

@@ -1,5 +1,4 @@
 import { type CanActivate, type ExecutionContext, Inject, Injectable } from "@nestjs/common";
-import { Reflector } from "@nestjs/core";
 import type { Request } from "express";
 import type { Core } from "../../../composition.js";
 import { type Identity, MAX_ROLES } from "../../../domain/identity.js";
@@ -7,7 +6,7 @@ import { AppError } from "../../../errors/app-error.js";
 import { ID_SEGMENT } from "../../../memory/thread-id.js";
 import { hmacId } from "../../../observability/redact.js";
 import { CORE } from "../../tokens.js";
-import { IS_PUBLIC } from "./public.decorator.js";
+import { routeAccess } from "./access.decorator.js";
 import { timingSafeEqualText } from "./safe-compare.js";
 import "./request-identity.js";
 
@@ -21,24 +20,19 @@ const unauthenticated = () => new AppError("UNAUTHENTICATED", "Unauthenticated")
 
 /**
  * Global guard: `authorization: Bearer <API_KEY>` plus `x-tenant-id`, `x-user-id` and optional
- * `x-user-roles` (comma-separated). Sets `request.identity`. Routes with `@Public()` skip it.
+ * `x-user-roles` (comma-separated). Sets `request.identity`. Routes with `@Public()` skip it; a
+ * route without an access declaration still needs the key and the identity headers. The role a
+ * route declares is checked by `RolesGuard`, the global guard after this one.
  * The template trusts identity headers from a caller that holds the key (a backend in front of
  * this service). A target application replaces this guard with its own (e.g. JWT) that sets
  * `request.identity` the same way.
  */
 @Injectable()
 export class ApiKeyIdentityGuard implements CanActivate {
-  constructor(
-    @Inject(CORE) private readonly core: Core,
-    @Inject(Reflector) private readonly reflector: Reflector,
-  ) {}
+  constructor(@Inject(CORE) private readonly core: Core) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const isPublic = this.reflector.getAllAndOverride<boolean | undefined>(IS_PUBLIC, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (isPublic === true) return true;
+    if (routeAccess(context.getHandler(), context.getClass())?.kind === "public") return true;
 
     const request = context.switchToHttp().getRequest<Request>();
     this.checkApiKey(request.headers.authorization);

@@ -15,9 +15,11 @@ import "../auth/request-identity.js";
  * ledger.
  *
  * Use it as `@UseGuards(RateLimitGuard, TenantBudgetGuard)`: the global `ApiKeyIdentityGuard` sets
- * `request.identity`, and a request refused here still counts to the rate limit. A guard runs
- * before the handler, so the refusal comes before the role check and body validation, and an SSE
- * route answers 429 as JSON before its stream opens. Routes that decide on waiting work
+ * `request.identity` and the global `RolesGuard` checks the role the route declares, both before
+ * the guards of a route. So a caller without the role gets 403 and never reaches the budget; a
+ * request refused here still counts to the rate limit. A guard runs before pipes and the handler,
+ * so the refusal comes before body validation (order of refusals: 401 → 403 → 429 → 400), and an
+ * SSE route answers 429 as JSON before its stream opens. Routes that decide on waiting work
  * (`…/approvals/:interruptId`, `…/triage/resume`) do not use it.
  *
  * A soft limit: it is checked when the request comes in, so a run in progress and parallel

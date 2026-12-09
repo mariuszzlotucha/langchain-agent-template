@@ -179,12 +179,18 @@ describe("daily token budget of a tenant in the API (TENANT_DAILY_TOKEN_BUDGET=1
       });
     });
 
-    it("answers 429 before the role check and before body validation", async () => {
+    it("answers 403 to a caller without the role, before the budget, and 429 before body validation", async () => {
       await start();
       await ledger.add("t1", DAY, 100);
 
-      // Without the budget these get 403 FORBIDDEN and 400 VALIDATION_FAILED.
-      await expectBudgetExceeded(await chat(authHeaders({ roles: [] })));
+      const forbidden = await chat(authHeaders({ roles: [] }));
+      expect(forbidden.status).toBe(403);
+      expect(((await forbidden.json()) as ErrorBody).error.code).toBe("FORBIDDEN");
+      expect(forbidden.headers.get("retry-after")).toBeNull();
+      // The request never reached the budget guard.
+      expect(budgetEvents()).toEqual([]);
+
+      // Without the budget this gets 400 VALIDATION_FAILED.
       await expectBudgetExceeded(await chat(authHeaders(), { message: "" }));
     });
 

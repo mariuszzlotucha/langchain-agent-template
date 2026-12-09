@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, Post, UseInterceptors } from "@nestjs/common";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { AnyIdentity } from "../../../src/api/common/auth/access.decorator.js";
 import { IdempotencyInterceptor } from "../../../src/api/common/idempotency/idempotency.interceptor.js";
 import { IdempotencyCleanup } from "../../../src/api/common/idempotency/idempotency-cleanup.js";
 import { requestHash, stableStringify } from "../../../src/api/common/idempotency/request-hash.js";
@@ -15,6 +16,8 @@ type ErrorBody = { error: { code: string; message: string; requestId: string } }
 let calls = 0;
 let failNext = false;
 
+// `@AnyIdentity()`, not `@Public()`: the interceptor needs `request.identity`.
+@AnyIdentity()
 @Controller("test")
 class IdempotentEchoController {
   @Post("echo")

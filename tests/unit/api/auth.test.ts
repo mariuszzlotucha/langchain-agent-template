@@ -1,8 +1,8 @@
 import "reflect-metadata";
 import { Controller, Get } from "@nestjs/common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Public } from "../../../src/api/common/auth/access.decorator.js";
 import { CurrentIdentity } from "../../../src/api/common/auth/current-identity.decorator.js";
-import { Public } from "../../../src/api/common/auth/public.decorator.js";
 import { type Identity, MAX_ROLES } from "../../../src/domain/identity.js";
 import { hmacId } from "../../../src/observability/redact.js";
 import { authHeaders } from "../../support/auth-headers.js";

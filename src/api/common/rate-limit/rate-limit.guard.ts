@@ -9,8 +9,10 @@ import "../auth/request-identity.js";
  * Per-user limit of the endpoints that run the model or a graph (task 10.4): at most
  * `RATE_LIMIT_PER_MINUTE` requests per `${tenantId}:${userIdHash}` and minute, one counter for
  * all of them. Use it with `@UseGuards(RateLimitGuard)`: the global `ApiKeyIdentityGuard` runs
- * first and sets `request.identity`. A guard runs before the handler, so an SSE route answers 429
- * as JSON before its stream opens. Denial throws `RATE_LIMITED` with `retryAfterSeconds`, which
+ * first and sets `request.identity`, then the global `RolesGuard` checks the role the route
+ * declares, so a request refused with 403 does not count to the limit (order of refusals: 401 →
+ * 403 → 429 → 400). A guard runs before pipes and the handler, so an SSE route answers 429 as
+ * JSON before its stream opens. Denial throws `RATE_LIMITED` with `retryAfterSeconds`, which
  * `AppExceptionFilter` sends as `Retry-After`.
  */
 @Injectable()
