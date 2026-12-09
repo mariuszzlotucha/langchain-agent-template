@@ -455,9 +455,9 @@ Guard ról czyta metadane trasy przez `Reflector`, tak jak dziś guard tożsamo�
 
 #### Manual
 
-- [ ] 4.4 `curl -i` na `GET /v1/health`, `GET /v1/me` bez klucza (401) i nieznaną trasę (404) pokazuje komplet nagłówków bezpieczeństwa
-- [ ] 4.5 `POST /v1/chat` bez `x-user-roles` daje 403, a z `support:agent` odpowiedź prawdziwego modelu
-- [ ] 4.6 Strumień `POST /v1/conversations/c1/messages` z prawdziwym modelem dochodzi do `done` i ma nagłówki bezpieczeństwa oraz `cache-control: no-cache, no-transform`
-- [ ] 4.7 `GET /metrics` z tokenem zwraca metryki z nagłówkami bezpieczeństwa
-- [ ] 4.8 Z `CORS_ALLOWED_ORIGINS=http://localhost:5173` preflight z tego originu daje 204 z `access-control-allow-origin`, a z `https://evil.example` odpowiedź bez tego nagłówka; bez zmiennej preflight daje 404
-- [ ] 4.9 README, `THREAT-MODEL.md` i `ustalenia.md` zgadzają się z kodem po zmianie
+- [x] 4.4 `curl -i` na `GET /v1/health`, `GET /v1/me` bez klucza (401) i nieznaną trasę (404) pokazuje komplet nagłówków bezpieczeństwa — `reviews/manual-checks.md`
+- [x] 4.5 `POST /v1/chat` bez `x-user-roles` daje 403, a z `support:agent` odpowiedź prawdziwego modelu — `reviews/manual-checks.md`
+- [x] 4.6 Strumień `POST /v1/conversations/c1/messages` z prawdziwym modelem dochodzi do `done` i ma nagłówki bezpieczeństwa oraz `cache-control: no-cache, no-transform` — `reviews/manual-checks.md`
+- [x] 4.7 `GET /metrics` z tokenem zwraca metryki z nagłówkami bezpieczeństwa — `reviews/manual-checks.md`
+- [x] 4.8 Z `CORS_ALLOWED_ORIGINS=http://localhost:5173` preflight z tego originu daje 204 z `access-control-allow-origin`, a z `https://evil.example` odpowiedź bez tego nagłówka; bez zmiennej preflight daje 404 — `reviews/manual-checks.md`
+- [x] 4.9 README, `THREAT-MODEL.md` i `ustalenia.md` zgadzają się z kodem po zmianie — `reviews/manual-checks.md`
