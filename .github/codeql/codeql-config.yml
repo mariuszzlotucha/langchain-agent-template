@@ -1,0 +1,7 @@
+# CodeQL configuration of the `sast` job in .github/workflows/security.yml.
+# The default query suite stays, so this file names no queries, packs or query-filters: a finding that must not
+# block gets an exception for that one finding in .github/codeql/allowlist.json, not a switched-off query.
+# The test directories are not scanned: a vulnerable pattern in a test file does not block a pull request.
+paths-ignore:
+  - tests
+  - tools/code-reviewer/tests

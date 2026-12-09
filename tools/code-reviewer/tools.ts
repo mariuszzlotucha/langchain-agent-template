@@ -72,10 +72,15 @@ const SECRET_GLOBS = [
   "*.p12",
   "*.pfx",
 ];
-const SECRET_FILE = new RegExp(
-  `(^|/)(${SECRET_GLOBS.map((glob) => glob.replace(/\./g, "\\.").replace(/\*/g, "[^/]*")).join("|")})$`,
-  "i",
-);
+/** `text` as a regular expression that matches it literally. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+/** A glob as the source of a regular expression: `*` is any text within one path segment, the rest is literal. */
+function globSource(glob: string): string {
+  return glob.split("*").map(escapeRegExp).join("[^/]*");
+}
+const SECRET_FILE = new RegExp(`(^|/)(${SECRET_GLOBS.map(globSource).join("|")})$`, "i");
 const SECRET_PATHSPECS = SECRET_GLOBS.map((glob) => `:(exclude,glob,icase)**/${glob}`);
 
 /** Runs git in `cwd` without a shell; rejects like `execFile` (with `code`, `stdout`, `stderr`). */

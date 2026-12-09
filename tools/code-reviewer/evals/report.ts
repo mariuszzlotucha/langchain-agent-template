@@ -103,9 +103,12 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
   return groups;
 }
 
-/** Table cell text: `|` escaped, newlines flattened. */
+/** Table cell text: `\` and `|` escaped, the backslash first, newlines flattened. */
 function cell(text: string): string {
-  return text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/\|/g, "\\|")
+    .replace(/\s*\n\s*/g, " ");
 }
 
 function formatCost(cost: number): string {

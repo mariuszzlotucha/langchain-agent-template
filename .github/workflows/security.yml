@@ -7,11 +7,22 @@
 #   commit removes it and also when a merge commit adds it. A pull request scans base..head; a push to main scans
 #   before..after. A red check means the key is in the history: rotate the key first, then deal with the commit.
 #
+# sast — CodeQL on JavaScript/TypeScript and on the workflows, default query suite, the whole repository except
+#   the test directories, also on a pull request (not only the lines of the diff). It fails for a finding of high
+#   severity: a security-severity of 7.0 or more, or level `error` for a query without a security-severity. Lower
+#   findings are listed in the job summary and do not block. The native "Code scanning results" check and the
+#   alerts in the Security tab do not decide the merge; this job does.
+#
 # Everything that decides the gate lives in .github/, so the owner reads a pull request that changes it. Exceptions
 # to the secret scan have two places, and each one needs a reason:
 #   .github/gitleaks.toml    — the rules and the allowlists (a pattern that is not a secret)
 #   .github/.gitleaksignore  — the fingerprint of a single finding
 # A `gitleaks:allow` comment in the code is ignored.
+# Exceptions to sast have one place, and each one needs a reason:
+#   .github/codeql/allowlist.json    — one finding per entry: the query, the file and the fingerprint of the line
+#   .github/codeql/codeql-config.yml — the directories that are not scanned
+# A suppression comment in the code and a dismissed alert are ignored. An entry that matches no finding fails the
+# job, so the pull request that fixes or changes the excepted line removes or updates the entry.
 name: Security
 
 on:
@@ -187,3 +198,138 @@ jobs:
             exit 1
           fi
           echo "No secrets in the scanned commits."
+
+  sast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # upload of the results to code scanning
+    # On a pull request the CodeQL action restricts the queries and the results to the lines of the diff unless
+    # this internal switch is "false". The gate below is about the whole repository: with the switch gone or
+    # renamed it would see only the diff and pass in silence. The exception for safe-compare.ts is the guard: an
+    # exception that matches no finding fails the gate, and in an analysis of the diff alone this one matches
+    # nothing on every pull request that does not touch that file.
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version of the action sets the version of the CodeQL CLI and of the queries (v4.39.6 -> 2.27.6), so
+      # the query suite changes only in the pull request that bumps the action.
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: javascript-typescript, actions
+          build-mode: none
+          config-file: .github/codeql/codeql-config.yml
+
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        id: analyze
+
+      # The analyze action uploads the results but does not fail the job for an alert, so this step is the gate.
+      # It reads every SARIF file of the analysis (one per language), every run in it, and the exceptions.
+      # A result blocks when its rule has a security-severity of 7.0 or more, when the rule has none and its
+      # level is `error`, and when the rule cannot be found by the result's ruleId (in tool.driver.rules or in
+      # tool.extensions[].rules, where the action puts them). `suppressions` of a result are not read.
+      # An exception lifts the block of the one result with the same rule, path and line fingerprint.
+      # The step fails closed, with 1: no SARIF file, a file that jq cannot read, an exceptions file that is not
+      # a list of entries with exactly the four non-empty fields, and an exception that matches no result.
+      # pipefail comes first because the step runs as `bash -e`, where a jq that fails in the middle of a
+      # pipeline goes unnoticed and its findings with it. jq only, no network: the workflow tests run this step
+      # as it is.
+      - name: Gate on high-severity findings
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+          ALLOWLIST: .github/codeql/allowlist.json
+        run: |
+          set -o pipefail
+
+          shopt -s nullglob
+          sarif_files=("$SARIF_DIR"/*.sarif)
+          if [ "${#sarif_files[@]}" -eq 0 ]; then
+            echo "::error::No SARIF file in \"$SARIF_DIR\": the analysis left no results to check, so the gate cannot pass."
+            exit 1
+          fi
+
+          if ! jq -e -s '
+              length == 1 and (.[0] | type == "array" and all(.[];
+                type == "object"
+                and keys == ["lineHash", "path", "reason", "rule"]
+                and all(.[]; type == "string" and test("\\S"))))' "$ALLOWLIST" > /dev/null; then
+            echo "::error::$ALLOWLIST is not a valid list of exceptions: it must be one JSON array of objects, each with exactly the four non-empty text fields rule, path, lineHash and reason."
+            exit 1
+          fi
+
+          # The first jq prints one list of results per SARIF file; the second one counts the lists, so an empty
+          # file is an error too, and marks every result as blocks, exception or info.
+          report=$(jq -c '
+              if (.runs | type) != "array" then error("not a SARIF log: no runs array") else . end
+              | [ .runs[]
+                  | [.tool.driver.rules[]?, .tool.extensions[]?.rules[]?] as $rules
+                  | .results[]?
+                  | (.ruleId // .rule.id) as $id
+                  | ([$rules[] | select(.id == $id)] | .[0]) as $rule
+                  | { rule: ($id // "(no rule id)"),
+                      known: ($rule != null),
+                      severity: $rule.properties["security-severity"],
+                      level: ($rule.defaultConfiguration.level // "warning"),
+                      path: (.locations[0].physicalLocation.artifactLocation.uri // "(no location)"),
+                      line: .locations[0].physicalLocation.region.startLine,
+                      lineHash: .partialFingerprints.primaryLocationLineHash } ]' "${sarif_files[@]}" \
+            | jq -c -s --slurpfile allowlist "$ALLOWLIST" --argjson files "${#sarif_files[@]}" '
+              def key: [.rule, .path, .lineHash];
+              def high:
+                if .known | not then true
+                elif .severity != null then (.severity | try (tonumber >= 7) catch true)
+                else .level == "error" end;
+              if length != $files then error("\($files) SARIF files, \(length) SARIF logs read") else . end
+              | add as $results
+              | $allowlist[0] as $entries
+              | { findings: [ $results[]
+                    | key as $key
+                    | ([$entries[] | select(key == $key)] | .[0]) as $entry
+                    | . + { reason: $entry.reason,
+                            status: (if high | not then "info" elif $entry != null then "exception" else "blocks" end) } ],
+                  unmatched: [ $entries[] | key as $key | select(all($results[]; key != $key)) ] }') || {
+            echo "::error::Could not read the SARIF files in \"$SARIF_DIR\" (see the jq error above). A result that cannot be read cannot be cleared, so the gate fails."
+            exit 1
+          }
+
+          {
+            echo "## SAST gate"
+            echo
+            echo "A finding blocks at a security-severity of 7.0 or more, or at level \`error\` when its query has no security-severity. Exceptions: \`$ALLOWLIST\`."
+            echo
+            jq -r '
+              def cell: tostring | gsub("\\\\"; "\\\\") | gsub("\\|"; "\\|") | gsub("\\s*\\n\\s*"; " ");
+              def severity:
+                if .known | not then "unknown rule"
+                elif .severity != null then .severity
+                else "none (level \(.level))" end;
+              def status:
+                if .status == "exception" then "exception: \(.reason)" else .status end;
+              if (.findings | length) == 0 then "No findings."
+              else
+                "| Query | Security severity | Location | Status |",
+                "| ----- | ----------------- | -------- | ------ |",
+                ( .findings
+                  | sort_by({ blocks: 0, exception: 1, info: 2 }[.status])[]
+                  | "| \(.rule | cell) | \(severity | cell) | \("\(.path)\(if .line != null then ":\(.line)" else "" end)" | cell) | \(status | cell) |" )
+              end' <<< "$report"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          jq -r --arg allowlist "$ALLOWLIST" '
+            def line: gsub("[\\r\\n]+"; " ");
+            def count(f): [.findings[] | select(f)] | length;
+            ( .findings[] | select(.status == "blocks")
+              | "::error::\(.rule) at \(.path)\(if .line != null then ":\(.line)" else "" end) blocks the merge (\(if .known | not then "its rule is not in the SARIF file" elif .severity != null then "security-severity \(.severity)" else "level \(.level), no security-severity" end)). Fix the code; an exception needs an entry with a reason in \($allowlist)." ),
+            ( .unmatched[]
+              | "::error::The exception for \(.rule) at \(.path) (lineHash \(.lineHash)) in \($allowlist) matches no finding. Either the code changed, then remove or update the entry in the same pull request; or the analysis is narrowed to the diff of the pull request, then check CODEQL_ACTION_DIFF_INFORMED_QUERIES in the workflow." ),
+            "Findings: \(.findings | length). Blocking: \(count(.status == "blocks")). Excepted: \(count(.status == "exception")). Exceptions without a finding: \(.unmatched | length)."
+            | line' <<< "$report"
+
+          if ! jq -e '(.unmatched | length) == 0 and all(.findings[]; .status != "blocks")' <<< "$report" > /dev/null; then
+            exit 1
+          fi

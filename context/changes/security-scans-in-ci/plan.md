@@ -510,22 +510,22 @@ Lokalnie (4 wątki) budowa bazy CodeQL trwała 16 s, a analiza JS/TS 40 s. W CI 
 
 #### Automated
 
-- [x] 1.1 Testy pakietu recenzenta przechodzą, w tym nowy plik: `npm run review:check`
-- [x] 1.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 1.3 Skan całej historii repo obrazem i flagami z workflow kończy się kodem 0 (uruchomiony lokalnie w Dockerze)
-- [x] 1.4 Autotest uruchomiony lokalnie (dwa commity z kluczami z `openssl rand`, ten sam obraz i konfiguracja) kończy się wykryciem reguł `generic-api-key` i `url-embedded-credentials`
-- [x] 1.5 Skan repo z plikiem `.gitleaksignore` dodanym w korzeniu próbnego klonu nadal zgłasza próbkę (plik spoza `.github/` nie wycisza)
-- [x] 1.6 Autotest uruchomiony lokalnie zgłasza klucz dodany tylko w commicie scalającym, a ten sam skan bez `--diff-merges=first-parent` go nie zgłasza
+- [x] 1.1 Testy pakietu recenzenta przechodzą, w tym nowy plik: `npm run review:check` — 4b96292
+- [x] 1.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 4b96292
+- [x] 1.3 Skan całej historii repo obrazem i flagami z workflow kończy się kodem 0 (uruchomiony lokalnie w Dockerze) — 4b96292
+- [x] 1.4 Autotest uruchomiony lokalnie (dwa commity z kluczami z `openssl rand`, ten sam obraz i konfiguracja) kończy się wykryciem reguł `generic-api-key` i `url-embedded-credentials` — 4b96292
+- [x] 1.5 Skan repo z plikiem `.gitleaksignore` dodanym w korzeniu próbnego klonu nadal zgłasza próbkę (plik spoza `.github/` nie wycisza) — 4b96292
+- [x] 1.6 Autotest uruchomiony lokalnie zgłasza klucz dodany tylko w commicie scalającym, a ten sam skan bez `--diff-merges=first-parent` go nie zgłasza — 4b96292
 
 ### Phase 2: SAST
 
 #### Automated
 
-- [ ] 2.1 Testy pakietu recenzenta przechodzą, w tym przypadki bramki: `npm run review:check`
-- [ ] 2.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 2.3 Krok bramki uruchomiony przez `runStep` na SARIF z trzema znaleziskami z tabeli w Current State i z plikiem `.github/codeql/allowlist.json` z repo blokuje dokładnie dwa znaleziska z `tools/code-reviewer/` (stan sprzed poprawek)
-- [ ] 2.4 Ten sam test na SARIF z samym znaleziskiem `safe-compare.ts` kończy się kodem 0 (stan po poprawkach)
-- [ ] 2.5 Lokalny przebieg CodeQL 2.27.6 na czystym klonie gałęzi daje dokładnie jedno znalezisko (`safe-compare.ts`), a jego odcisk zgadza się z `.github/codeql/allowlist.json`
+- [x] 2.1 Testy pakietu recenzenta przechodzą, w tym przypadki bramki: `npm run review:check`
+- [x] 2.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.3 Krok bramki uruchomiony przez `runStep` na SARIF z trzema znaleziskami z tabeli w Current State i z plikiem `.github/codeql/allowlist.json` z repo blokuje dokładnie dwa znaleziska z `tools/code-reviewer/` (stan sprzed poprawek)
+- [x] 2.4 Ten sam test na SARIF z samym znaleziskiem `safe-compare.ts` kończy się kodem 0 (stan po poprawkach)
+- [x] 2.5 Lokalny przebieg CodeQL 2.27.6 na czystym klonie gałęzi daje dokładnie jedno znalezisko (`safe-compare.ts`), a jego odcisk zgadza się z `.github/codeql/allowlist.json`
 
 ### Phase 3: Dokumentacja i decyzje
 

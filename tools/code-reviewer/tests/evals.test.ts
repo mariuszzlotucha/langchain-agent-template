@@ -639,6 +639,18 @@ describe("report.ts", () => {
     expect(report).toContain('  - text tail: "off}"');
   });
 
+  it("escapes a backslash before a pipe in a table cell, so the pair cannot end the cell", () => {
+    const report = renderReport(
+      readRuns({
+        results: {
+          results: [row(String.raw`a\|b`, "pass", "new", true, verdicts("pass", "pass"))],
+        },
+      }),
+    );
+    // Four characters in (a, backslash, pipe, b), six out: the backslash doubled, the pipe escaped.
+    expect(report).toContain(String.raw`| a\\\|b | new | 1/1 | 1/0/0/0/0 |`);
+  });
+
   it("prints a provider's note once, with the providers it applies to, before the tables", () => {
     const note =
       "git did not name the main checkout; a relative reviewerRoot was read from /work/x";
