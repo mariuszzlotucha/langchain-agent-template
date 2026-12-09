@@ -70,7 +70,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-25 | data-retention              | pracownik usuwa rozmowę, a stare dane znikają same po okresie retencji               | S-04 | MS-18    | blocked |
 | S-24 | dashboard-alerts-runbook    | zespół ma dashboard, alerty i runbook                                                | S-11, S-12, S-16, S-17, S-21, S-22, S-23, S-25 | MS-17    | proposed |
 | S-28 | agents-md-and-docs          | agent piszący kod czyta `AGENTS.md`, a zespół ma aktualną dokumentację i mapę wzorców | S-16, S-19, S-27 | MS-18    | proposed |
-| S-29 | http-hardening-and-authz    | żądanie bez tożsamości, z cudzym tenantem albo bez roli nie przechodzi przez żadną trasę, a odpowiedzi mają nagłówki bezpieczeństwa | S-06, S-09 | MS-19    | in-progress |
+| S-29 | http-hardening-and-authz    | żądanie bez tożsamości, z cudzym tenantem albo bez roli nie przechodzi przez żadną trasę, a odpowiedzi mają nagłówki bezpieczeństwa | S-06, S-09 | MS-19    | done        |
 | S-30 | security-scans-in-ci        | PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI            | S-13 | MS-19    | ready |
 | S-31 | llm-threat-model            | zespół widzi mapę OWASP LLM Top 10 na zabezpieczenia w kodzie, a każda luka ma miejsce w planie albo w decyzjach | S-05, S-06 | MS-19    | ready |
 | S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | ready |
@@ -340,7 +340,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Unknowns:**
   - Lista dozwolonych originów CORS poza lokalnym środowiskiem (T5). — Owner: firma. Block: no (start: brak originów, czyli API tylko dla serwerów).
 - **Risk:** macierz musi obejmować każdą trasę automatycznie, a nie listę wpisaną ręcznie, inaczej nowa trasa z kolejnego wycinka przejdzie bez sprawdzenia; nagłówki nie mogą zepsuć strumienia SSE ani `/metrics`.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-30: SAST i skan sekretów w CI
 
@@ -451,3 +451,4 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **S-27: zespół otwiera graf agenta i graf triage w LangGraph Studio i przechodzi bieg krok po kroku.** — Archived 2026-12-08 → `context/archive/2026-12-07-langgraph-studio/`. Lesson: —.
 - **S-11: pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE` (albo odpowiedź modelu zapasowego), a model nie jest wołany, dopóki breaker jest otwarty.** — Archived 2026-12-08 → `context/archive/2026-12-08-model-circuit-breaker/`. Lesson: —.
 - **S-12: bieg kończy się czytelnym błędem po przekroczeniu budżetu tokenów, a tenant po przekroczeniu dziennego budżetu dostaje odmowę.** — Archived 2026-12-08 → `context/archive/2026-12-08-token-budgets/`. Lesson: —.
+- **S-29: żądanie bez tożsamości, z cudzym tenantem albo bez wymaganej roli nie przechodzi przez żadną trasę API, a każda odpowiedź ma nagłówki bezpieczeństwa i jawną politykę CORS.** — Archived 2026-12-09 → `context/archive/2026-12-09-http-hardening-and-authz/`. Lesson: —.

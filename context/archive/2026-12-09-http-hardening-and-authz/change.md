@@ -1,10 +1,10 @@
 ---
 change_id: http-hardening-and-authz
 title: Twarda granica HTTP - tożsamość, tenant, rola i nagłówki bezpieczeństwa
-status: impl_reviewed
+status: archived
 created: 2026-12-09
 updated: 2026-12-09
-archived_at: null
+archived_at: 2026-12-09T20:30:49Z
 ---
 
 ## Notes
