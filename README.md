@@ -587,6 +587,7 @@ Workflow `.github/workflows/security.yml` ma dwa niezależne joby. Każdy decydu
 - `secret-scan` zawodzi bezpiecznie. Gitleaks 8.30.1 przy zakresie, którego git nie umie odczytać, loguje linię `ERR`, skanuje 0 commitów i kończy się kodem 0. Dlatego krok skanu najpierw sprawdza zakres przez `git rev-list` na runnerze, a po skanie jest czerwony przy każdej linii `ERR` albo `FTL` w logu Gitleaks, niezależnie od kodu wyjścia.
 - `sast` zawodzi bezpiecznie. Jest czerwony także wtedy, gdy nie ma pliku SARIF, plik SARIF jest pusty albo nieczytelny, nie jest jednym dokumentem z co najmniej jednym runem i tablicą wyników w każdym runie, pochodzi z analizy zawężonej do diffu (paczka `codeql-action/pr-diff-range`), wynik wskazuje regułę, której nie ma w pliku SARIF, `security-severity` nie jest liczbą, plik wyjątków ma błędny kształt albo wyjątek nie pasuje do żadnego blokującego wyniku.
 - Wyniki `sast` o niższej wadze są w podsumowaniu joba (zapytanie, waga, plik z linią, status) i nie blokują.
+- PR albo push, który zmienia tylko pliki `.md` (README, CLAUDE.md, `docs/`, `context/`), pomija `sast`: job ma stan `skipped`, a to spełnia wymagany check. CodeQL nie analizuje Markdown, więc wynik byłby taki jak na `main`. Wystarczy jeden plik o innym rozszerzeniu, także w `docs/` albo `context/`, i `sast` biegnie. `secret-scan` biegnie zawsze, bo sekret w pliku `.md` też jest wyciekiem.
 
 **Czego skany nie obejmują.**
 
