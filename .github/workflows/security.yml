@@ -19,10 +19,13 @@
 #   .github/.gitleaksignore  — the fingerprint of a single finding
 # A `gitleaks:allow` comment in the code is ignored.
 # Exceptions to sast have one place, and each one needs a reason:
-#   .github/codeql/allowlist.json    — one finding per entry: the query, the file and the fingerprint of the line
+#   .github/codeql/allowlist.json    — one finding per entry: the query, the file, the fingerprint of the line and
+#                                      the files the data of the finding comes from (its sources)
 #   .github/codeql/codeql-config.yml — the directories that are not scanned
-# A suppression comment in the code and a dismissed alert are ignored. An entry that matches no finding fails the
-# job, so the pull request that fixes or changes the excepted line removes or updates the entry.
+# A suppression comment in the code and a dismissed alert are ignored. A new source of data that reaches the excepted
+# line changes the sources of the finding, so the entry no longer matches and the finding blocks. An entry that
+# matches no blocking finding fails the job, so the pull request that fixes or changes the excepted line removes or
+# updates the entry.
 name: Security
 
 on:
@@ -34,7 +37,9 @@ on:
 permissions:
   contents: read
 
-# A new push to the same PR cancels the older run; pushes to main always finish.
+# A new push to the same PR cancels the older run. A run of a push to main is not cancelled once it runs, but
+# GitHub keeps only one pending run per group: when a third push arrives while one run is going and a second one
+# waits, the waiting run is cancelled and the range of that push is not scanned by this workflow.
 concurrency:
   group: security-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -48,7 +53,8 @@ jobs:
     # checkout is mounted read-only at /workspace. The image is pinned by digest and Dependabot does not bump it:
     # a new version is a manual change of the tag and the digest together.
     # --ignore-gitleaks-allow switches off `gitleaks:allow` comments. --redact keeps the secret itself out of the
-    # log; --verbose prints the rule, the file and the commit of every finding.
+    # log; --verbose prints the rule, the file and the commit of every finding. --no-color keeps the log plain, so
+    # the steps can find the level (ERR, FTL) of a log line.
     # --gitleaks-ignore-path names .github/ as the place of the ignore file, but Gitleaks also reads a
     # .gitleaksignore from the root of the directory it scans, whatever the flag says. Both steps therefore scan
     # the .git directory, not the worktree: a pull request cannot put a file there, so a .gitleaksignore in the
@@ -62,6 +68,7 @@ jobs:
         --redact
         --no-banner
         --verbose
+        --no-color
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,7 +79,8 @@ jobs:
       # without it `git log -p` shows no patch for a merge commit, and a secret added in the merge itself is not
       # scanned. A push that creates the branch has no `before` commit (40 zeros), so it scans the whole history
       # reachable from the pushed commit. A value that is not a full SHA fails the step instead of widening or
-      # emptying the range. No git and no docker here: the workflow tests run this step as it is.
+      # emptying the range. Two outputs: `range` for the check with git before the scan, `log_opts` for Gitleaks.
+      # No git and no docker here: the workflow tests run this step as it is.
       - name: Select the commit range
         id: range
         env:
@@ -108,6 +116,7 @@ jobs:
               exit 1
               ;;
           esac
+          echo "range=$range" >> "$GITHUB_OUTPUT"
           echo "log_opts=--diff-merges=first-parent $range" >> "$GITHUB_OUTPUT"
           echo "Scanning: git log --diff-merges=first-parent $range"
 
@@ -115,8 +124,9 @@ jobs:
       # repository in the runner's temp directory, in the same form as a pull request (base..head). Its first
       # commit adds an API key and a database URL with a password, the second removes both, and the third merges
       # the base branch and adds another API key in the merge itself. The step passes only when Gitleaks exits
-      # with 1 and reports the key and the URL in the first commit and a finding in the merge commit. The root of
-      # the throwaway repository holds a .gitleaksignore with the fingerprints of all three, which must not count.
+      # with 1, logs no ERR or FTL line, and reports the key and the URL in the first commit and a finding in the
+      # merge commit. The root of the throwaway repository holds a .gitleaksignore with the fingerprints of all
+      # three, which must not count.
       # The keys come from `openssl rand` at run time: a fixture in the repository would be a finding itself.
       # The default generic-api-key rule drops a value that contains one of its stop words, and four of them can
       # occur in hex digits (dead, feed, 000000, aaaaaa; about one random key in 500). Such a key is drawn again,
@@ -170,31 +180,47 @@ jobs:
             -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$probe:/probe:ro" -v "$report:/report" \
             "$GITLEAKS_IMAGE" git $GITLEAKS_FLAGS --report-format=json --report-path=/report/report.json \
             --log-opts="--diff-merges=first-parent $base..$merge" /probe/.git > "$report/scan.log" 2>&1 || status=$?
-          if [ "$status" -eq 1 ] && jq -e --arg added "$added" --arg merge "$merge" '
+          if [ "$status" -eq 1 ] \
+            && ! grep -Eq '(^|[[:space:]])(ERR|FTL)[[:space:]]' < <(sed -E 's/\x1b\[[0-9;]*m//g' "$report/scan.log") \
+            && jq -e --arg added "$added" --arg merge "$merge" '
               any(.[]; .RuleID == "generic-api-key" and .Commit == $added)
               and any(.[]; .RuleID == "url-embedded-credentials" and .Commit == $added)
               and any(.[]; .Commit == $merge)' "$report/report.json" > /dev/null; then
             echo "The scanner reported the planted key, the planted URL password and the key added in the merge commit."
           else
             cat "$report/scan.log"
-            echo "::error::The secret scanner did not detect the planted sample (exit code $status, expected 1 with three findings): the image, .github/gitleaks.toml or the flags are broken, so a green scan would prove nothing."
+            echo "::error::The secret scanner did not detect the planted sample (exit code $status, expected 1 with three findings and no ERR or FTL line in the log): the image, .github/gitleaks.toml or the flags are broken, so a green scan would prove nothing."
             exit 1
           fi
 
+      # Gitleaks exits with 1 for a finding, but not for every error of its own: Gitleaks 8.30.1 logs a range that
+      # git cannot read as an ERR line, scans 0 commits and exits with 0. So the step fails closed twice: git on the
+      # runner must read the range before the scan, and after the scan any ERR or FTL line in the Gitleaks log fails
+      # the step whatever the exit code. The log goes to the job log and to a file for that check.
       # The checkout is mounted read-only; git inside the container runs as another user, so safe.directory comes
-      # through GIT_CONFIG_* instead of a config file. Gitleaks exits with 1 for a finding and for its own errors
-      # (an unreadable range included), so both fail the check.
+      # through GIT_CONFIG_* instead of a config file.
       - name: Scan the commits for secrets
         env:
+          RANGE: ${{ steps.range.outputs.range }}
           LOG_OPTS: ${{ steps.range.outputs.log_opts }}
         run: |
+          set -o pipefail
+          if ! git -C "$GITHUB_WORKSPACE" rev-list --count "$RANGE" > /dev/null; then
+            echo "::error::git cannot read the commit range \"$RANGE\" in the checkout (see the git error above), so the scan would check no commit. The check fails instead of passing an empty scan."
+            exit 1
+          fi
+          scan_log="$RUNNER_TEMP/gitleaks-scan.log"
           status=0
           docker run --rm \
             -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
             -v "$GITHUB_WORKSPACE:/workspace:ro" \
-            "$GITLEAKS_IMAGE" git $GITLEAKS_FLAGS --log-opts="$LOG_OPTS" /workspace/.git || status=$?
+            "$GITLEAKS_IMAGE" git $GITLEAKS_FLAGS --log-opts="$LOG_OPTS" /workspace/.git 2>&1 | tee "$scan_log" || status=$?
           if [ "$status" -ne 0 ]; then
             echo "::error::Gitleaks exited with code $status: a commit in the scanned range holds a secret, or the scan itself failed (see the log above). A leaked key stays in the history after a later commit removes it: rotate the key first."
+            exit 1
+          fi
+          if grep -Eq '(^|[[:space:]])(ERR|FTL)[[:space:]]' < <(sed -E 's/\x1b\[[0-9;]*m//g' "$scan_log"); then
+            echo "::error::Gitleaks exited with 0 but logged an error (an ERR or FTL line in the log above), so the scan may have skipped commits. The check fails instead of passing an incomplete scan."
             exit 1
           fi
           echo "No secrets in the scanned commits."
@@ -207,9 +233,10 @@ jobs:
       security-events: write # upload of the results to code scanning
     # On a pull request the CodeQL action restricts the queries and the results to the lines of the diff unless
     # this internal switch is "false". The gate below is about the whole repository: with the switch gone or
-    # renamed it would see only the diff and pass in silence. The exception for safe-compare.ts is the guard: an
-    # exception that matches no finding fails the gate, and in an analysis of the diff alone this one matches
-    # nothing on every pull request that does not touch that file.
+    # renamed it would see only the diff and pass in silence. Two guards: the gate fails for a SARIF run that carries
+    # the codeql-action/pr-diff-range pack, which the action adds to an analysis narrowed to the diff; and the
+    # exception for safe-compare.ts fails the gate when it matches no finding, which in an analysis of the diff
+    # alone happens on every pull request that does not touch that file. No step sets this variable again.
     env:
       CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
     steps:
@@ -217,10 +244,13 @@ jobs:
         with:
           persist-credentials: false
 
-      # The version of the action sets the version of the CodeQL CLI and of the queries (v4.39.6 -> 2.27.6), so
-      # the query suite changes only in the pull request that bumps the action.
+      # Without `tools` the action takes the newest CodeQL CLI that GitHub enables by a feature flag, so the CLI and
+      # the queries could change without a pull request and new findings in old code would turn every pull request
+      # red. `tools: linked` takes the CLI the action is bundled with (v4.39.6 -> 2.27.6), so the query suite
+      # changes only in the pull request that bumps the action.
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
+          tools: linked
           languages: javascript-typescript, actions
           build-mode: none
           config-file: .github/codeql/codeql-config.yml
@@ -232,10 +262,16 @@ jobs:
       # It reads every SARIF file of the analysis (one per language), every run in it, and the exceptions.
       # A result blocks when its rule has a security-severity of 7.0 or more, when the rule has none and its
       # level is `error`, and when the rule cannot be found by the result's ruleId (in tool.driver.rules or in
-      # tool.extensions[].rules, where the action puts them). `suppressions` of a result are not read.
-      # An exception lifts the block of the one result with the same rule, path and line fingerprint.
-      # The step fails closed, with 1: no SARIF file, a file that jq cannot read, an exceptions file that is not
-      # a list of entries with exactly the four non-empty fields, and an exception that matches no result.
+      # tool.extensions[].rules, where the action puts them). A security-severity that is not a number, NaN
+      # included, blocks. `suppressions` of a result are not read.
+      # An exception lifts the block of the one result with the same rule, path, line fingerprint and sources: the
+      # sorted, distinct paths of the result's relatedLocations, the places its data comes from. A new caller that
+      # sends other data to the excepted line adds a source, so the exception no longer matches and the result
+      # blocks; the error names the sources of the result.
+      # The step fails closed, with 1: no SARIF file; a file that is not exactly one SARIF log with at least one
+      # run and a results array in every run; a run of an analysis narrowed to the diff (the
+      # codeql-action/pr-diff-range pack); an exceptions file that is not a list of entries with exactly the five
+      # fields; an exception that matches no result; and an exception whose result no longer blocks.
       # pipefail comes first because the step runs as `bash -e`, where a jq that fails in the middle of a
       # pipeline goes unnoticed and its findings with it. jq only, no network: the workflow tests run this step
       # as it is.
@@ -256,11 +292,25 @@ jobs:
           if ! jq -e -s '
               length == 1 and (.[0] | type == "array" and all(.[];
                 type == "object"
-                and keys == ["lineHash", "path", "reason", "rule"]
-                and all(.[]; type == "string" and test("\\S"))))' "$ALLOWLIST" > /dev/null; then
-            echo "::error::$ALLOWLIST is not a valid list of exceptions: it must be one JSON array of objects, each with exactly the four non-empty text fields rule, path, lineHash and reason."
+                and keys == ["lineHash", "path", "reason", "rule", "sources"]
+                and all(.rule, .path, .lineHash, .reason; type == "string" and test("\\S"))
+                and (.sources | type == "array" and all(.[]; type == "string" and test("\\S")) and . == unique)))' "$ALLOWLIST" > /dev/null; then
+            echo "::error::$ALLOWLIST is not a valid list of exceptions: it must be one JSON array of objects, each with exactly the five fields rule, path, lineHash and reason (non-empty text) and sources (a sorted list of distinct non-empty paths)."
             exit 1
           fi
+
+          for file in "${sarif_files[@]}"; do
+            if ! jq -e -s '
+                length == 1 and (.[0].runs | type == "array" and length > 0
+                  and all(.[]; type == "object" and (.results | type) == "array"))' "$file" > /dev/null; then
+              echo "::error::Could not read the SARIF files in \"$SARIF_DIR\": $file is not one SARIF log with at least one run and a results array in every run. A result that cannot be read cannot be cleared, so the gate fails."
+              exit 1
+            fi
+            if jq -e 'any(.runs[]; any(.tool.extensions[]?; .name == "codeql-action/pr-diff-range"))' "$file" > /dev/null; then
+              echo "::error::$file comes from an analysis narrowed to the diff of the pull request (it carries the codeql-action/pr-diff-range pack). The gate is about the whole repository: check CODEQL_ACTION_DIFF_INFORMED_QUERIES in the workflow."
+              exit 1
+            fi
+          done
 
           # The first jq prints one list of results per SARIF file; the second one counts the lists, so an empty
           # file is an error too, and marks every result as blocks, exception or info.
@@ -277,22 +327,28 @@ jobs:
                       level: ($rule.defaultConfiguration.level // "warning"),
                       path: (.locations[0].physicalLocation.artifactLocation.uri // "(no location)"),
                       line: .locations[0].physicalLocation.region.startLine,
-                      lineHash: .partialFingerprints.primaryLocationLineHash } ]' "${sarif_files[@]}" \
+                      lineHash: .partialFingerprints.primaryLocationLineHash,
+                      sources: ([.relatedLocations[]? | .physicalLocation.artifactLocation.uri // "(no location)"] | unique) } ]' "${sarif_files[@]}" \
             | jq -c -s --slurpfile allowlist "$ALLOWLIST" --argjson files "${#sarif_files[@]}" '
-              def key: [.rule, .path, .lineHash];
+              def key: [.rule, .path, .lineHash, .sources];
               def high:
                 if .known | not then true
-                elif .severity != null then (.severity | try (tonumber >= 7) catch true)
+                elif .severity != null then (.severity | try (tonumber | if isnan then true else . >= 7 end) catch true)
                 else .level == "error" end;
               if length != $files then error("\($files) SARIF files, \(length) SARIF logs read") else . end
               | add as $results
               | $allowlist[0] as $entries
-              | { findings: [ $results[]
+              | [ $results[]
+                  | key as $key
+                  | ([$entries[] | select(key == $key)] | .[0]) as $entry
+                  | . + { reason: $entry.reason,
+                          status: (if high | not then "info" elif $entry != null then "exception" else "blocks" end) } ]
+              | . as $findings
+              | { findings: $findings,
+                  unmatched: [ $entries[]
                     | key as $key
-                    | ([$entries[] | select(key == $key)] | .[0]) as $entry
-                    | . + { reason: $entry.reason,
-                            status: (if high | not then "info" elif $entry != null then "exception" else "blocks" end) } ],
-                  unmatched: [ $entries[] | key as $key | select(all($results[]; key != $key)) ] }') || {
+                    | select(all($findings[]; .status != "exception" or key != $key))
+                    | . + { info: any($findings[]; key == $key) } ] }') || {
             echo "::error::Could not read the SARIF files in \"$SARIF_DIR\" (see the jq error above). A result that cannot be read cannot be cleared, so the gate fails."
             exit 1
           }
@@ -303,7 +359,7 @@ jobs:
             echo "A finding blocks at a security-severity of 7.0 or more, or at level \`error\` when its query has no security-severity. Exceptions: \`$ALLOWLIST\`."
             echo
             jq -r '
-              def cell: tostring | gsub("\\\\"; "\\\\") | gsub("\\|"; "\\|") | gsub("\\s*\\n\\s*"; " ");
+              def cell: tostring | gsub("\\\\"; "\\\\") | gsub("\\|"; "\\|") | gsub("\\s*\\n\\s*"; " ") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
               def severity:
                 if .known | not then "unknown rule"
                 elif .severity != null then .severity
@@ -324,9 +380,13 @@ jobs:
             def line: gsub("[\\r\\n]+"; " ");
             def count(f): [.findings[] | select(f)] | length;
             ( .findings[] | select(.status == "blocks")
-              | "::error::\(.rule) at \(.path)\(if .line != null then ":\(.line)" else "" end) blocks the merge (\(if .known | not then "its rule is not in the SARIF file" elif .severity != null then "security-severity \(.severity)" else "level \(.level), no security-severity" end)). Fix the code; an exception needs an entry with a reason in \($allowlist)." ),
+              | "::error::\(.rule) at \(.path)\(if .line != null then ":\(.line)" else "" end) blocks the merge (\(if .known | not then "its rule is not in the SARIF file" elif .severity != null then "security-severity \(.severity)" else "level \(.level), no security-severity" end); lineHash \(.lineHash), sources \(.sources | tojson)). Fix the code; an exception needs an entry with a reason in \($allowlist)." ),
             ( .unmatched[]
-              | "::error::The exception for \(.rule) at \(.path) (lineHash \(.lineHash)) in \($allowlist) matches no finding. Either the code changed, then remove or update the entry in the same pull request; or the analysis is narrowed to the diff of the pull request, then check CODEQL_ACTION_DIFF_INFORMED_QUERIES in the workflow." ),
+              | if .info then
+                  "::error::The exception for \(.rule) at \(.path) (lineHash \(.lineHash)) in \($allowlist) matches only a finding that no longer blocks the merge (below the threshold). Remove the entry in the same pull request."
+                else
+                  "::error::The exception for \(.rule) at \(.path) (lineHash \(.lineHash)) with the sources \(.sources | tojson) in \($allowlist) matches no finding. Either the code changed or other data reaches the line (other sources), then remove or update the entry in the same pull request; or the analysis is narrowed to the diff of the pull request, then check CODEQL_ACTION_DIFF_INFORMED_QUERIES in the workflow."
+                end ),
             "Findings: \(.findings | length). Blocking: \(count(.status == "blocks")). Excepted: \(count(.status == "exception")). Exceptions without a finding: \(.unmatched | length)."
             | line' <<< "$report"
 

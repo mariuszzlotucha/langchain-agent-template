@@ -352,7 +352,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Blockers:** —
 - **Unknowns:**
   - Które reguły SAST blokują PR: rozstrzygnięte w planie zmiany (2026-12-09). Bramka działa od pierwszego dnia, bez etapu ostrzeżeń: `sast` blokuje wynik CodeQL z `security-severity` 7.0 lub więcej albo, gdy zapytanie nie ma tej właściwości, z poziomem `error`. Niższe wyniki są tylko w podsumowaniu joba. — Owner: team. Block: no.
-- **Risk:** `S-26` też zmienia workflow CI (zadanie 11.21), więc oba wycinki dotykają tych samych plików; kolejny wymagany check wydłuża CI i może zablokować PR fałszywym alarmem, dlatego bramka wchodzi stopniowo.
+- **Risk:** `S-26` też zmienia workflow CI (zadanie 11.21), więc oba wycinki dotykają tych samych plików; kolejny wymagany check wydłuża CI i może zablokować PR fałszywym alarmem. Bramka blokuje od pierwszego dnia (Unknowns wyżej); fałszywy alarm zdejmuje wyjątek z powodem w `.github/`.
 - **Status:** in-progress
 
 ### S-31: Model zagrożeń OWASP LLM Top 10

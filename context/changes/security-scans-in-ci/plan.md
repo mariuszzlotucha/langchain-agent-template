@@ -491,6 +491,22 @@ Lokalnie (4 wątki) budowa bazy CodeQL trwała 16 s, a analiza JS/TS 40 s. W CI 
 - PR z forka ma token tylko do odczytu; wysyłka SARIF może się nie udać i `sast` będzie czerwony. Zmianę z forka właściciel przenosi na gałąź repo, tak jak przy `ai-review`.
 - Ryzyko licencyjne CodeQL jest zapisane w T31.
 
+## Odchylenia z implementacji
+
+Zmiany względem planu, przyjęte w implementacji i po przeglądzie `reviews/impl-review.md` (F1–F10):
+
+- **Cel skanu Gitleaks to katalog `.git`, nie drzewo robocze.** Key Discovery o `--gitleaks-ignore-path` jest nieprawdziwe: Gitleaks czyta też `.gitleaksignore` z korzenia skanowanego katalogu, niezależnie od flagi. Skan `.git` zamyka tę drogę, bo PR nie położy tam pliku.
+- **Flagi Gitleaks: `--verbose` i `--no-color`.** `--verbose` drukuje regułę, plik i commit, na których opiera się procedura z README 5.4. `--no-color` pozwala krokom szukać poziomu `ERR` i `FTL` w logu. Obie pilnuje test.
+- **Kody wyjścia Gitleaks.** Key Discovery „1 przy wycieku albo błędzie” nie jest pełne: przy zakresie, którego git nie odczyta, Gitleaks 8.30.1 loguje `ERR`, skanuje 0 commitów i kończy się kodem 0 (F1). Krok skanu sprawdza zakres przez `git rev-list` przed skanem i jest czerwony przy linii `ERR` albo `FTL` w logu; krok zakresu oddaje też goły `range`.
+- **Wpis `.github/codeql/allowlist.json` ma pięć pól, nie cztery.** Piąte pole `sources` to posortowana lista różnych ścieżek z `relatedLocations` wyniku (F2). Nowe źródło danych dla wyjątkowanej linii daje czerwony `sast`. Dziś źródło to `src/api/common/auth/api-key-identity.guard.ts`.
+- **Wersja CodeQL CLI: `tools: linked` w kroku `init` (F3).** Key Discovery „wersja akcji wyznacza wersję CLI” bez tego wejścia nie jest prawdziwe: akcja bierze najnowsze CLI włączone flagą GitHuba.
+- **Bramka SAST wymaga dowodu analizy (F6, F7, F10).** Każdy plik SARIF to jeden dokument z co najmniej jednym runem i tablicą `results` w każdym runie. Run z paczką `codeql-action/pr-diff-range` (analiza zawężona do diffu) kończy bramkę błędem. `security-severity` `NaN` albo nie-liczba blokuje. Wpis pasujący tylko do wyniku poniżej progu jest błędem. Podsumowanie ucieka `<` i `>`.
+- **`.github/gitleaks.toml` ma trzy wyjątki pod `url-embedded-credentials`:** symbole zastępcze (`<…>`, `${VAR}`, `$VAR` tylko z wielkich liter, cyfr i `_`, F5), lokalną bazę (`localhost`, `127.0.0.1`) i wejście testu CORS w `tests/unit/config/env.test.ts`.
+- **Autotest skanera jest szerszy:** klucz i hasło w URL dodane i usunięte w następnym commicie, klucz w commicie scalającym, `.gitleaksignore` w korzeniu próbki z odciskami wszystkich trzech. Autotest jest też czerwony przy linii `ERR` albo `FTL`.
+- **Testy wykonują kroki zamiast porównywać tekst (F8).** Helper `workflow-steps.ts` ma konfigurowalne zaślepki `git` i `docker`; testy uruchamiają kroki skanu i autotestu dla kodów wyjścia 0, 1 i innych oraz sprawdzają regułę i allowlisty z `gitleaks.toml` na tabeli przypadków. Odstępstwo od „tylko `docker` w `REFUSED_COMMANDS`” z fazy 1.
+- **Luki opisane, nie zamknięte (F4, F5, F10).** Domyślna globalna allowlista Gitleaks (lockfile, `node_modules/`, pliki binarne, wiadomości commitów, wzorzec `true|false|null`), niewykrywane formy hasła w URL, anulowany oczekujący przebieg pusha do `main` i odcisk z SHA commita po squash albo rebase: README 5.4 i `docs/THREAT-MODEL.md`.
+- **Kryterium 3.3:** `.github/.gitleaksignore` nie istnieje; powstaje przy pierwszym odcisku (README 5.4). „0 wycieków w historii” zależy od domyślnej allowlisty Gitleaks.
+
 ## References
 
 - Roadmapa: `context/foundation/roadmap.md:345` (S-30), `context/foundation/roadmap.md:38` (MS-19)

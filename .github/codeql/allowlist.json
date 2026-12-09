@@ -3,6 +3,7 @@
     "rule": "js/insufficient-password-hash",
     "path": "src/api/common/auth/safe-compare.ts",
     "lineHash": "4420550d240901d0:1",
+    "sources": ["src/api/common/auth/api-key-identity.guard.ts"],
     "reason": "SHA-256 only brings both values to the same length before timingSafeEqual; the digest is never stored and does not protect a password."
   }
 ]

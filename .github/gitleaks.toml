@@ -17,12 +17,12 @@ secretGroup = 1
 keywords = ["://"]
 
 [[rules.allowlists]]
-description = "Placeholders in the place of a password (<password>, ${VAR}, $VAR) hold no secret."
+description = "Placeholders in the place of a password (<password>, ${VAR}, $VAR) hold no secret. $VAR is an environment variable name in capitals, so a password that only starts with $ is still reported."
 regexTarget = "secret"
 regexes = [
     '''^<[^>]*>$''',
     '''^\$\{[^}]*\}$''',
-    '''^\$[A-Za-z_][A-Za-z0-9_]*$''',
+    '''^\$[A-Z_][A-Z0-9_]*$''',
 ]
 
 [[rules.allowlists]]

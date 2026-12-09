@@ -21,9 +21,20 @@
  *   fixture answers `HTTP 404` on stderr with exit code 1, like a label that is
  *   not on the PR; any other call without a fixture does the same.
  * - `npm`: logs its arguments and exits with the given code, stdout and stderr.
- * - `git`, `npx`, `curl` and `docker`: refused with exit code 127, so a step
- *   never reaches the real ones, which would use the developer's config,
- *   credentials and the network, or start a container.
+ * - `git`: refused unless the `git` option is given. With an answer it logs
+ *   its arguments and answers like `npm`. With `"system"` there is no stub and
+ *   the system git runs, with `GIT_CONFIG_NOSYSTEM=1` and the temporary `HOME`,
+ *   so it reads no config of the developer; for steps that build a throwaway
+ *   repository in `RUNNER_TEMP`.
+ * - `docker`: refused unless the `docker` option is given. Then it logs its
+ *   arguments and answers like `npm`; a `report` is first written as JSON to
+ *   the host path of `--report-path=`, found through the `-v host:container`
+ *   mounts. In the report, the text `<rev:REF>` is replaced by the commit SHA
+ *   of `REF` in the scanned repository (the last argument, through the
+ *   mounts), resolved with the `git` on `PATH`.
+ * - `npx` and `curl`, and `git` and `docker` without their option: refused
+ *   with exit code 127, so a step never reaches the real ones, which would use
+ *   the developer's config, credentials and the network, or start a container.
  *
  * `openssl`, `node` and the rest of the system `PATH` stay available.
  */
@@ -68,11 +79,27 @@ export interface GhCall {
   input?: string;
 }
 
+/** The canned answer of a stubbed command: its exit code, stdout and stderr. */
+export interface CommandAnswer {
+  status: number;
+  stdout?: string;
+  stderr?: string;
+}
+
+/** The answer of the `docker` stub; `report` is written as JSON to the host path of `--report-path=`. */
+export interface DockerAnswer extends CommandAnswer {
+  report?: unknown;
+}
+
 export interface StepOptions {
   /** The step's environment; a function receives the temporary directory, to point at files in it. */
   env?: Record<string, string> | ((dir: string) => Record<string, string>);
   gh?: GhFixture[];
-  npm?: { status: number; stdout?: string; stderr?: string };
+  npm?: CommandAnswer;
+  /** Stubs `git` with this answer, or `"system"` for the system git without config; refused when left out. */
+  git?: CommandAnswer | "system";
+  /** Stubs `docker` with this answer; refused when left out. */
+  docker?: DockerAnswer;
   /** Contents of the diff file of an action step (`DIFF_FILE`). */
   diff?: string;
   /** Files written relative to the temporary directory before the step runs. */
@@ -90,6 +117,10 @@ export interface StepResult {
   gh: GhCall[];
   /** The arguments of every `npm` call. */
   npm: string[][];
+  /** The arguments of every call of the stubbed `git` (none with `"system"`). */
+  git: string[][];
+  /** The arguments of every call of the stubbed `docker`. */
+  docker: string[][];
   /** The `RUNNER_TEMP` the step saw (removed after the run). */
   runnerTemp: string;
 }
@@ -148,17 +179,61 @@ process.stderr.write(result.stderr);
 process.exit(result.status ?? 1);
 `;
 
-const NPM_STUB = `#!/usr/bin/env node
+/** Logs its arguments to <name>-calls.jsonl and answers from <name>-answer.json; <name> is the command. */
+const ANSWER_STUB = `#!/usr/bin/env node
 const { appendFileSync, readFileSync } = require("node:fs");
+const { basename } = require("node:path");
 const dir = process.env.WORKFLOW_STUB_DIR;
-appendFileSync(dir + "/npm-calls.jsonl", JSON.stringify(process.argv.slice(2)) + "\\n");
-const answer = JSON.parse(readFileSync(dir + "/npm-answer.json", "utf8"));
+const name = basename(process.argv[1]);
+appendFileSync(dir + "/" + name + "-calls.jsonl", JSON.stringify(process.argv.slice(2)) + "\\n");
+const answer = JSON.parse(readFileSync(dir + "/" + name + "-answer.json", "utf8"));
 process.stdout.write(answer.stdout ?? "");
 process.stderr.write(answer.stderr ?? "");
 process.exit(answer.status);
 `;
 
-/** Commands no step may reach for real; each stub says so on stderr and exits 127. */
+const DOCKER_STUB = `#!/usr/bin/env node
+const { appendFileSync, readFileSync, writeFileSync } = require("node:fs");
+const { spawnSync } = require("node:child_process");
+const dir = process.env.WORKFLOW_STUB_DIR;
+const args = process.argv.slice(2);
+appendFileSync(dir + "/docker-calls.jsonl", JSON.stringify(args) + "\\n");
+const answer = JSON.parse(readFileSync(dir + "/docker-answer.json", "utf8"));
+const fail = (message) => {
+  process.stderr.write("docker stub: " + message + "\\n");
+  process.exit(2);
+};
+const mounts = [];
+for (let i = 0; i < args.length; i++) {
+  if (args[i] === "-v") {
+    const [host, target] = args[++i].split(":");
+    mounts.push({ host, target });
+  }
+}
+const hostPath = (path) => {
+  const mount = mounts
+    .filter((m) => path === m.target || path.startsWith(m.target + "/"))
+    .sort((a, b) => b.target.length - a.target.length)[0];
+  if (mount === undefined) fail("no mount for " + path);
+  return mount.host + path.slice(mount.target.length);
+};
+if (answer.report !== undefined) {
+  const flag = args.find((arg) => arg.startsWith("--report-path="));
+  if (flag === undefined) fail("a report needs --report-path=");
+  const gitDir = hostPath(args[args.length - 1]);
+  const report = JSON.stringify(answer.report).replace(/<rev:([^>]+)>/g, (_, ref) => {
+    const rev = spawnSync("git", ["--git-dir", gitDir, "rev-parse", "--verify", ref], { encoding: "utf8" });
+    if (rev.status !== 0) fail("cannot resolve " + ref + " in " + gitDir + ": " + rev.stderr);
+    return rev.stdout.trim();
+  });
+  writeFileSync(hostPath(flag.slice("--report-path=".length)), report);
+}
+process.stdout.write(answer.stdout ?? "");
+process.stderr.write(answer.stderr ?? "");
+process.exit(answer.status);
+`;
+
+/** Commands no step may reach for real; each stub says so on stderr and exits 127. git and docker can be stubbed. */
 const REFUSED_COMMANDS = ["git", "npx", "curl", "docker"] as const;
 const REFUSED_STUB = `#!/bin/sh
 echo "workflow-steps: $(basename "$0") is not stubbed" >&2
@@ -210,16 +285,21 @@ export function runStep(file: string, name: string, options: StepOptions = {}): 
     const runnerTemp = join(dir, "runner-temp");
     mkdirSync(bin);
     mkdirSync(runnerTemp);
-    writeFileSync(join(bin, "gh"), GH_STUB);
-    writeFileSync(join(bin, "npm"), NPM_STUB);
-    chmodSync(join(bin, "gh"), 0o755);
-    chmodSync(join(bin, "npm"), 0o755);
-    for (const command of REFUSED_COMMANDS) {
-      writeFileSync(join(bin, command), REFUSED_STUB);
+    const stubs: Record<string, string> = { gh: GH_STUB, npm: ANSWER_STUB };
+    for (const command of REFUSED_COMMANDS) stubs[command] = REFUSED_STUB;
+    if (options.git === "system") delete stubs.git;
+    else if (options.git !== undefined) stubs.git = ANSWER_STUB;
+    if (options.docker !== undefined) stubs.docker = DOCKER_STUB;
+    for (const [command, stub] of Object.entries(stubs)) {
+      writeFileSync(join(bin, command), stub);
       chmodSync(join(bin, command), 0o755);
     }
     writeFileSync(join(dir, "gh-fixtures.json"), JSON.stringify(options.gh ?? []));
     writeFileSync(join(dir, "npm-answer.json"), JSON.stringify(options.npm ?? { status: 0 }));
+    if (typeof options.git === "object")
+      writeFileSync(join(dir, "git-answer.json"), JSON.stringify(options.git));
+    if (options.docker !== undefined)
+      writeFileSync(join(dir, "docker-answer.json"), JSON.stringify(options.docker));
     for (const [path, content] of Object.entries(options.files ?? {}))
       writeFileSync(join(dir, path), content);
     const outputFile = join(dir, "github-output");
@@ -237,6 +317,7 @@ export function runStep(file: string, name: string, options: StepOptions = {}): 
       GITHUB_STEP_SUMMARY: summaryFile,
       RUNNER_TEMP: runnerTemp,
     };
+    if (options.git === "system") env.GIT_CONFIG_NOSYSTEM = "1";
     if (isAction) {
       const root = join(dir, "reviewer-root");
       const actionPath = join(root, ".github/actions/ai-reviewer");
@@ -262,6 +343,8 @@ export function runStep(file: string, name: string, options: StepOptions = {}): 
       summary: readFileSync(summaryFile, "utf8"),
       gh: readLines<GhCall>(join(dir, "gh-calls.jsonl")),
       npm: readLines<string[]>(join(dir, "npm-calls.jsonl")),
+      git: readLines<string[]>(join(dir, "git-calls.jsonl")),
+      docker: readLines<string[]>(join(dir, "docker-calls.jsonl")),
       runnerTemp,
     };
   } finally {
