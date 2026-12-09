@@ -52,14 +52,19 @@ langchain-agent-template/
 │  │  ├─ main.ts             # bootstrap: NestFactory, enableShutdownHooks
 │  │  ├─ app.module.ts       # AppModule.forRoot(overrides): testy podają fakeModel() przez CoreOverrides
 │  │  ├─ core.module.ts      # rdzeń pod tokenem CORE; przy zamknięciu przerywa biegi i zamyka rdzeń
-│  │  ├─ configure-app.ts    # prefiks /v1, limit body, filtr błędów; wspólne dla main.ts i testów
+│  │  ├─ configure-app.ts    # prefiks /v1, nagłówki bezpieczeństwa, CORS, limit body, filtr błędów; wspólne dla main.ts i testów
 │  │  ├─ tokens.ts           # token DI CORE
 │  │  ├─ health/             # GET /v1/health i /v1/ready, bez klucza API
 │  │  ├─ me/                 # GET /v1/me: tożsamość z klucza API, bez surowego userId
 │  │  ├─ chat/               # POST /v1/chat: agent bez checkpointera
 │  │  ├─ conversations/      # SSE rozmowy, GET rozmowy, decyzje o zatwierdzeniu (approvals.service.ts)
 │  │  ├─ tickets/            # triage ticketu i wznowienie eskalacji
-│  │  └─ common/             # auth i role, Idempotency-Key, SSE, ZodValidationPipe, filtr AppError, ActiveRuns
+│  │  └─ common/             # Idempotency-Key, SSE, ZodValidationPipe, filtr AppError, ActiveRuns
+│  │     ├─ auth/
+│  │     │  ├─ api-key-identity.guard.ts  # guard globalny: klucz API i nagłówki tożsamości (401)
+│  │     │  ├─ access.decorator.ts        # @Public(), @AnyIdentity(), @RequireRole(rola), routeAccess (sekcja 1.6)
+│  │     │  └─ roles.guard.ts             # guard globalny: rola z deklaracji trasy (403)
+│  │     └─ security/        # security-headers.ts: helmet i Cache-Control: no-store na każdej odpowiedzi
 │  │
 │  ├─ config/
 │  │  ├─ env.ts              # Zod + superRefine: dostawca modelu, klucze, PERSISTENCE, limity, budżet czasu modelu
@@ -232,7 +237,7 @@ Ograniczenia budżetów:
 
 - **Długa rozmowa.** Każde wywołanie modelu wysyła całą historię rozmowy, a stos jej nie przycina ani nie podsumowuje. Gdy sama historia dojdzie do `RUN_TOKEN_BUDGET`, już pierwsze wywołanie tury zużywa budżet. Tura, która potrzebuje drugiego wywołania modelu (np. po wyniku narzędzia), kończy się wtedy tekstem „Ta rozmowa jest za długa, żeby ją kontynuować. Zacznij nową rozmowę albo przekaż sprawę konsultantowi.”, a każda taka próba kosztuje jedno pełne wywołanie modelu. Tura, której wystarcza jedno wywołanie modelu, nadal dostaje odpowiedź. Taka rozmowa nie wraca do działania: trzeba zacząć nową.
 - **Co nie wchodzi do sum.** Nieudane próby modelu (ponowienia, główny model przed zapasowym, przerwany strumień) nie trafiają ani do budżetu biegu, ani do `usage_daily`, choć dostawca może je naliczyć. Odpowiedź bez `usage_metadata` liczy się jako 0 w obu sumach; jedynym sygnałem jest licznik `llm_usage_missing_total`. Pole tokenów, które nie jest liczbą nieujemną (brak pola, `NaN`, nieskończoność, liczba ujemna), liczy się w budżecie biegu jako 0, a wywołanie z takim polem nie trafia do `usage_daily`.
-- **Kolejność odmowy.** `429 BUDGET_EXCEEDED` przychodzi przed sprawdzeniem roli i przed walidacją body: przy przekroczonym budżecie użytkownik bez roli albo ze złym body dostaje `429`, a nie `403` ani `400`. Odrzucone żądanie liczy się do limitu żądań (`RATE_LIMIT_PER_MINUTE`), bo limit żądań działa pierwszy.
+- **Kolejność odmowy.** Rolę sprawdza guard globalny przed limitem żądań i budżetem (sekcja 1.6), więc `403 FORBIDDEN` przychodzi przed `429`: przy przekroczonym budżecie użytkownik bez wymaganej roli dostaje `403`, a nie `429`. `429 BUDGET_EXCEEDED` przychodzi dalej przed walidacją body: użytkownik z rolą i złym body dostaje `429`, a nie `400`. Żądanie odrzucone przez budżet liczy się do limitu żądań (`RATE_LIMIT_PER_MINUTE`), bo limit żądań działa przed budżetem. Odmowa `403` nie liczy się do limitu żądań i nie dochodzi do sprawdzenia budżetu.
 - **Czekająca eskalacja triage.** `POST /v1/tickets/:ticketId/triage` dla zgłoszenia z czekającą eskalacją nie woła modelu, tylko oddaje ponownie `awaiting_input` z `interruptId`. Ta trasa też dostaje `429` po przekroczeniu budżetu dziennego, a innej trasy ze stanem triage nie ma. Klient musi więc zachować `interruptId` z pierwszej odpowiedzi: bez niego nie wywoła `…/triage/resume` do północy UTC. Rozmowy nie mają tego ograniczenia, bo `GET /v1/conversations/:conversationId` nie sprawdza budżetu.
 - **Pola `usage` po zatrzymaniu budżetem biegu.** `lastInputTokens` i `contextUsedPercent` opisują ostatnie wywołanie modelu w turze. W turze zatrzymanej budżetem końcowe wywołanie agenta się nie odbywa, więc ostatnim wywołaniem może być multi-query w narzędziu, a oba pola są wtedy dużo niższe niż kontekst agenta.
 
@@ -253,7 +258,8 @@ Przełączenie na nową wersję, np. z `v1` na `v2`:
    ```
    curl -s localhost:3000/v1/chat \
      -H "authorization: Bearer $API_KEY" -H "x-tenant-id: <tenantId>" -H "x-user-id: <userId>" \
-     -H "content-type: application/json" -d '{"message":"Ile mam dni na zwrot towaru?"}'
+     -H "x-user-roles: support:agent" -H "content-type: application/json" \
+     -d '{"message":"Ile mam dni na zwrot towaru?"}'
    ```
 
    Odpowiedź powinna mieć `citations` ze źródłem z bazy wiedzy i pusty `warnings`.
@@ -392,6 +398,62 @@ Studio nie pokazuje schematu kontekstu, więc wpisz ten JSON ręcznie. Kontekst 
 - Tickety, zwroty, audyt i baza wiedzy idą do bazy z `.env` (`PERSISTENCE`, `DATABASE_URL`). Zwrot wykonany w Studio to prawdziwy zapis w tej bazie.
 - Studio omija zabezpieczenia API: uwierzytelnianie, limit żądań, lease wątku, idempotencję i TTL zatwierdzeń. Role deklaruje sam bieg, a zwrot zatwierdza ta sama osoba, która go zleciła. Uruchamiaj serwer tylko na `localhost` i nigdy z bazą produkcyjną. Nie używaj flag `--host` (innej wartości niż `localhost`) ani `--tunnel`: wystawiają serwer bez uwierzytelniania do sieci albo do internetu.
 - Z `LANGSMITH_TRACING=true` ślady biegów idą przez tracer rdzenia z anonimizatorem, tak jak w API. Tracer, który serwer dokłada przy `configurable.langsmith_project`, jest usuwany, bo nie ma anonimizatora. Metadane `requestId`, `tenantId`, `userIdHash`, `model`, `promptVersion` i `indexVersion` idą do LangSmith bez maskowania, więc bieg nie może ich ustawić ani w `metadata`, ani w `configurable`: pochodzą z konfiguracji i z kontekstu agenta. Biegi ze Studio mają tag `source:studio`.
+
+### 1.6. Dostęp do tras, nagłówki bezpieczeństwa i CORS
+
+**Dostęp.** Każda trasa deklaruje dostęp jednym z trzech dekoratorów z `src/api/common/auth/access.decorator.ts`: `@Public()`, `@AnyIdentity()` albo `@RequireRole(rola)`. Deklaracja na metodzie wygrywa z deklaracją na klasie. Egzekwują ją dwa guardy globalne, w tej kolejności: `ApiKeyIdentityGuard` (klucz API i nagłówki tożsamości, `401`) i `RolesGuard` (`src/api/common/auth/roles.guard.ts`, rola z `x-user-roles`, `403`).
+
+| Trasa | Deklaracja | Kto może wołać |
+|---|---|---|
+| `GET /v1/health` | `@Public()` | każdy, bez klucza API |
+| `GET /v1/ready` | `@Public()` | każdy, bez klucza API |
+| `GET /metrics` | `@Public()` | scraper z własnym tokenem `METRICS_TOKEN` w `authorization: Bearer …`. Klucz API jej nie otwiera (`401`), a bez `METRICS_TOKEN` trasa daje `404` |
+| `GET /v1/me` | `@AnyIdentity()` | klucz API i nagłówki tożsamości, bez roli |
+| `POST /v1/chat` | `@RequireRole(ROLES.supportAgent)` | `support:agent` |
+| `POST /v1/conversations/:conversationId/messages` | `@RequireRole(ROLES.supportAgent)` | `support:agent` |
+| `GET /v1/conversations/:conversationId` | `@RequireRole(ROLES.supportAgent)` | `support:agent` |
+| `POST /v1/conversations/:conversationId/approvals/:interruptId` | `@RequireRole(ROLES.supportAgent)` | `support:agent`; zatwierdzenie i edycja dodatkowo `refund:approve` (`APPROVAL_POLICY`, sekcja 1.4) |
+| `POST /v1/tickets/:ticketId/triage` | `@RequireRole(ROLES.supportAgent)` | `support:agent` |
+| `POST /v1/tickets/:ticketId/triage/resume` | `@RequireRole(ROLES.supportLead)` | `support:lead` |
+
+- **Kolejność odmów:** `401` (tożsamość) → `403` (rola) → `429` (limit żądań, budżet tenanta) → `400` (walidacja). Guardy globalne działają przed guardami trasy (`RateLimitGuard`, `TenantBudgetGuard`), interceptorem `Idempotency-Key` i walidacją parametrów i body. Odmowa `403` nie zużywa więc limitu żądań, nie dochodzi do sprawdzenia budżetu i nie zajmuje klucza idempotencji: to samo żądanie z tym samym kluczem i właściwą rolą przechodzi.
+- **Trasa bez deklaracji jest zamknięta.** Bez tożsamości daje `401`, a z tożsamością `500 INTERNAL` (log `error`), nigdy `200`. Aplikacja nie sprawdza deklaracji przy starcie: brak łapie test macierzy.
+- **`POST /v1/chat` wymaga roli `support:agent`.** Przed zmianą `http-hardening-and-authz` (S-29) wystarczała tożsamość. Klient, który nie wysyła `x-user-roles: support:agent`, dostaje `403`.
+- **Cudzy tenant.** Klucz API jest jeden, a klient z kluczem podaje dowolny `x-tenant-id`, więc żądanie o zasób innego tenanta nie dostaje `403`. Dostaje tę samą odpowiedź co żądanie o identyfikatory, których nikt nie ma (status i body), a właściciel dalej widzi swój zasób bez zmian.
+
+**Macierz autoryzacji** (`tests/unit/api/authz-matrix.test.ts`, reguły w `tests/support/authz-matrix.ts`). Test sam wylicza trasy uruchomionej aplikacji (`discoverRoutes` w `tests/support/routes.ts`) i dla każdej sprawdza: deklarację dostępu, zgodność z tabelą dostępu w obie strony, `401` bez tożsamości w czterech wariantach, `403` bez roli (tożsamość bez ról i ze wszystkimi rolami poza wymaganą) i izolację cudzego tenanta. Komunikat porażki podaje metodę i ścieżkę trasy.
+
+Nowa trasa to:
+
+1. dekorator dostępu na metodzie albo na klasie kontrolera;
+2. wiersz w tabeli dostępu (`ACCESS`) w `tests/unit/api/authz-matrix.test.ts`;
+3. dla trasy z parametrem ścieżki także fixtura cudzego tenanta (`FIXTURES`) i wartość przykładowa każdego nowego parametru (`SAMPLE_PARAMS`) w tym samym pliku.
+
+Bez któregoś z tych kroków test macierzy nie przechodzi. To samo dotyczy zmiany roli w dekoratorze bez zmiany tabeli. Ograniczenie: test wykrywa tylko trasy kontrolerów Nest. Trasa dodana do Express poza kontrolerem (np. `app.use` albo `app.get` na instancji Express) nie trafia do macierzy.
+
+**Nagłówki bezpieczeństwa.** `securityHeaders()` (`src/api/common/security/security-headers.ts`, `helmet` 9.0.0) ustawia je na każdej odpowiedzi, także na `401`, `404`, `413` i `400` z parsera body, `429`, strumieniu SSE i `GET /metrics`:
+
+| Nagłówek | Wartość |
+|---|---|
+| `Content-Security-Policy` | `default-src 'none';frame-ancestors 'none'` |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` |
+| `Referrer-Policy` | `no-referrer` |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` |
+| `Cross-Origin-Resource-Policy` | `same-origin` |
+| `Cache-Control` | `no-store`, o ile handler nie ustawi własnej wartości. Strumień SSE ustawia `no-cache, no-transform` |
+
+Pozostałe nagłówki domyślne `helmet` też są włączone: `Cross-Origin-Opener-Policy: same-origin`, `Origin-Agent-Cluster: ?1`, `X-DNS-Prefetch-Control: off`, `X-Download-Options: noopen`, `X-Permitted-Cross-Domain-Policies: none` i `X-XSS-Protection: 0`. Nagłówka `X-Powered-By` nie ma. Kolejność middleware w `configureApp` (`src/api/configure-app.ts`): metryki HTTP → nagłówki bezpieczeństwa → CORS (tylko przy niepustej liście originów) → parser JSON. Nagłówki stoją przed parserem, żeby miały je też jego odpowiedzi `413` i `400`.
+
+**CORS** (`CORS_ALLOWED_ORIGINS`). Lista originów, którym przeglądarka może pozwolić czytać odpowiedzi API. Domyślnie pusta: API jest wtedy tylko dla serwerów.
+
+- **Format.** Originy po przecinku, np. `https://app.example.com,http://localhost:5173`. Elementy są przycinane, a powtórzenia odrzucane. Każdy element musi być równy swojemu `new URL(element).origin` i mieć schemat `http` albo `https`: schemat, host małymi literami i opcjonalny port, bez jawnego portu domyślnego (`:443` dla `https`, `:80` dla `http`), ścieżki, końcowego ukośnika, zapytania i danych logowania. `*`, `null` i pusty element (np. końcowy przecinek) to błąd konfiguracji: aplikacja nie wystartuje. Komunikat błędu opisuje format i nie powtarza wartości.
+- **Bez listy.** Żadna odpowiedź nie ma nagłówków `access-control-*`, a preflight (`OPTIONS`) dostaje `404`.
+- **Origin z listy.** Odpowiedź ma `access-control-allow-origin` równe temu originowi, `vary` z `Origin` i `access-control-expose-headers` z `x-request-id` i `retry-after`, także na `401`, `413`, `429` i na strumieniu SSE. Nie ma `access-control-allow-credentials`: klucz API idzie w nagłówku, nie w ciasteczku. Preflight dostaje `204` bez klucza API, z metodami `GET` i `POST`, nagłówkami żądania `authorization`, `content-type`, `x-tenant-id`, `x-user-id`, `x-user-roles`, `idempotency-key` i `x-request-id` oraz `access-control-max-age: 600`.
+- **Origin spoza listy.** Odpowiedź nie ma `access-control-allow-origin`. Serwer nie odmawia takiemu żądaniu: działa zwykła kontrola tożsamości i ról (`401` bez klucza, `200` z kluczem), a odczyt odpowiedzi blokuje przeglądarka. Preflight też dostaje `204`, ale bez `access-control-allow-origin` (tak działa pakiet `cors` 2.8.6), a nie `404`.
+- **Metryki.** Preflight kończy się w middleware CORS, przed routingiem, więc zapisuje metrykę `http_request` z etykietą trasy `unmatched`.
+
+CORS włącza `app.enableCors(options)`, czyli pakiet `cors` 2.8.6 z `@nestjs/platform-express`, bez nowej zależności. Wartości listy dla środowiska docelowego to część T5 (`docs/TO-BE-DISCUSSED.md`).
 
 ---
 

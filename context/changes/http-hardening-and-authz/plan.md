@@ -439,19 +439,19 @@ Guard ról czyta metadane trasy przez `Reflector`, tak jak dziś guard tożsamo�
 
 #### Automated
 
-- [x] 3.1 Testy nagłówków i CORS przechodzą: `npx vitest run tests/unit/api/security-headers.test.ts tests/unit/api/cors.test.ts`
-- [x] 3.2 Testy schematu env przechodzą: `npx vitest run tests/unit/config/env.test.ts`
-- [x] 3.3 `helmet` jest przypięty dokładnie: `grep -n '"helmet": "9.0.0"' package.json` zwraca jedną linię
-- [x] 3.4 Granice modułów bez zmian: `npx vitest run tests/unit/architecture.test.ts`
-- [x] 3.5 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Testy nagłówków i CORS przechodzą: `npx vitest run tests/unit/api/security-headers.test.ts tests/unit/api/cors.test.ts` — adc89dc
+- [x] 3.2 Testy schematu env przechodzą: `npx vitest run tests/unit/config/env.test.ts` — adc89dc
+- [x] 3.3 `helmet` jest przypięty dokładnie: `grep -n '"helmet": "9.0.0"' package.json` zwraca jedną linię — adc89dc
+- [x] 3.4 Granice modułów bez zmian: `npx vitest run tests/unit/architecture.test.ts` — adc89dc
+- [x] 3.5 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — adc89dc
 
 ### Phase 4: Dokumentacja i sprawdzenie ręczne
 
 #### Automated
 
-- [ ] 4.1 Dokumenty nie wskazują usuniętych plików: `grep -rnE "assert-role|public\.decorator" README.md docs/THREAT-MODEL.md docs/plan-implementacji/mapa-plikow.md` nic nie zwraca
-- [ ] 4.2 Tech Stack wymienia `helmet`: `grep -n "helmet" docs/plan-implementacji/README.md` zwraca linię z `9.0.0`
-- [ ] 4.3 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Dokumenty nie wskazują usuniętych plików: `grep -rnE "assert-role|public\.decorator" README.md docs/THREAT-MODEL.md docs/plan-implementacji/mapa-plikow.md` nic nie zwraca
+- [x] 4.2 Tech Stack wymienia `helmet`: `grep -n "helmet" docs/plan-implementacji/README.md` zwraca linię z `9.0.0`
+- [x] 4.3 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 #### Manual
 
