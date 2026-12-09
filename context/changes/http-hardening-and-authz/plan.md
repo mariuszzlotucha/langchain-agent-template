@@ -449,9 +449,9 @@ Guard ról czyta metadane trasy przez `Reflector`, tak jak dziś guard tożsamo�
 
 #### Automated
 
-- [x] 4.1 Dokumenty nie wskazują usuniętych plików: `grep -rnE "assert-role|public\.decorator" README.md docs/THREAT-MODEL.md docs/plan-implementacji/mapa-plikow.md` nic nie zwraca
-- [x] 4.2 Tech Stack wymienia `helmet`: `grep -n "helmet" docs/plan-implementacji/README.md` zwraca linię z `9.0.0`
-- [x] 4.3 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Dokumenty nie wskazują usuniętych plików: `grep -rnE "assert-role|public\.decorator" README.md docs/THREAT-MODEL.md docs/plan-implementacji/mapa-plikow.md` nic nie zwraca — 3f58d2d
+- [x] 4.2 Tech Stack wymienia `helmet`: `grep -n "helmet" docs/plan-implementacji/README.md` zwraca linię z `9.0.0` — 3f58d2d
+- [x] 4.3 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 3f58d2d
 
 #### Manual
 
