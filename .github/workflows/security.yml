@@ -1,7 +1,8 @@
 # .github/workflows/security.yml — security scans on every pull request to main and on every push to main.
-# The jobs are meant to be required checks of the main ruleset, so the triggers have no path filters and no job has
-# an `if:`: a workflow skipped by a path filter never reports, and a skipped job reports `skipped`, which satisfies
-# a required check. Each job decides its result by its own exit code, not by a repository setting.
+# secret-scan and sast are required checks of the main ruleset, so the triggers have no path filters: a workflow
+# skipped by a path filter never reports. A skipped job reports `skipped`, which satisfies a required check, so only
+# sast has an `if:`, and only for a change of Markdown files alone (the `changes` job below). Each job decides its
+# result by its own exit code, not by a repository setting.
 #
 # secret-scan — Gitleaks on every commit of the change. It fails when any commit adds a secret, also when a later
 #   commit removes it and also when a merge commit adds it. A pull request scans base..head; a push to main scans
@@ -45,6 +46,46 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A pull request or a push that changes only Markdown files (*.md at any depth: README, CLAUDE.md, docs/,
+  # context/) skips sast: CodeQL analyses no Markdown, so the result would be the result of main. secret-scan
+  # always runs, because a secret pasted into a Markdown file leaks like any other.
+  # The skip is a job-level `if:`, never `paths-ignore` on the trigger: a workflow skipped by a path filter reports
+  # nothing, so the required check stays pending, while a job skipped by `if:` reports `skipped`, which satisfies
+  # it. It fails safe: sast runs unless this job answers `false`, and it answers `false` only for a non-empty list
+  # of changed files that are all Markdown. An empty list (a push that creates the branch, a `before` commit the
+  # clone lacks) and a failed job run sast.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect a Markdown-only change
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          code=true
+          if [ "$EVENT" = "pull_request" ]; then
+            git diff --name-only "origin/$BASE_REF...HEAD" > changed-files.txt
+          elif [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git diff --name-only "$BEFORE" "$SHA" > changed-files.txt
+          else
+            : > changed-files.txt
+          fi
+          cat changed-files.txt
+          if [ -s changed-files.txt ] && ! grep -qvE '\.md$' changed-files.txt; then code=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Code changed: $code"
+
   secret-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -226,6 +267,8 @@ jobs:
           echo "No secrets in the scanned commits."
 
   sast:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

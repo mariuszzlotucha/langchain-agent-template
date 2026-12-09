@@ -31,6 +31,8 @@ interface Step {
 
 interface Job {
   if?: string;
+  needs?: string | string[];
+  outputs?: Record<string, string>;
   "continue-on-error"?: boolean | string;
   permissions?: Record<string, string>;
   env?: Record<string, string>;
@@ -85,13 +87,22 @@ describe("security workflow", () => {
     }
   });
 
-  it("has no job-level if: a skipped job would satisfy the required check", () => {
-    expect(jobs.length).toBeGreaterThan(0);
+  it("has a job-level if only on sast, which runs unless the changes job answers false", () => {
+    // A skipped job satisfies the required check, so any other condition would let a change pass unscanned.
+    expect(Object.keys(workflow.jobs).sort()).toEqual(["changes", "sast", "secret-scan"]);
     for (const [id, job] of jobs) {
-      expect(job.if, id).toBeUndefined();
       expect(job["continue-on-error"], id).toBeUndefined();
       expect(job["timeout-minutes"], id).toBeTypeOf("number");
+      if (id !== "sast") expect(job.if, id).toBeUndefined();
     }
+    expect(jobById("sast").needs).toBe("changes");
+    expect(jobById("sast").if).toMatch(
+      /^\$\{\{ !cancelled\(\) && needs\.changes\.outputs\.code != 'false' \}\}$/,
+    );
+    expect(jobById("secret-scan").needs).toBeUndefined();
+    expect(jobById("changes").outputs).toEqual({
+      code: expect.stringMatching(/^\$\{\{ steps\.diff\.outputs\.code \}\}$/),
+    });
   });
 
   it("has no step that a condition can skip or whose failure is ignored, in any job", () => {
@@ -298,6 +309,65 @@ describe("secret-scan job", () => {
     expect(result.stdout).toContain("workflow-steps: docker is not stubbed");
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("::error::Gitleaks exited with code 127");
+  });
+});
+
+describe("Detect a Markdown-only change", () => {
+  const STEP = "Detect a Markdown-only change";
+  const BEFORE = "a".repeat(40);
+  const AFTER = "b".repeat(40);
+  const ZEROS = "0".repeat(40);
+  const detect = (env: Record<string, string>, changed: string) =>
+    runStep(WORKFLOW, STEP, {
+      env: () => ({ BASE_REF: "main", BEFORE: "", SHA: AFTER, ...env }),
+      git: { status: 0, stdout: changed, stderr: "" },
+    });
+  const pr = (changed: string) => detect({ EVENT: "pull_request" }, changed);
+
+  it("checks out the full history without credentials, with the checkout of secret-scan", () => {
+    const checkout = jobById("changes").steps?.[0];
+    expect(checkout?.uses).toBe(jobById("secret-scan").steps?.[0]?.uses);
+    expect(checkout?.with).toEqual({ "fetch-depth": 0, "persist-credentials": false });
+  });
+
+  it("answers false for a pull request that changes only Markdown files, at any depth", () => {
+    const result = pr("README.md\nCLAUDE.md\ndocs/TO-BE-DISCUSSED.md\ncontext/changes/x/plan.md\n");
+    expect(result.status).toBe(0);
+    expect(result.outputs.code).toBe("false");
+    expect(result.git[0]?.slice(-3)).toEqual(["diff", "--name-only", "origin/main...HEAD"]);
+  });
+
+  it("answers true when any changed file is not Markdown, docs/ and context/ included", () => {
+    for (const other of [
+      "src/app.ts",
+      "docs/example.ts",
+      "context/changes/x/data.json",
+      ".github/workflows/security.yml",
+      ".github/codeql/allowlist.json",
+      "notes.md.ts",
+      "README.MD",
+      "package.json",
+    ]) {
+      const result = pr(`README.md\n${other}\n`);
+      expect(result.status, other).toBe(0);
+      expect(result.outputs.code, other).toBe("true");
+    }
+  });
+
+  it("answers true for an empty list of changed files", () => {
+    expect(pr("").outputs.code).toBe("true");
+    const created = detect({ EVENT: "push", BEFORE: ZEROS }, "README.md\n");
+    expect(created.outputs.code).toBe("true");
+    expect(created.git).toEqual([]);
+  });
+
+  it("compares before and after of a push when the before commit is in the clone", () => {
+    const result = detect({ EVENT: "push", BEFORE }, "README.md\n");
+    expect(result.outputs.code).toBe("false");
+    expect(result.git).toEqual([
+      ["cat-file", "-e", `${BEFORE}^{commit}`],
+      ["diff", "--name-only", BEFORE, AFTER],
+    ]);
   });
 });
 
