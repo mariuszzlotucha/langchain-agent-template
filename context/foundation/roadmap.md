@@ -3,7 +3,7 @@ project: langchain-agent-template
 version: 3
 status: draft                    # draft | active | locked
 created: 2026-12-03
-updated: 2026-12-09
+updated: 2026-12-10
 prd_version: —
 main_goal: quality
 top_blocker: decisions
@@ -73,7 +73,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-29 | http-hardening-and-authz    | żądanie bez tożsamości, z cudzym tenantem albo bez roli nie przechodzi przez żadną trasę, a odpowiedzi mają nagłówki bezpieczeństwa | S-06, S-09 | MS-19    | done        |
 | S-30 | security-scans-in-ci        | PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI            | S-13 | MS-19    | done        |
 | S-31 | llm-threat-model            | zespół widzi mapę OWASP LLM Top 10 na zabezpieczenia w kodzie, a każda luka ma miejsce w planie albo w decyzjach | S-05, S-06 | MS-19    | ready |
-| S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | ready |
+| S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | planning |
 
 
 ## Streams
@@ -378,7 +378,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Unknowns:**
   - Próg mutation score (odsetek mutacji, które testy wykrywają) dla bramki. — Owner: team. Block: no (start: próg z pierwszego pomiaru, potem tylko w górę).
 - **Risk:** pełny przebieg mutacji trwa wielokrotnie dłużej niż `npm test`, dlatego PR mutuje tylko zmienione pliki z listy kluczowych modułów; testy z siecią i Dockerem (`test:integration`) zostają poza mutacjami.
-- **Status:** ready
+- **Status:** planning
 
 ## Backlog Handoff
 
