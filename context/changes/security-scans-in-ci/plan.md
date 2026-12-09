@@ -531,9 +531,9 @@ Lokalnie (4 wątki) budowa bazy CodeQL trwała 16 s, a analiza JS/TS 40 s. W CI 
 
 #### Automated
 
-- [x] 3.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 3.2 `README.md` zawiera nagłówek `### 5.4. Skany bezpieczeństwa`, a `docs/TO-BE-DISCUSSED.md` nagłówek `## T31.` oraz wiersze T31 w obu tabelach (sprawdzenie `grep`)
-- [x] 3.3 Każda ścieżka pliku wymieniona w nowej sekcji README istnieje w repo
+- [x] 3.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 5752098
+- [x] 3.2 `README.md` zawiera nagłówek `### 5.4. Skany bezpieczeństwa`, a `docs/TO-BE-DISCUSSED.md` nagłówek `## T31.` oraz wiersze T31 w obu tabelach (sprawdzenie `grep`) — 5752098
+- [x] 3.3 Każda ścieżka pliku wymieniona w nowej sekcji README istnieje w repo — 5752098
 
 ### Phase 4: Dowód bramki i ruleset
 
