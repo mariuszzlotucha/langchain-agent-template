@@ -423,17 +423,17 @@ Guard ról czyta metadane trasy przez `Reflector`, tak jak dziś guard tożsamo�
 
 #### Automated
 
-- [x] 1.1 Testy guarda i dekoratorów przechodzą: `npx vitest run tests/unit/api/roles-guard.test.ts`
-- [x] 1.2 Testy kolejności odmów i roli czatu przechodzą: `npx vitest run tests/unit/api/chat.test.ts tests/unit/api/tenant-budget.test.ts tests/unit/api/rate-limit.test.ts tests/unit/api/triage.test.ts tests/unit/api/conversations.test.ts tests/unit/api/approvals.test.ts`
-- [x] 1.3 W `src/` i `tests/` nie ma `assertRole`, `assert-role`, `IS_PUBLIC` ani `public.decorator`: `grep -rnE "assertRole|assert-role|IS_PUBLIC|public\.decorator" src tests` nic nie zwraca
-- [x] 1.4 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 1.1 Testy guarda i dekoratorów przechodzą: `npx vitest run tests/unit/api/roles-guard.test.ts` — ff3c7c9
+- [x] 1.2 Testy kolejności odmów i roli czatu przechodzą: `npx vitest run tests/unit/api/chat.test.ts tests/unit/api/tenant-budget.test.ts tests/unit/api/rate-limit.test.ts tests/unit/api/triage.test.ts tests/unit/api/conversations.test.ts tests/unit/api/approvals.test.ts` — ff3c7c9
+- [x] 1.3 W `src/` i `tests/` nie ma `assertRole`, `assert-role`, `IS_PUBLIC` ani `public.decorator`: `grep -rnE "assertRole|assert-role|IS_PUBLIC|public\.decorator" src tests` nic nie zwraca — ff3c7c9
+- [x] 1.4 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration` — ff3c7c9
 
 ### Phase 2: Macierz autoryzacji tras
 
 #### Automated
 
-- [ ] 2.1 Test macierzy przechodzi i obejmuje 10 tras: `npx vitest run tests/unit/api/authz-matrix.test.ts`
-- [ ] 2.2 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Test macierzy przechodzi i obejmuje 10 tras: `npx vitest run tests/unit/api/authz-matrix.test.ts`
+- [x] 2.2 Pełna bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 ### Phase 3: Nagłówki bezpieczeństwa i CORS
 

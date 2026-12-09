@@ -9,6 +9,7 @@ import { SchemaRoutedModel } from "../../fakes/schema-routed-model.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../../fakes/static-vector-index.js";
 import { authHeaders } from "../../support/auth-headers.js";
 import { startTestApp, type TestApp } from "../../support/http-app.js";
+import { triageClassification } from "../../support/model-replies.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
 import { testEnv } from "../../support/test-env.js";
 import { TEST_IDENTITY } from "../../support/test-identity.js";
@@ -34,12 +35,6 @@ const ID_KEY = /tenant|user|conversation|thread|ticket/i;
 
 const agent = () => authHeaders({ roles: [ROLES.supportAgent] });
 const lead = () => authHeaders({ userId: "lead-1", roles: [ROLES.supportLead] });
-
-const classification = (category: string, priority = "normal") => ({
-  category,
-  priority,
-  rationale: "test",
-});
 
 describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
   let app: TestApp;
@@ -70,7 +65,7 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
 
   /** Triage of `ticketId` classified as refund: the escalation that waits for a lead. */
   const escalate = async (ticketId: string): Promise<Awaiting> => {
-    model.answer("triage_classification", classification("refund"));
+    model.answer("triage_classification", triageClassification("refund"));
     const res = await triage(ticketId);
     expect(res.status).toBe(200);
     return (await res.json()) as Awaiting;
@@ -100,7 +95,7 @@ describe("POST /v1/tickets/:ticketId/triage and /triage/resume", () => {
 
   beforeEach(() => {
     model.usage(undefined);
-    model.answer("triage_classification", classification("billing"));
+    model.answer("triage_classification", triageClassification("billing"));
     model.answer("triage_draft", {
       draftReply: "Masz 14 dni na zwrot. [S1]",
       citedSourceIds: ["S1"],
@@ -383,7 +378,7 @@ describe("POST /v1/tickets/:ticketId/triage with tracing callbacks", () => {
     // sees a model run for the classification, multi-query and the draft.
     const model = new SchemaRoutedModel()
       .usage({ input_tokens: 10, output_tokens: 5, total_tokens: 15 })
-      .answer("triage_classification", classification("billing"))
+      .answer("triage_classification", triageClassification("billing"))
       .answer("triage_draft", { draftReply: "Masz 14 dni na zwrot. [S1]", citedSourceIds: ["S1"] });
     app = await startTestApp({
       core: {
