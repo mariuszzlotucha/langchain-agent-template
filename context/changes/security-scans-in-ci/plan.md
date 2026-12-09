@@ -510,12 +510,12 @@ Lokalnie (4 wątki) budowa bazy CodeQL trwała 16 s, a analiza JS/TS 40 s. W CI 
 
 #### Automated
 
-- [ ] 1.1 Testy pakietu recenzenta przechodzą, w tym nowy plik: `npm run review:check`
-- [ ] 1.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 1.3 Skan całej historii repo obrazem i flagami z workflow kończy się kodem 0 (uruchomiony lokalnie w Dockerze)
-- [ ] 1.4 Autotest uruchomiony lokalnie (dwa commity z kluczami z `openssl rand`, ten sam obraz i konfiguracja) kończy się wykryciem reguł `generic-api-key` i `url-embedded-credentials`
-- [ ] 1.5 Skan repo z plikiem `.gitleaksignore` dodanym w korzeniu próbnego klonu nadal zgłasza próbkę (plik spoza `.github/` nie wycisza)
-- [ ] 1.6 Autotest uruchomiony lokalnie zgłasza klucz dodany tylko w commicie scalającym, a ten sam skan bez `--diff-merges=first-parent` go nie zgłasza
+- [x] 1.1 Testy pakietu recenzenta przechodzą, w tym nowy plik: `npm run review:check`
+- [x] 1.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.3 Skan całej historii repo obrazem i flagami z workflow kończy się kodem 0 (uruchomiony lokalnie w Dockerze)
+- [x] 1.4 Autotest uruchomiony lokalnie (dwa commity z kluczami z `openssl rand`, ten sam obraz i konfiguracja) kończy się wykryciem reguł `generic-api-key` i `url-embedded-credentials`
+- [x] 1.5 Skan repo z plikiem `.gitleaksignore` dodanym w korzeniu próbnego klonu nadal zgłasza próbkę (plik spoza `.github/` nie wycisza)
+- [x] 1.6 Autotest uruchomiony lokalnie zgłasza klucz dodany tylko w commicie scalającym, a ten sam skan bez `--diff-merges=first-parent` go nie zgłasza
 
 ### Phase 2: SAST
 

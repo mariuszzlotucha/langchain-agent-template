@@ -21,9 +21,9 @@
  *   fixture answers `HTTP 404` on stderr with exit code 1, like a label that is
  *   not on the PR; any other call without a fixture does the same.
  * - `npm`: logs its arguments and exits with the given code, stdout and stderr.
- * - `git`, `npx` and `curl`: refused with exit code 127, so a step never
- *   reaches the real ones, which would use the developer's config, credentials
- *   and the network.
+ * - `git`, `npx`, `curl` and `docker`: refused with exit code 127, so a step
+ *   never reaches the real ones, which would use the developer's config,
+ *   credentials and the network, or start a container.
  *
  * `openssl`, `node` and the rest of the system `PATH` stay available.
  */
@@ -159,7 +159,7 @@ process.exit(answer.status);
 `;
 
 /** Commands no step may reach for real; each stub says so on stderr and exits 127. */
-const REFUSED_COMMANDS = ["git", "npx", "curl"] as const;
+const REFUSED_COMMANDS = ["git", "npx", "curl", "docker"] as const;
 const REFUSED_STUB = `#!/bin/sh
 echo "workflow-steps: $(basename "$0") is not stubbed" >&2
 exit 127

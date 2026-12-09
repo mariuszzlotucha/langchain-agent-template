@@ -1,0 +1,44 @@
+# Gitleaks configuration of the `secret-scan` job (.github/workflows/security.yml).
+# The default rules stay on; the rule below adds what they miss: a password written into a URL.
+# Exceptions to the secret scan live here (a pattern, with its reason in `description`) or in
+# .github/.gitleaksignore (the fingerprint of one finding). `gitleaks:allow` comments in the code are ignored.
+title = "langchain-agent-template secret scan"
+
+[extend]
+useDefault = true
+
+# The secret is the password (the capture group). The match runs to the end of the host, so an exception can
+# name the host as well.
+[[rules]]
+id = "url-embedded-credentials"
+description = "A password embedded in a URL (scheme://user:password@host)."
+regex = '''\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@'"`]*:([^\s/@'"`]+)@[^\s/:?#'"`]*'''
+secretGroup = 1
+keywords = ["://"]
+
+[[rules.allowlists]]
+description = "Placeholders in the place of a password (<password>, ${VAR}, $VAR) hold no secret."
+regexTarget = "secret"
+regexes = [
+    '''^<[^>]*>$''',
+    '''^\$\{[^}]*\}$''',
+    '''^\$[A-Za-z_][A-Za-z0-9_]*$''',
+]
+
+[[rules.allowlists]]
+description = "Local development database: agent/agent on localhost is the public default of docker-compose.yml, .env.example and the tests."
+regexTarget = "match"
+regexes = [
+    '''^postgres(?:ql)?://agent:agent@(?:localhost|127\.0\.0\.1)$''',
+]
+
+[[rules.allowlists]]
+description = "Test input of the CORS origin validation: an origin with credentials on the reserved .example domain, which the validation must reject."
+condition = "AND"
+paths = [
+    '''^tests/unit/config/env\.test\.ts$''',
+]
+regexTarget = "match"
+regexes = [
+    '''^https://user:secret-pass@secret-host\.example$''',
+]

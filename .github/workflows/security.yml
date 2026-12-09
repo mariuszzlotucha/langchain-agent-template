@@ -1,0 +1,189 @@
+# .github/workflows/security.yml — security scans on every pull request to main and on every push to main.
+# The jobs are meant to be required checks of the main ruleset, so the triggers have no path filters and no job has
+# an `if:`: a workflow skipped by a path filter never reports, and a skipped job reports `skipped`, which satisfies
+# a required check. Each job decides its result by its own exit code, not by a repository setting.
+#
+# secret-scan — Gitleaks on every commit of the change. It fails when any commit adds a secret, also when a later
+#   commit removes it and also when a merge commit adds it. A pull request scans base..head; a push to main scans
+#   before..after. A red check means the key is in the history: rotate the key first, then deal with the commit.
+#
+# Everything that decides the gate lives in .github/, so the owner reads a pull request that changes it. Exceptions
+# to the secret scan have two places, and each one needs a reason:
+#   .github/gitleaks.toml    — the rules and the allowlists (a pattern that is not a secret)
+#   .github/.gitleaksignore  — the fingerprint of a single finding
+# A `gitleaks:allow` comment in the code is ignored.
+name: Security
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the older run; pushes to main always finish.
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The one definition of the Gitleaks call: the self-test and the scan below both run this image with these
+    # flags, so the self-test proves the scan and not something else. The paths are inside the container, where the
+    # checkout is mounted read-only at /workspace. The image is pinned by digest and Dependabot does not bump it:
+    # a new version is a manual change of the tag and the digest together.
+    # --ignore-gitleaks-allow switches off `gitleaks:allow` comments. --redact keeps the secret itself out of the
+    # log; --verbose prints the rule, the file and the commit of every finding.
+    # --gitleaks-ignore-path names .github/ as the place of the ignore file, but Gitleaks also reads a
+    # .gitleaksignore from the root of the directory it scans, whatever the flag says. Both steps therefore scan
+    # the .git directory, not the worktree: a pull request cannot put a file there, so a .gitleaksignore in the
+    # repository root silences nothing. The self-test plants such a file to prove it.
+    env:
+      GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+      GITLEAKS_FLAGS: >-
+        --config=/workspace/.github/gitleaks.toml
+        --gitleaks-ignore-path=/workspace/.github
+        --ignore-gitleaks-allow
+        --redact
+        --no-banner
+        --verbose
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history: the scan reads the patch of every commit in the range
+          persist-credentials: false
+
+      # The `git log` options of the scan, from the event payload. --diff-merges=first-parent is in every variant:
+      # without it `git log -p` shows no patch for a merge commit, and a secret added in the merge itself is not
+      # scanned. A push that creates the branch has no `before` commit (40 zeros), so it scans the whole history
+      # reachable from the pushed commit. A value that is not a full SHA fails the step instead of widening or
+      # emptying the range. No git and no docker here: the workflow tests run this step as it is.
+      - name: Select the commit range
+        id: range
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          require_sha() {
+            if [[ ! "$2" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::$1 is not a full commit SHA: \"$2\""
+              exit 1
+            fi
+          }
+          case "$EVENT" in
+            pull_request)
+              require_sha BASE_SHA "$BASE_SHA"
+              require_sha HEAD_SHA "$HEAD_SHA"
+              range="$BASE_SHA..$HEAD_SHA"
+              ;;
+            push)
+              require_sha BEFORE "$BEFORE"
+              require_sha SHA "$SHA"
+              if [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+                range="$SHA"
+              else
+                range="$BEFORE..$SHA"
+              fi
+              ;;
+            *)
+              echo "::error::The secret scan has no commit range for the event \"$EVENT\"."
+              exit 1
+              ;;
+          esac
+          echo "log_opts=--diff-merges=first-parent $range" >> "$GITHUB_OUTPUT"
+          echo "Scanning: git log --diff-merges=first-parent $range"
+
+      # A green scan proves nothing when the configuration is broken, so every run first scans a throwaway
+      # repository in the runner's temp directory, in the same form as a pull request (base..head). Its first
+      # commit adds an API key and a database URL with a password, the second removes both, and the third merges
+      # the base branch and adds another API key in the merge itself. The step passes only when Gitleaks exits
+      # with 1 and reports the key and the URL in the first commit and a finding in the merge commit. The root of
+      # the throwaway repository holds a .gitleaksignore with the fingerprints of all three, which must not count.
+      # The keys come from `openssl rand` at run time: a fixture in the repository would be a finding itself.
+      # The default generic-api-key rule drops a value that contains one of its stop words, and four of them can
+      # occur in hex digits (dead, feed, 000000, aaaaaa; about one random key in 500). Such a key is drawn again,
+      # so the self-test does not fail by chance. Check the list again when the image changes.
+      - name: Prove that the scanner detects a planted secret
+        run: |
+          probe="$RUNNER_TEMP/gitleaks-probe"
+          report="$RUNNER_TEMP/gitleaks-probe-report"
+          rm -rf "$probe" "$report"
+          mkdir "$report"
+          probe_git() {
+            git -C "$probe" -c user.name=secret-scan -c user.email=secret-scan@example.invalid -c commit.gpgsign=false "$@"
+          }
+          random_key() {
+            local key
+            key=$(openssl rand -hex 32)
+            while [[ "$key" =~ dead|feed|000000|aaaaaa ]]; do key=$(openssl rand -hex 32); done
+            printf '%s' "$key"
+          }
+
+          git init --quiet --initial-branch=base "$probe"
+          echo "base" > "$probe/README"
+          probe_git add README
+          probe_git commit --quiet -m "Base"
+          probe_git checkout --quiet -b change
+          echo "API_KEY=$(random_key)" > "$probe/service.env"
+          echo "DATABASE_URL=postgres://app:$(openssl rand -hex 10)@db.internal:5432/app" > "$probe/database.env"
+          probe_git add service.env database.env
+          probe_git commit --quiet -m "Add the keys"
+          added=$(probe_git rev-parse HEAD)
+          probe_git rm --quiet service.env database.env
+          probe_git commit --quiet -m "Remove the keys"
+          probe_git checkout --quiet base
+          echo "moved on" >> "$probe/README"
+          probe_git commit --quiet --all -m "Base moves on"
+          base=$(probe_git rev-parse HEAD)
+          probe_git checkout --quiet change
+          probe_git merge --quiet --no-ff --no-commit base
+          echo "API_KEY=$(random_key)" > "$probe/merge.env"
+          probe_git add merge.env
+          probe_git commit --quiet -m "Merge base and add a key"
+          merge=$(probe_git rev-parse HEAD)
+          printf '%s\n' \
+            "$added:service.env:generic-api-key:1" \
+            "$added:database.env:url-embedded-credentials:1" \
+            "$merge:merge.env:generic-api-key:1" > "$probe/.gitleaksignore"
+
+          status=0
+          docker run --rm \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$probe:/probe:ro" -v "$report:/report" \
+            "$GITLEAKS_IMAGE" git $GITLEAKS_FLAGS --report-format=json --report-path=/report/report.json \
+            --log-opts="--diff-merges=first-parent $base..$merge" /probe/.git > "$report/scan.log" 2>&1 || status=$?
+          if [ "$status" -eq 1 ] && jq -e --arg added "$added" --arg merge "$merge" '
+              any(.[]; .RuleID == "generic-api-key" and .Commit == $added)
+              and any(.[]; .RuleID == "url-embedded-credentials" and .Commit == $added)
+              and any(.[]; .Commit == $merge)' "$report/report.json" > /dev/null; then
+            echo "The scanner reported the planted key, the planted URL password and the key added in the merge commit."
+          else
+            cat "$report/scan.log"
+            echo "::error::The secret scanner did not detect the planted sample (exit code $status, expected 1 with three findings): the image, .github/gitleaks.toml or the flags are broken, so a green scan would prove nothing."
+            exit 1
+          fi
+
+      # The checkout is mounted read-only; git inside the container runs as another user, so safe.directory comes
+      # through GIT_CONFIG_* instead of a config file. Gitleaks exits with 1 for a finding and for its own errors
+      # (an unreadable range included), so both fail the check.
+      - name: Scan the commits for secrets
+        env:
+          LOG_OPTS: ${{ steps.range.outputs.log_opts }}
+        run: |
+          status=0
+          docker run --rm \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            -v "$GITHUB_WORKSPACE:/workspace:ro" \
+            "$GITLEAKS_IMAGE" git $GITLEAKS_FLAGS --log-opts="$LOG_OPTS" /workspace/.git || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Gitleaks exited with code $status: a commit in the scanned range holds a secret, or the scan itself failed (see the log above). A leaked key stays in the history after a later commit removes it: rotate the key first."
+            exit 1
+          fi
+          echo "No secrets in the scanned commits."
