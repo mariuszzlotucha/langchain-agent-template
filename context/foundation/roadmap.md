@@ -71,7 +71,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-24 | dashboard-alerts-runbook    | zespół ma dashboard, alerty i runbook                                                | S-11, S-12, S-16, S-17, S-21, S-22, S-23, S-25 | MS-17    | proposed |
 | S-28 | agents-md-and-docs          | agent piszący kod czyta `AGENTS.md`, a zespół ma aktualną dokumentację i mapę wzorców | S-16, S-19, S-27 | MS-18    | proposed |
 | S-29 | http-hardening-and-authz    | żądanie bez tożsamości, z cudzym tenantem albo bez roli nie przechodzi przez żadną trasę, a odpowiedzi mają nagłówki bezpieczeństwa | S-06, S-09 | MS-19    | done        |
-| S-30 | security-scans-in-ci        | PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI            | S-13 | MS-19    | ready |
+| S-30 | security-scans-in-ci        | PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI            | S-13 | MS-19    | planning |
 | S-31 | llm-threat-model            | zespół widzi mapę OWASP LLM Top 10 na zabezpieczenia w kodzie, a każda luka ma miejsce w planie albo w decyzjach | S-05, S-06 | MS-19    | ready |
 | S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | ready |
 
@@ -353,7 +353,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Unknowns:**
   - Które reguły SAST blokują PR od razu, a które startują jako ostrzeżenia. — Owner: team. Block: no (start: wszystkie jako ostrzeżenia, bramka po przeglądzie fałszywych alarmów).
 - **Risk:** `S-26` też zmienia workflow CI (zadanie 11.21), więc oba wycinki dotykają tych samych plików; kolejny wymagany check wydłuża CI i może zablokować PR fałszywym alarmem, dlatego bramka wchodzi stopniowo.
-- **Status:** ready
+- **Status:** planning
 
 ### S-31: Model zagrożeń OWASP LLM Top 10
 
