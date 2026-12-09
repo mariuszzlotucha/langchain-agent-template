@@ -521,19 +521,19 @@ Lokalnie (4 wątki) budowa bazy CodeQL trwała 16 s, a analiza JS/TS 40 s. W CI 
 
 #### Automated
 
-- [x] 2.1 Testy pakietu recenzenta przechodzą, w tym przypadki bramki: `npm run review:check`
-- [x] 2.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 2.3 Krok bramki uruchomiony przez `runStep` na SARIF z trzema znaleziskami z tabeli w Current State i z plikiem `.github/codeql/allowlist.json` z repo blokuje dokładnie dwa znaleziska z `tools/code-reviewer/` (stan sprzed poprawek)
-- [x] 2.4 Ten sam test na SARIF z samym znaleziskiem `safe-compare.ts` kończy się kodem 0 (stan po poprawkach)
-- [x] 2.5 Lokalny przebieg CodeQL 2.27.6 na czystym klonie gałęzi daje dokładnie jedno znalezisko (`safe-compare.ts`), a jego odcisk zgadza się z `.github/codeql/allowlist.json`
+- [x] 2.1 Testy pakietu recenzenta przechodzą, w tym przypadki bramki: `npm run review:check` — 6549fea
+- [x] 2.2 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test` — 6549fea
+- [x] 2.3 Krok bramki uruchomiony przez `runStep` na SARIF z trzema znaleziskami z tabeli w Current State i z plikiem `.github/codeql/allowlist.json` z repo blokuje dokładnie dwa znaleziska z `tools/code-reviewer/` (stan sprzed poprawek) — 6549fea
+- [x] 2.4 Ten sam test na SARIF z samym znaleziskiem `safe-compare.ts` kończy się kodem 0 (stan po poprawkach) — 6549fea
+- [x] 2.5 Lokalny przebieg CodeQL 2.27.6 na czystym klonie gałęzi daje dokładnie jedno znalezisko (`safe-compare.ts`), a jego odcisk zgadza się z `.github/codeql/allowlist.json` — 6549fea
 
 ### Phase 3: Dokumentacja i decyzje
 
 #### Automated
 
-- [ ] 3.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 3.2 `README.md` zawiera nagłówek `### 5.4. Skany bezpieczeństwa`, a `docs/TO-BE-DISCUSSED.md` nagłówek `## T31.` oraz wiersze T31 w obu tabelach (sprawdzenie `grep`)
-- [ ] 3.3 Każda ścieżka pliku wymieniona w nowej sekcji README istnieje w repo
+- [x] 3.1 Bramka korzenia przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 3.2 `README.md` zawiera nagłówek `### 5.4. Skany bezpieczeństwa`, a `docs/TO-BE-DISCUSSED.md` nagłówek `## T31.` oraz wiersze T31 w obu tabelach (sprawdzenie `grep`)
+- [x] 3.3 Każda ścieżka pliku wymieniona w nowej sekcji README istnieje w repo
 
 ### Phase 4: Dowód bramki i ruleset
 

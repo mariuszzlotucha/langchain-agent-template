@@ -351,7 +351,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Parallel with:** S-27, S-14, S-11, S-12, S-29, S-31, S-32
 - **Blockers:** —
 - **Unknowns:**
-  - Które reguły SAST blokują PR od razu, a które startują jako ostrzeżenia. — Owner: team. Block: no (start: wszystkie jako ostrzeżenia, bramka po przeglądzie fałszywych alarmów).
+  - Które reguły SAST blokują PR: rozstrzygnięte w planie zmiany (2026-12-09). Bramka działa od pierwszego dnia, bez etapu ostrzeżeń: `sast` blokuje wynik CodeQL z `security-severity` 7.0 lub więcej albo, gdy zapytanie nie ma tej właściwości, z poziomem `error`. Niższe wyniki są tylko w podsumowaniu joba. — Owner: team. Block: no.
 - **Risk:** `S-26` też zmienia workflow CI (zadanie 11.21), więc oba wycinki dotykają tych samych plików; kolejny wymagany check wydłuża CI i może zablokować PR fałszywym alarmem, dlatego bramka wchodzi stopniowo.
 - **Status:** in-progress
 
