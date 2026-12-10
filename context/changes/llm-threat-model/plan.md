@@ -331,10 +331,10 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Automated
 
-- [x] 3.1 Reguły mapy najpierw FAIL, potem PASS
-- [x] 3.2 Testy reguł mapy na próbkach z błędem sprawdzają komunikat
-- [x] 3.3 Pogrubione odsyłacze wskazują istniejące wiersze tabeli zagrożeń albo granice
-- [x] 3.4 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Reguły mapy najpierw FAIL, potem PASS — 7d7ce16
+- [x] 3.2 Testy reguł mapy na próbkach z błędem sprawdzają komunikat — 7d7ce16
+- [x] 3.3 Pogrubione odsyłacze wskazują istniejące wiersze tabeli zagrożeń albo granice — 7d7ce16
+- [x] 3.4 Bramka: `npm run typecheck && npm run lint && npm test` — 7d7ce16
 
 #### Manual
 
