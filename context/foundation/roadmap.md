@@ -73,7 +73,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-29 | http-hardening-and-authz    | żądanie bez tożsamości, z cudzym tenantem albo bez roli nie przechodzi przez żadną trasę, a odpowiedzi mają nagłówki bezpieczeństwa | S-06, S-09 | MS-19    | done        |
 | S-30 | security-scans-in-ci        | PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI            | S-13 | MS-19    | done        |
 | S-31 | llm-threat-model            | zespół widzi mapę OWASP LLM Top 10 na zabezpieczenia w kodzie, a każda luka ma miejsce w planie albo w decyzjach | S-05, S-06 | MS-19    | ready |
-| S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | in-progress |
+| S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | done |
 
 
 ## Streams
@@ -378,7 +378,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Unknowns:**
   - Próg mutation score (odsetek mutacji, które testy wykrywają) dla bramki. — Owner: team. Block: no (start: próg z pierwszego pomiaru, potem tylko w górę).
 - **Risk:** pełny przebieg mutacji trwa wielokrotnie dłużej niż `npm test`, dlatego PR mutuje tylko zmienione pliki z listy kluczowych modułów; testy z siecią i Dockerem (`test:integration`) zostają poza mutacjami.
-- **Status:** in-progress
+- **Status:** done
 
 ## Backlog Handoff
 
@@ -453,3 +453,4 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **S-12: bieg kończy się czytelnym błędem po przekroczeniu budżetu tokenów, a tenant po przekroczeniu dziennego budżetu dostaje odmowę.** — Archived 2026-12-08 → `context/archive/2026-12-08-token-budgets/`. Lesson: —.
 - **S-29: żądanie bez tożsamości, z cudzym tenantem albo bez wymaganej roli nie przechodzi przez żadną trasę API, a każda odpowiedź ma nagłówki bezpieczeństwa i jawną politykę CORS.** — Archived 2026-12-09 → `context/archive/2026-12-09-http-hardening-and-authz/`. Lesson: —.
 - **S-30: PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI.** — Archived 2026-12-09 → `context/archive/2026-12-09-security-scans-in-ci/`. Lesson: —.
+- **S-32: PR, którego testy nie łapią zmian w kluczowym module (domena, zatwierdzenia, metryki, a po `S-12` budżety), nie przechodzi CI.** — Archived 2026-12-10 → `context/archive/2026-12-10-mutation-testing/`. Lesson: —.
