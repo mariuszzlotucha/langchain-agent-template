@@ -34,3 +34,7 @@ $ git checkout -- tests/unit/domain/usage-day.test.ts tests/unit/api/tenant-budg
 ```
 
 Wynik: zgodny z planem. 4 mutanty Survived, `--check` kończy się kodem 1 dla tego pliku. Oba testy przywrócone (`git diff` pusty). Przed przywróceniem: wynik 100, kod 0.
+
+## 3.2 i 3.3 przeniesione na po merge'u
+
+Decyzja właściciela z 2026-12-10, po F2 z przeglądu. Próbne PR z gałęzi od `mutation-testing` mają w diffie do `main` cały config (`mutation-baseline.json`, `stryker.config.mjs`, `mutation.yml`), więc każdy mutowałby całą listę. PR z samym `.md` nie dostałby statusu `skipped`. 3.2 i 3.3 robimy po merge'u PR #65, z gałęzi od `main`, razem z 3.4.
