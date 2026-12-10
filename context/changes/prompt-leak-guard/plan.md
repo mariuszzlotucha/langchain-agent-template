@@ -403,8 +403,8 @@ Brak migracji bazy. Zmiana promptu na v2 zmienia `promptVersion` w metadanych tr
 
 #### Automated
 
-- [x] 4.1 Testy fazy 4 najpierw nie przechodzą: `npm test`
-- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Testy fazy 4 najpierw nie przechodzą: `npm test` — 88ac3a0
+- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 88ac3a0
 
 #### Manual
 
