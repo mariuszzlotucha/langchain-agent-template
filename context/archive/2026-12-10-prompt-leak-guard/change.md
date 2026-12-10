@@ -1,10 +1,10 @@
 ---
 change_id: prompt-leak-guard
 title: Ochrona przed wyciekiem promptu (zadanie 11.8): canary, bloki document i eval
-status: impl_reviewed
+status: archived
 created: 2026-12-10
 updated: 2026-12-10
-archived_at: null
+archived_at: 2026-12-10T21:28:50Z
 ---
 
 ## Notes
