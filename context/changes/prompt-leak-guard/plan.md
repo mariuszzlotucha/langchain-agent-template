@@ -389,15 +389,15 @@ Brak migracji bazy. Zmiana promptu na v2 zmienia `promptVersion` w metadanych tr
 
 #### Automated
 
-- [x] 2.1 Testy fazy 2 najpierw nie przechodzą: `npm test`
-- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Testy fazy 2 najpierw nie przechodzą: `npm test` — 523958c
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 523958c
 
 ### Phase 3: Strażnik strumienia token
 
 #### Automated
 
-- [ ] 3.1 Testy fazy 3 najpierw nie przechodzą: `npm test`
-- [ ] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Testy fazy 3 najpierw nie przechodzą: `npm test`
+- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 ### Phase 4: Eval i dokumenty
 

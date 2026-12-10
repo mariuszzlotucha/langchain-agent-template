@@ -8,6 +8,7 @@ import {
   toPendingApprovals,
 } from "../../agents/support/approvals.js";
 import type { SupportTurn } from "../../agents/support/ask.js";
+import { createCanaryStreamGuard } from "../../agents/support/canary-stream-guard.js";
 import { streamSupportAgent } from "../../agents/support/stream.js";
 import { toTranscript } from "../../agents/support/transcript.js";
 import { toTurnUsage } from "../../agents/support/turn-usage.js";
@@ -50,7 +51,9 @@ export class ConversationsService {
    * the exception filter can only end the response. A thread that waits on a decision takes no new
    * message: the check runs under the lease, so a decision cannot resume the thread meanwhile.
    * A run that ends on an interrupt sends `approval_required`, `usage` and `done`, without `final`;
-   * an answer ends with `usage`, `final` and `done`.
+   * an answer ends with `usage`, `final` and `done`. `token` events pass a canary guard (task
+   * 11.8): text that may start the prompt canary is held and sent as the last `token` before
+   * `usage`; after a leak no `token` goes out for the rest of the turn, also after `retry`.
    * From the stream on, a run error is an `error` event, then `done`. A client disconnect aborts
    * the run, also one before `writer.open()`. Every path after acquiring the lease releases it and
    * logs one `conversation turn`; the earlier 401, 403, 429, 400 and 409 are logged by the
@@ -86,6 +89,8 @@ export class ConversationsService {
     let turn: SupportTurn | undefined;
     let turnOutcome: TurnOutcome = "error";
     let firstEventMs: number | null = null;
+    // One guard for the whole turn: a retry does not reset it, so after a leak tokens stay silent.
+    const guard = createCanaryStreamGuard(promptCanary);
     const sendEvent = (event: Parameters<SseWriter["send"]>[0]) => {
       if (writer.closed) return;
       firstEventMs ??= performance.now() - requestStarted;
@@ -139,10 +144,20 @@ export class ConversationsService {
               const events = mapStreamChunk(chunk);
               if (events.some((event) => event.type === "approval_required")) interrupted = true;
               if (writer.closed) return;
-              for (const event of events) sendEvent(event);
+              for (const event of events) {
+                if (event.type !== "token") {
+                  sendEvent(event);
+                  continue;
+                }
+                const text = guard.push(event.data.text);
+                if (text !== "") sendEvent({ type: "token", data: { text } });
+              }
             },
           },
         );
+        // The held tail could have been the start of the canary; the stream has ended without it.
+        const tail = guard.flush();
+        if (tail !== "") sendEvent({ type: "token", data: { text: tail } });
         // After the stream: the totals are known only when the run has ended.
         sendEvent({ type: "usage", data: toTurnUsage(turn, env.CONTEXT_BUDGET_TOKENS) });
         // The run waits on a decision: its text is no answer yet (the decision route gives it).
@@ -180,7 +195,14 @@ export class ConversationsService {
           },
         ];
         if (turnOutcome === "final" && turn !== undefined) {
-          events.push(...supportAnswerEvents(turn.answer, turn.structuredOutput));
+          events.push(
+            ...supportAnswerEvents(turn.answer, turn.structuredOutput, {
+              streamLeaked: guard.leaked,
+            }),
+          );
+        } else if (guard.leaked) {
+          // A turn without an answer (interrupt, error) whose stream held back the canary.
+          events.push({ type: "prompt_leak", agent: "support" });
         }
         recordTurnMetrics(ports.metrics, events, logger, requestId);
       }

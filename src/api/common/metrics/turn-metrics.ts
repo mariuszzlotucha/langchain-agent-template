@@ -15,17 +15,19 @@ export function failedTurnOutcome(code: string): TurnOutcome {
 
 /**
  * `structured_output` and `answer` of a support turn that ended with an answer, and one
- * `prompt_leak` when finalize replaced an answer with the prompt canary (`PROMPT_LEAK`).
+ * `prompt_leak` when the stream guard held back the prompt canary (`streamLeaked`), finalize
+ * replaced an answer with it (`PROMPT_LEAK`), or both.
  */
 export function supportAnswerEvents(
   answer: FinalAnswer,
   structuredOutput: StructuredOutputOutcome,
+  options: { streamLeaked?: boolean } = {},
 ): MetricEvent[] {
   const events: MetricEvent[] = [
     { type: "structured_output", agent: "support", outcome: structuredOutput },
     { type: "answer", agent: "support", needsHuman: answer.needsHuman },
   ];
-  if (answer.warnings.includes("PROMPT_LEAK"))
+  if (options.streamLeaked === true || answer.warnings.includes("PROMPT_LEAK"))
     events.push({ type: "prompt_leak", agent: "support" });
   return events;
 }
