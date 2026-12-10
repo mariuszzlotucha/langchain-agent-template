@@ -316,11 +316,11 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Automated
 
-- [x] 2.1 Zadanie 11.29 istnieje raz w etapie 11
-- [x] 2.2 T33 ma sekcję i dwa wiersze tabel
-- [x] 2.3 R64–R66 są w `docs/REJECTED.md`
-- [x] 2.4 Źródło OWASP jest w `docs/ZRODLA.md`
-- [x] 2.5 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Zadanie 11.29 istnieje raz w etapie 11 — 8d579dd
+- [x] 2.2 T33 ma sekcję i dwa wiersze tabel — 8d579dd
+- [x] 2.3 R64–R66 są w `docs/REJECTED.md` — 8d579dd
+- [x] 2.4 Źródło OWASP jest w `docs/ZRODLA.md` — 8d579dd
+- [x] 2.5 Bramka: `npm run typecheck && npm run lint && npm test` — 8d579dd
 
 #### Manual
 
@@ -331,10 +331,10 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Automated
 
-- [ ] 3.1 Reguły mapy najpierw FAIL, potem PASS
-- [ ] 3.2 Testy reguł mapy na próbkach z błędem sprawdzają komunikat
-- [ ] 3.3 Pogrubione odsyłacze wskazują istniejące wiersze tabeli zagrożeń albo granice
-- [ ] 3.4 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Reguły mapy najpierw FAIL, potem PASS
+- [x] 3.2 Testy reguł mapy na próbkach z błędem sprawdzają komunikat
+- [x] 3.3 Pogrubione odsyłacze wskazują istniejące wiersze tabeli zagrożeń albo granice
+- [x] 3.4 Bramka: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 
