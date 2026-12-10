@@ -72,7 +72,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-28 | agents-md-and-docs          | agent piszący kod czyta `AGENTS.md`, a zespół ma aktualną dokumentację i mapę wzorców | S-16, S-19, S-27 | MS-18    | proposed |
 | S-29 | http-hardening-and-authz    | żądanie bez tożsamości, z cudzym tenantem albo bez roli nie przechodzi przez żadną trasę, a odpowiedzi mają nagłówki bezpieczeństwa | S-06, S-09 | MS-19    | done        |
 | S-30 | security-scans-in-ci        | PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI            | S-13 | MS-19    | done        |
-| S-31 | llm-threat-model            | zespół widzi mapę OWASP LLM Top 10 na zabezpieczenia w kodzie, a każda luka ma miejsce w planie albo w decyzjach | S-05, S-06 | MS-19    | in-progress |
+| S-31 | llm-threat-model            | zespół widzi mapę OWASP LLM Top 10 na zabezpieczenia w kodzie, a każda luka ma miejsce w planie albo w decyzjach | S-05, S-06 | MS-19    | done |
 | S-32 | mutation-testing            | PR, którego testy nie łapią zmian w kluczowym module, nie przechodzi CI              | S-13 | MS-20    | done |
 
 
@@ -365,7 +365,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** dokument bez testów szybko się starzeje, więc każde pokryte ryzyko wskazuje test albo eval, który je sprawdza; luki trafiają do `S-17`, `S-21` albo do `docs/TO-BE-DISCUSSED.md` według zasad przeglądu nowego źródła, a nie zostają w samym dokumencie.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-32: Testy mutacyjne kluczowych modułów
 
@@ -454,3 +454,4 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **S-29: żądanie bez tożsamości, z cudzym tenantem albo bez wymaganej roli nie przechodzi przez żadną trasę API, a każda odpowiedź ma nagłówki bezpieczeństwa i jawną politykę CORS.** — Archived 2026-12-09 → `context/archive/2026-12-09-http-hardening-and-authz/`. Lesson: —.
 - **S-30: PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI.** — Archived 2026-12-09 → `context/archive/2026-12-09-security-scans-in-ci/`. Lesson: —.
 - **S-32: PR, którego testy nie łapią zmian w kluczowym module (domena, zatwierdzenia, metryki, a po `S-12` budżety), nie przechodzi CI.** — Archived 2026-12-10 → `context/archive/2026-12-10-mutation-testing/`. Lesson: —.
+- **S-31: zespół widzi, które z ryzyk OWASP LLM Top 10 (LLM01–LLM10) pokrywa kod i którym zabezpieczeniem, a każda luka ma miejsce w planie, w decyzjach albo w odrzuconych.** — Archived 2026-12-10 → `context/archive/2026-12-10-llm-threat-model/`. Lesson: —.
