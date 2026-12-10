@@ -427,7 +427,7 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Automated
 
-- [x] 3.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run review:check`
+- [x] 3.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run review:check` — 931a06a
 
 #### Manual
 
