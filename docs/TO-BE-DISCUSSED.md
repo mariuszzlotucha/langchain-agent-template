@@ -713,3 +713,5 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 | T32 | brak (S-32 jest poza `docs/plan-implementacji/`) | `timeout-minutes: 140` na jobie `mutation` w `.github/workflows/mutation.yml` | Zrealizowane (2026-12-10) w zmianie `mutation-testing`: opcja 1 |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
+
+<!-- Próba checku mutation (zmiana mutation-testing, krok 3.3). Nie do merge'u. -->
