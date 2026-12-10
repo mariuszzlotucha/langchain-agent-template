@@ -9,7 +9,7 @@ Stos (wersje przypięte w `package.json`): `langchain` 1.6.10, `@langchain/core`
 Struktura wynika z analiz w folderze `docs/`:
 
 - `docs/plan-implementacji/`: specyfikacja i plan zadań. Odrzucone pozycje są w `docs/REJECTED.md`, a pytania do decyzji w `docs/TO-BE-DISCUSSED.md`.
-- `docs/THREAT-MODEL.md`: model zagrożeń agenta. Zasoby, granice zaufania, zagrożenia z zabezpieczeniami (plik albo test) i luki jako punkty T.
+- `docs/THREAT-MODEL.md`: model zagrożeń agenta. Zasoby, granice zaufania, zagrożenia z zabezpieczeniami (plik albo test), mapa OWASP LLM Top 10 i luki jako punkty T, zadania planu albo pozycje odrzucone.
 - `docs/PORÓWNANIE-TRZECH-REPO.md`: `langchainjs-app`, `production-ai-agent` i `support-operations-agent`.
 - `docs/LANGGRAPH-I-LANGSMITH.md`: użycie LangGraph i LangSmith w tych trzech repozytoriach.
 - `docs/adr/`: decyzje architektoniczne. `0001`: NestJS w `src/api/` w jednym pakiecie. `0002`: kompozycja rdzenia poza Nest. `0003`: deduplikacja bez record managera. `0004`: zatwierdzanie zwrotów przez HITL w trybie `per_call`.

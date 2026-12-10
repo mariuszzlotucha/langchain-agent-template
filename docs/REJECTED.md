@@ -7,7 +7,8 @@ Ten dokument wymienia pozycje, których plan implementacji celowo nie zawiera. K
 Źródła pozycji:
 - `docs/archive/DO-ZROBIENIA-WZGLĘDEM-OGŁOSZENIA-AI-ENGINEER.md`;
 - wcześniejsze przeglądy w `docs/`, głównie `archive/OCENA-I-DOBRE-PRAKTYKI.md` i `archive/OCENA-LANGCHAIN-NAUKA.md`.
-- ponowny przegląd z 2026-12-03 wszystkich analiz w `docs/` i `docs/archive/` (sekcja 10).
+- ponowny przegląd z 2026-12-03 wszystkich analiz w `docs/` i `docs/archive/` (sekcja 10);
+- OWASP Top 10 for LLM Applications 2025 (sekcja 12).
 
 Pozycje, które wymagają decyzji, a nie odrzucenia, są w `docs/TO-BE-DISCUSSED.md`.
 
@@ -173,3 +174,15 @@ Koncepcje, które projekt już ma albo planuje: testy integracyjne z bazą w CI 
 | R61 | Job `compat`: smoke wdrożonego commita na schemacie z PR | Brak wdrożenia, więc nie ma „wdrożonego” kodu do sprawdzenia. Zgodność kontraktów opisuje `BACKWARD_COMPATIBILITY.md`. | Razem z R60, gdy migracje Postgresa trafią na produkcję przed kodem. |
 | R62 | Job `e2e` z Playwrightem | Projekt nie ma interfejsu w przeglądarce. API sprawdzają testy z `tests/unit/api/`. | Gdy powstanie UI. |
 | R63 | Sprawdzenie kontrastu tokenów, `astro check`, świeżość typów Supabase, `migration-guard` | Dotyczą Astro, Supabase i stylów, których projekt nie ma. | Nie dotyczy, chyba że projekt dostanie te technologie. |
+
+## 12. Z OWASP Top 10 for LLM Applications 2025 (2026-12-10)
+
+Przyjęte: mapa LLM01–LLM10 w `docs/THREAT-MODEL.md` (sekcja „OWASP LLM Top 10 (2025)”) z testem `tests/unit/docs/threat-model.test.ts`. Luki bez decyzji: zadanie 11.29 (dokładne wersje pakietów, akcje przypięte do SHA we wszystkich workflow, lista narzędzi agenta względem `APPROVAL_POLICY`, adres źródła tylko `http` i `https`, kontrakt renderowania odpowiedzi, audyt ingestion). Strumień `token` przed walidacją odpowiedzi: T33.
+
+Koncepcje, które projekt już ma albo planuje: prompt injection (LLM01) w T3 i zadaniu 11.8, ujawnienie danych wrażliwych (LLM02) w T28 i T29, wyciek promptu systemowego (LLM07) w zadaniu 11.8, słabości wektorów i embeddingów (LLM08) w T4, dezinformacja (LLM09) w T8, nieograniczone zużycie (LLM10) w T16 i T30, niezaufane wyniki narzędzi MCP w zadaniu 11.15.
+
+| # | Pozycja | Dlaczego nie | Kiedy wrócić |
+|---|---|---|---|
+| R64 | Wymóg snapshotu z datą w nazwie `MODEL` i `EMBEDDING_MODEL` w `loadEnv` | Konwencje nazw różnią się między dostawcami: OpenRouter ma własne nazwy, a modele embeddingów zwykle nie mają dat. `.env.example` już podaje snapshot (`openai:gpt-4.1-mini-2025-04-14`). | Gdy eval albo incydent pokaże zmianę zachowania po cichej podmianie modelu za aliasem. |
+| R65 | SBOM, provenance i `npm audit` w CI | Zależności są przypięte do dokładnych wersji, a lockfile i Dependabot je aktualizują. Szablon nie publikuje jeszcze artefaktu, do którego SBOM i provenance by się odnosiły. | Przy publikacji obrazu do GHCR (zadanie 11.21, S-26). |
+| R66 | Skan treści bazy wiedzy na ukryte instrukcje (heurystyka albo model-klasyfikator) przy ingestion | Heurystyka daje fałszywe poczucie bezpieczeństwa, a klasyfikator to kolejny model z własnymi błędami. Skutek wstrzykniętej instrukcji ograniczają bloki `<document>` (zadanie 11.8), zwrot tylko na polecenie pracownika i HITL (T3, opcja 5). Zaufanie do treści: T3. | Gdy bazę wiedzy zaczną zasilać źródła spoza firmy albo treści bez przeglądu, czyli gdy opcja 4 z T3 przestanie wystarczać. |

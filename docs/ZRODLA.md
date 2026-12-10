@@ -1,6 +1,6 @@
 # Źródła
 
-Data: 2026-11-27, aktualizacja 2026-12-03.
+Data: 2026-11-27, aktualizacja 2026-12-10.
 
 Ten dokument wymienia źródła, z których korzystały analizy w `docs/` i plan implementacji. Szczegóły i wnioski są w dokumentach podanych w kolumnie „Gdzie użyte”. Ścieżki dokumentów są względne wobec `docs/`. Analizy, których wnioski są już rozdzielone, leżą w `docs/archive/` (sekcja 9).
 
@@ -59,6 +59,7 @@ Ocena wszystkich folderów jest w `archive/OCENA-LANGCHAIN-NAUKA.md`.
 | [LangChain Support: automatyczne przedłużanie retencji trace](https://support.langchain.com/articles/3206725817-why-are-my-traces-being-automatically-upgraded-to-extended-retention) | T7, T8 |
 | [ParadeDB: stemming (aktualna)](https://docs.paradedb.com/documentation/token-filters/stemming) | T1 |
 | [ParadeDB: token filters (starsza)](https://docs.paradedb.com/legacy/indexing/token-filters) | T1 |
+| [OWASP Top 10 for LLM Applications 2025](https://genai.owasp.org/llm-top-10/): kategorie LLM01–LLM10 jako oś mapy zagrożeń | `THREAT-MODEL.md` (sekcja „OWASP LLM Top 10 (2025)”), zadanie 11.29, T33, `REJECTED.md` (sekcja 12, R64–R66) |
 
 ## 6. Kod pakietów i próby
 

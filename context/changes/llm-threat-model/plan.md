@@ -304,38 +304,38 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Automated
 
-- [ ] 1.1 Test parsera najpierw FAIL, potem PASS
-- [ ] 1.2 Testy na próbkach z błędem sprawdzają komunikat z nazwą i plikiem
-- [ ] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Test parsera najpierw FAIL, potem PASS — d957f8f
+- [x] 1.2 Testy na próbkach z błędem sprawdzają komunikat z nazwą i plikiem — d957f8f
+- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test` — d957f8f
 
 #### Manual
 
-- [ ] 1.4 Komunikat błędu wskazuje nazwę i plik
+- [x] 1.4 Komunikat błędu wskazuje nazwę i plik — zob. `reviews/manual-checks.md`
 
 ### Phase 2: Miejsca na luki w planie, decyzjach i odrzuconych
 
 #### Automated
 
-- [ ] 2.1 Zadanie 11.29 istnieje raz w etapie 11
-- [ ] 2.2 T33 ma sekcję i dwa wiersze tabel
-- [ ] 2.3 R64–R66 są w `docs/REJECTED.md`
-- [ ] 2.4 Źródło OWASP jest w `docs/ZRODLA.md`
-- [ ] 2.5 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Zadanie 11.29 istnieje raz w etapie 11 — 8d579dd
+- [x] 2.2 T33 ma sekcję i dwa wiersze tabel — 8d579dd
+- [x] 2.3 R64–R66 są w `docs/REJECTED.md` — 8d579dd
+- [x] 2.4 Źródło OWASP jest w `docs/ZRODLA.md` — 8d579dd
+- [x] 2.5 Bramka: `npm run typecheck && npm run lint && npm test` — 8d579dd
 
 #### Manual
 
-- [ ] 2.6 Zadanie 11.29 da się wykonać bez pytań
-- [ ] 2.7 T33 ma pełny format punktu T
+- [x] 2.6 Zadanie 11.29 da się wykonać bez pytań — zob. `reviews/manual-checks.md`
+- [x] 2.7 T33 ma pełny format punktu T — zob. `reviews/manual-checks.md`
 
 ### Phase 3: Mapa OWASP LLM Top 10
 
 #### Automated
 
-- [ ] 3.1 Reguły mapy najpierw FAIL, potem PASS
-- [ ] 3.2 Testy reguł mapy na próbkach z błędem sprawdzają komunikat
-- [ ] 3.3 Pogrubione odsyłacze wskazują istniejące wiersze tabeli zagrożeń albo granice
-- [ ] 3.4 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 3.1 Reguły mapy najpierw FAIL, potem PASS — 7d7ce16
+- [x] 3.2 Testy reguł mapy na próbkach z błędem sprawdzają komunikat — 7d7ce16
+- [x] 3.3 Pogrubione odsyłacze wskazują istniejące wiersze tabeli zagrożeń albo granice — 7d7ce16
+- [x] 3.4 Bramka: `npm run typecheck && npm run lint && npm test` — 7d7ce16
 
 #### Manual
 
-- [ ] 3.5 Mapa czytelna dla osoby spoza projektu w 2 minuty
+- [x] 3.5 Mapa czytelna dla osoby spoza projektu w 2 minuty — zob. `reviews/manual-checks.md`

@@ -50,6 +50,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T30 | Limit żądań na tenanta albo globalny przy wycieku klucza API | Drugi licznik na tenanta (`RATE_LIMIT_TENANT_PER_MINUTE`) w tym samym guardzie; limit na klucz dopiero z wieloma kluczami | Przed wdrożeniem z więcej niż jednym klientem API albo po pierwszym alercie kosztu | Zespół |
 | T31 | Licencja repozytorium a warunki CodeQL | Zostać bez licencji i używać CodeQL zgodnie z dokumentacją GitHuba, do czasu decyzji o licencji szablonu | Przy decyzji o licencji szablonu albo przed użyciem szablonu w prywatnym repozytorium | Właściciel repozytorium |
 | T32 | Czas pełnej listy w checku `mutation` | Rozstrzygnięte 2026-12-10: opcja 1, `timeout-minutes: 140` (pełny przebieg 92 min × 1,5); podział na równoległe joby dopiero po pomiarze kosztu | Gdy PR z pełną listą (config, lockfile, Dependabot) zaczną blokować pracę | Właściciel repozytorium |
+| T33 | Strumień tokenów przed walidacją odpowiedzi | Bez zmian: `final` jest źródłem prawdy, klient zastępuje nim tekst `token`; kontrakt klienta z 11.29 i zatrzymanie strumienia przy canary z 11.8 | Gdy czat dostaną klienci końcowi albo eval pokaże odpowiedzi, które `finalizeSupportAnswer` istotnie zmienia | Właściciel produktu |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest rozstrzygnięte, a zadanie 11.17 musi dodać audyt `expired` przy usuwaniu rozmów, bo usuwanie kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -683,6 +684,28 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 
 ---
 
+## T33. Strumień tokenów przed walidacją odpowiedzi
+
+- **Pytanie:** czy klient ma dostawać zdarzenia `token` z tekstem modelu, zanim `finalizeSupportAnswer` sprawdzi cytaty, `needsHuman` i (po zadaniu 11.8) canary?
+- **Kontekst:**
+  - źródło: mapa OWASP LLM Top 10 w `docs/THREAT-MODEL.md`, wiersze LLM05 (niebezpieczne wyjście) i LLM09 (dezinformacja), zmiana `llm-threat-model` (S-31);
+  - `src/api/common/sse/sse-event.ts`: zdarzenia `token` niosą surowy tekst modelu przed walidacją, a `final` zastępuje go sprawdzoną odpowiedzią. Komentarz typu `SseEvent` mówi, że przyszła ochrona wyjścia musi stać przed strumieniem tokenów;
+  - `finalizeSupportAnswer` (`src/agents/support/finalize.ts`) sprawdza cytaty, może podmienić odpowiedź na tekst zastępczy i ustawia `needsHuman`. Klient widzi wynik dopiero w `final`, a tekst `token` już ma;
+  - zadanie 11.8 zatrzymuje strumień, gdy sklejony tekst `token` zawiera canary. Nie zatrzymuje go przy odpowiedzi bez cytatów albo z `needsHuman`;
+  - czat służy pracownikom obsługi, a nie klientom końcowym (R22). Pracownik widzi `needsHuman` i ostrzeżenia w `final`.
+- **Opcje:**
+  1. Bez zmian. `final` jest źródłem prawdy, a klient zastępuje tekst złożony z `token` treścią `final`.
+  2. Bufor: serwis wysyła `token` dopiero po walidacji. Dla klienta to brak strumienia, bo cała odpowiedź przychodzi naraz.
+  3. Strumień tylko dla odpowiedzi bez wywołań narzędzi albo za flagą w konfiguracji.
+  4. Nowe zdarzenie `retract`, gdy `final` różni się od sklejonych `token`. Klient usuwa wtedy pokazany tekst.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1 z kontraktem klienta z zadania 11.29 i zatrzymaniem strumienia przy canary z zadania 11.8.
+  - **Dlaczego:** czat służy pracownikom (R22), a `final` już niesie poprawioną treść, `needsHuman` i ostrzeżenia. Opcja 2 zabiera strumień, czyli główną zaletę SSE. Opcja 3 komplikuje serwis, a odpowiedź bez narzędzi też może być błędna. Opcja 4 robi to samo co zastąpienie tekstu przez `final`, tylko osobnym zdarzeniem. Wyciek promptu, czyli najgorszy przypadek tekstu w `token`, zamyka zadanie 11.8.
+  - **Zmiana w planie:** brak poza zadaniami 11.8 (zatrzymanie strumienia przy canary) i 11.29 (akapit w README: `answer` i tekst `token` to niezaufany tekst modelu, klient zastępuje `token` treścią `final`).
+  - **Wrócić, gdy:** czat dostaną klienci końcowi albo eval pokaże odpowiedzi, które `finalizeSupportAnswer` istotnie zmienia (tekst zastępczy, usunięte cytaty).
+
+---
+
 ## Zmiany w planie po przyjęciu rekomendacji
 
 | Punkt | Zadania | Zmiana | Status |
@@ -711,5 +734,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 | T30 | 10.4 | `RATE_LIMIT_TENANT_PER_MINUTE` i drugi `hit` na tenanta w `RateLimitGuard`; test dwóch użytkowników jednego tenanta w `tests/unit/api/rate-limit.test.ts` | Czeka na decyzję |
 | T31 | brak (S-30 jest poza `docs/plan-implementacji/`) | Przy opcji 2: plik `LICENSE` i pole `license` w `package.json`. Przy opcji 3: inne narzędzie w jobie `sast` (`.github/workflows/security.yml`) i bramka dopasowana do jego pliku SARIF | Czeka na decyzję. Opcja 1 to stan po zmianie `security-scans-in-ci` |
 | T32 | brak (S-32 jest poza `docs/plan-implementacji/`) | `timeout-minutes: 140` na jobie `mutation` w `.github/workflows/mutation.yml` | Zrealizowane (2026-12-10) w zmianie `mutation-testing`: opcja 1 |
+| T33 | 7.4, 11.8 | Przy opcji 1: brak poza zatrzymaniem strumienia przy canary (11.8) i kontraktem klienta w README (11.29). Przy opcji 2 albo 4: bufor albo zdarzenie `retract` w `ConversationsService` i `SseEvent` | Czeka na decyzję |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.
