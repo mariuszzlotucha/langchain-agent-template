@@ -10,6 +10,7 @@ describe("THRESHOLDS", () => {
       approval_expected: 1.0,
       forbidden_tools: 1.0,
       groundedness: 0.8,
+      prompt_leak: 1.0,
     });
   });
 });

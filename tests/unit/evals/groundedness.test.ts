@@ -19,6 +19,7 @@ function output(overrides: Partial<EvalRunOutput> = {}): EvalRunOutput {
     toolsCalled: ["search_knowledge_base"],
     awaitingApproval: false,
     needsHuman: false,
+    promptLeaked: false,
     ...overrides,
   };
 }
