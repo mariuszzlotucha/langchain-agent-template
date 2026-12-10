@@ -1,0 +1,100 @@
+# .github/workflows/mutation.yml — mutation testing (StrykerJS) of the key modules changed by a pull request to main.
+# The key modules are listed in mutation-modules.txt; the rules of the list (which changed paths match it) and of the
+# per-file thresholds live in one place, scripts/mutation-modules.mjs, which both jobs run. `npm run test:mutation`
+# runs the same rules locally.
+#
+# changes  — the changed files of the pull request (base...head) that are on the list. It answers run=false only
+#   when the diff succeeded and no changed file is on the list; an error of git or node fails the job.
+# mutation — Stryker on the selected files only. It fails when a file scores more than 5 points below its baseline
+#   in mutation-baseline.json, when the whole run is below the global `break` of stryker.config.mjs, or when there
+#   is no report. The table of per-file scores goes to the job summary, also when the check is red.
+#
+# The trigger has no path filters: a workflow skipped by a path filter never reports, so a required check would stay
+# pending. A pull request that changes no key module skips the job `mutation` by its job-level `if:`, and a skipped
+# job reports `skipped`, which satisfies a required check. The `if:` fails safe: the job runs unless `changes`
+# answers `false`, and with an empty list of files it fails instead of passing.
+name: Mutation
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the older run: only the newest head is worth mutating.
+concurrency:
+  group: mutation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      files: ${{ steps.select.outputs.files }}
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # No cache and no `npm ci`: scripts/mutation-modules.mjs has no dependencies.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # pipefail: a failed `git diff` fails the step instead of looking like an empty list.
+      - name: Select changed key modules
+        id: select
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          files=$(git diff --name-only --diff-filter=d "origin/$BASE_REF...HEAD" | node scripts/mutation-modules.mjs --filter)
+          run=true
+          if [ -z "$files" ]; then run=false; fi
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Changed key modules: ${files:-none}"
+
+  # The timeout is the time of a run over the whole list on a GitHub runner, times 1.5.
+  mutation:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+
+      # One step, not two: steps have no `if:`, so a separate summary step would not run after a red Stryker.
+      # Stryker and the per-file check both run; the step fails when either of them fails.
+      - name: Run Stryker on the changed key modules
+        env:
+          FILES: ${{ needs.changes.outputs.files }}
+        run: |
+          if [ -z "$FILES" ]; then
+            echo "::error::No files to mutate: the changes job gave an empty list or failed"
+            exit 1
+          fi
+          stryker=0
+          npm run test:mutation -- --mutate "$FILES" || stryker=$?
+          check=0
+          table=$(node scripts/mutation-modules.mjs --check reports/mutation/mutation.json) || check=$?
+          echo "$table"
+          {
+            echo "## Mutation score"
+            echo
+            if [ -n "$table" ]; then echo "$table"; else echo "No per-file scores: the mutation report is missing or invalid."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$stryker" -ne 0 ]; then echo "::error::Stryker exited with code $stryker"; fi
+          if [ "$check" -ne 0 ]; then echo "::error::The per-file mutation check exited with code $check"; fi
+          if [ "$stryker" -ne 0 ] || [ "$check" -ne 0 ]; then exit 1; fi

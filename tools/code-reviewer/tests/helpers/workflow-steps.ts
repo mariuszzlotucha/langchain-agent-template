@@ -49,7 +49,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parse } from "yaml";
 
 /** One step of a workflow job or a composite action. */
@@ -102,7 +102,7 @@ export interface StepOptions {
   docker?: DockerAnswer;
   /** Contents of the diff file of an action step (`DIFF_FILE`). */
   diff?: string;
-  /** Files written relative to the temporary directory before the step runs. */
+  /** Files written relative to the temporary directory before the step runs; parent directories are created. */
   files?: Record<string, string>;
 }
 
@@ -300,8 +300,10 @@ export function runStep(file: string, name: string, options: StepOptions = {}): 
       writeFileSync(join(dir, "git-answer.json"), JSON.stringify(options.git));
     if (options.docker !== undefined)
       writeFileSync(join(dir, "docker-answer.json"), JSON.stringify(options.docker));
-    for (const [path, content] of Object.entries(options.files ?? {}))
+    for (const [path, content] of Object.entries(options.files ?? {})) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), content);
+    }
     const outputFile = join(dir, "github-output");
     const summaryFile = join(dir, "step-summary");
     writeFileSync(outputFile, "");

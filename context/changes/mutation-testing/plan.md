@@ -401,10 +401,10 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Automated
 
-- [x] 1.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 1.2 Test listy przechodzi: `npx vitest run --project unit tests/unit/scripts/mutation-modules.test.ts`
-- [x] 1.3 Mutacja jednego pliku kończy się kodem 0 i raportem: `npm run test:mutation -- --mutate src/domain/usage-day.ts` tworzy `reports/mutation/mutation.json`
-- [x] 1.4 Pełny przebieg `npm run test:mutation` kończy się kodem 0 przy ustawionym `break`, a `--check` na jego raporcie kończy się kodem 0
+- [x] 1.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — 8e7c6be
+- [x] 1.2 Test listy przechodzi: `npx vitest run --project unit tests/unit/scripts/mutation-modules.test.ts` — 8e7c6be
+- [x] 1.3 Mutacja jednego pliku kończy się kodem 0 i raportem: `npm run test:mutation -- --mutate src/domain/usage-day.ts` tworzy `reports/mutation/mutation.json` — 8e7c6be
+- [x] 1.4 Pełny przebieg `npm run test:mutation` kończy się kodem 0 przy ustawionym `break`, a `--check` na jego raporcie kończy się kodem 0 — 8e7c6be
 
 #### Manual
 
@@ -415,9 +415,9 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Automated
 
-- [ ] 2.1 Testy workflow przechodzą: `npm run review:check`
-- [ ] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 2.3 Testy wykrywają celowe zepsucie: `continue-on-error: true` na jobie `mutation` albo `== 'true'` w `if` daje czerwony `npm run review:check`; po cofnięciu zielony
+- [x] 2.1 Testy workflow przechodzą: `npm run review:check`
+- [x] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 2.3 Testy wykrywają celowe zepsucie: `continue-on-error: true` na jobie `mutation` albo `== 'true'` w `if` daje czerwony `npm run review:check`; po cofnięciu zielony
 
 #### Manual
 
