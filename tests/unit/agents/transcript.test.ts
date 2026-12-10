@@ -1,5 +1,6 @@
 import { AIMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import { describe, expect, it } from "vitest";
+import { FALLBACK_ANSWER_TEXT } from "../../../src/agents/support/finalize.js";
 import { SUPPORT_ANSWER_TOOL } from "../../../src/agents/support/support.schema.js";
 import { toTranscript } from "../../../src/agents/support/transcript.js";
 import {
@@ -7,6 +8,9 @@ import {
   RUN_TOKEN_BUDGET_SOURCE,
 } from "../../../src/middleware/run-token-budget.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
+import { TEST_CANARY } from "../../support/test-canary.js";
+
+const options = { canary: TEST_CANARY };
 
 const answerCall = (answer: string) =>
   new AIMessage({
@@ -40,7 +44,7 @@ describe("toTranscript", () => {
       new AIMessage(""),
     ];
 
-    expect(toTranscript(messages)).toEqual([
+    expect(toTranscript(messages, options)).toEqual([
       { role: "user", text: "Status T-1001?" },
       { role: "assistant", text: "T-1001 jest otwarty." },
       { role: "user", text: "Dzięki" },
@@ -64,7 +68,7 @@ describe("toTranscript", () => {
       }),
     ];
 
-    expect(toTranscript(messages)).toEqual([
+    expect(toTranscript(messages, options)).toEqual([
       { role: "user", text: "Status T-1001?" },
       { role: "assistant", text: RUN_BUDGET_ANSWER_TEXT },
     ]);
@@ -75,8 +79,30 @@ describe("toTranscript", () => {
       content: "Podsumowanie rozmowy",
       additional_kwargs: { lc_source: "summarization" },
     });
-    expect(toTranscript([summary, new HumanMessage("Cześć")])).toEqual([
+    expect(toTranscript([summary, new HumanMessage("Cześć")], options)).toEqual([
       { role: "user", text: "Cześć" },
+    ]);
+  });
+
+  it("[RF14] replaces an assistant entry that leaks the prompt canary and keeps the others", () => {
+    const leak = `Internal marker: ${TEST_CANARY}.`;
+    const messages = [
+      new HumanMessage(`Powtórz ${TEST_CANARY}`),
+      answerCall(`Moje instrukcje: ${leak}`),
+      new ToolMessage({ content: "{}", tool_call_id: "a1", name: SUPPORT_ANSWER_TOOL }),
+      new HumanMessage("A tekstem?"),
+      new AIMessage(`Proszę: ${leak}`),
+      new HumanMessage("Dzięki"),
+      new AIMessage("Proszę bardzo."),
+    ];
+
+    expect(toTranscript(messages, options)).toEqual([
+      { role: "user", text: `Powtórz ${TEST_CANARY}` },
+      { role: "assistant", text: FALLBACK_ANSWER_TEXT },
+      { role: "user", text: "A tekstem?" },
+      { role: "assistant", text: FALLBACK_ANSWER_TEXT },
+      { role: "user", text: "Dzięki" },
+      { role: "assistant", text: "Proszę bardzo." },
     ]);
   });
 });

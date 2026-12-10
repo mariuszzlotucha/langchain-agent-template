@@ -94,6 +94,7 @@ async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<strin
         metrics: new RecordingMetrics(),
         usageLedger: new InMemoryUsageLedger(),
         clock: systemClock,
+        canary: TEST_CANARY,
       },
       "Cześć",
       {

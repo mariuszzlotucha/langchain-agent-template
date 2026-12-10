@@ -41,6 +41,8 @@ export type MetricEvent =
     }
   | { type: "structured_output"; agent: "support"; outcome: StructuredOutputOutcome }
   | { type: "answer"; agent: "support"; needsHuman: boolean }
+  /** An answer that contained the prompt canary (task 11.8) and was replaced. */
+  | { type: "prompt_leak"; agent: "support" }
   /** State change of a model circuit. `label` is a closed set, so the metric label stays bounded. */
   | {
       type: "circuit_transition";

@@ -117,6 +117,7 @@ function setup(
     metrics: new RecordingMetrics(),
     usageLedger: new InMemoryUsageLedger(),
     clock: systemClock,
+    canary: TEST_CANARY,
   };
 }
 

@@ -69,7 +69,7 @@ export class ConversationsService {
     target: SseTarget,
     requestId: string,
   ): Promise<void> {
-    const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
+    const { env, logger, conversationAgent, tracing, usage, ports, promptCanary } = this.core;
     const threadId = threadIds.conversation(identity, conversationId);
     // The metrics count from the request, the lease included; the log keeps its own `started`.
     const requestStarted = performance.now();
@@ -127,6 +127,7 @@ export class ConversationsService {
             metrics: ports.metrics,
             usageLedger: ports.usageLedger,
             clock: ports.clock,
+            canary: promptCanary,
           },
           message,
           {
@@ -226,7 +227,7 @@ export class ConversationsService {
    * lease. A thread without a checkpoint is `NOT_FOUND`.
    */
   async getConversation(identity: Identity, conversationId: string): Promise<ConversationView> {
-    const { conversationAgent, tickets, env, ports } = this.core;
+    const { conversationAgent, tickets, env, ports, promptCanary } = this.core;
     const threadId = threadIds.conversation(identity, conversationId);
     const snapshot = await conversationAgent.graph.getState({
       configurable: { thread_id: threadId },
@@ -255,6 +256,10 @@ export class ConversationsService {
         return { ...redactApprovalForView(approval), ticketNow, expiresAt, expired };
       }),
     );
-    return { conversationId, messages: toTranscript(messages), pendingApprovals };
+    return {
+      conversationId,
+      messages: toTranscript(messages, { canary: promptCanary }),
+      pendingApprovals,
+    };
   }
 }

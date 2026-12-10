@@ -93,7 +93,7 @@ describe("support agent", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: false,
@@ -131,7 +131,7 @@ describe("support agent", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: true,
@@ -192,7 +192,7 @@ describe("support agent", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect([finalizeSupportAnswer(result), model.callCount]).toEqual([
+    expect([finalizeSupportAnswer(result, { canary: TEST_CANARY }), model.callCount]).toEqual([
       { answer: "ok", citations: [], needsHuman: false, warnings: [] },
       2,
     ]);
@@ -222,7 +222,10 @@ describe("support agent", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual(["a3", 2]);
+    expect([
+      finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer,
+      model.callCount,
+    ]).toEqual(["a3", 2]);
   });
 
   it("ends endless invalid support_answer calls at the model call limit", async () => {
@@ -375,7 +378,7 @@ describe("support agent", () => {
 
     const second = await agent.invoke(userSays("Jesteś tam?"), thread);
 
-    expect(finalizeSupportAnswer(second).answer).toBe("dalej");
+    expect(finalizeSupportAnswer(second, { canary: TEST_CANARY }).answer).toBe("dalej");
     const history: BaseMessage[] = model.calls.at(-1)?.messages ?? [];
     expect(history.some((m) => HumanMessage.isInstance(m) && m.text === "Jesteś tam?")).toBe(true);
     const toolCallIds = history.flatMap((m) =>
@@ -428,7 +431,7 @@ describe("support agent with the knowledge base", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "Masz 14 dni [S1].",
       citations: [ZWROTY],
       needsHuman: false,
@@ -460,7 +463,7 @@ describe("support agent with the knowledge base", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "Masz 14 dni [S1].",
       citations: [ZWROTY],
       needsHuman: false,
@@ -486,7 +489,7 @@ describe("support agent with the knowledge base", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       citations: [],
       needsHuman: true,
       warnings: ["UNKNOWN_CITATION"],
@@ -509,7 +512,7 @@ describe("support agent with the knowledge base", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["NO_RELEVANT_CONTEXT"],
     });
@@ -529,7 +532,10 @@ describe("support agent with the knowledge base", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
+      needsHuman: false,
+      warnings: [],
+    });
   });
 
   it("[RF12] keeps source ids unique across two searches in one AIMessage", async () => {
@@ -558,7 +564,7 @@ describe("support agent with the knowledge base", () => {
     });
 
     expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1", "S21"]);
-    const final = finalizeSupportAnswer(result);
+    const final = finalizeSupportAnswer(result, { canary: TEST_CANARY });
     expect(final.warnings).toEqual([]);
     expect(final.citations).toEqual([
       ZWROTY,
@@ -605,7 +611,7 @@ describe("support agent with the knowledge base", () => {
     };
 
     const first = await agent.invoke(userSays("Ile mam dni na zwrot?"), thread);
-    expect(finalizeSupportAnswer(first).citations).toEqual([ZWROTY]);
+    expect(finalizeSupportAnswer(first, { canary: TEST_CANARY }).citations).toEqual([ZWROTY]);
 
     const second = await agent.invoke(userSays("A dostawa?"), thread);
 
@@ -614,7 +620,7 @@ describe("support agent with the knowledge base", () => {
     );
     expect(turnTwoResult?.text).toContain('id="S21"');
     expect(turnTwoResult?.text).not.toContain('id="S1"');
-    const final = finalizeSupportAnswer(second);
+    const final = finalizeSupportAnswer(second, { canary: TEST_CANARY });
     expect(final.warnings).toEqual([]);
     expect(final.citations.map((c) => [c.id, c.sourceId])).toEqual([
       ["S1", "zwroty.md"],
@@ -647,6 +653,7 @@ describe("support agent with the knowledge base", () => {
         metrics: new RecordingMetrics(),
         usageLedger: new InMemoryUsageLedger(),
         clock: systemClock,
+        canary: TEST_CANARY,
       },
       "Ile mam dni na zwrot?",
       {
@@ -741,7 +748,10 @@ describe("support agent with request_refund behind HITL", () => {
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
     );
     expect(message?.text).toBe("REFUND_EXECUTED remaining=20000");
-    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
+      needsHuman: false,
+      warnings: [],
+    });
     expect((await audit.list("t1", "T-1001")).map((entry) => entry.type)).toEqual([
       "refund.executed",
     ]);
@@ -812,7 +822,7 @@ describe("support agent with request_refund behind HITL", () => {
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
     );
     expect(message?.text).toMatch(/\nREFUND_EXECUTED remaining=20000$/);
-    expect(finalizeSupportAnswer(result).warnings).toEqual([]);
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).warnings).toEqual([]);
     expect(await pending()).toEqual([]);
   });
 
@@ -844,7 +854,10 @@ describe("support agent with request_refund behind HITL", () => {
       }),
     ]);
     expect(await pending()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
+      needsHuman: false,
+      warnings: [],
+    });
 
     // A repeated resume finds nothing waiting (ustalenie 4) and runs neither the tool nor the model.
     await resume(approval.interruptId, { type: "approve" });
@@ -894,7 +907,7 @@ describe("support agent with request_refund behind HITL", () => {
     expect(result.__interrupt__).toBeUndefined();
     expect(await pending()).toEqual([]);
     expect(await refunds()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"],
     });
@@ -924,7 +937,7 @@ describe("support agent with request_refund behind HITL", () => {
     expect(rejected?.text).toBe(message);
     expect(rejected?.status).toBe("error");
     expect(await refunds()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["PENDING_REFUND_CLAIM"],
     });
@@ -942,7 +955,7 @@ describe("support agent with request_refund behind HITL", () => {
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
     );
     expect(message?.text).toBe("REFUND_REJECTED reason=TICKET_NOT_REFUNDABLE");
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["UNBACKED_REFUND_CLAIM"],
     });
@@ -992,7 +1005,9 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe(
+      "Odpowiedź zapasowa",
+    );
     expect([primary.callCount, fallback.callCount]).toEqual([3, 1]);
   });
 
@@ -1013,7 +1028,9 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe(
+      "Odpowiedź zapasowa",
+    );
     expect([primary.callCount, fallback.callCount]).toEqual([1, 1]);
   });
 
@@ -1080,7 +1097,7 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe("Po ponowieniu");
     expect(tooMany.retryAfterMs).toBe(FAST_RETRY.initialDelayMs);
     expect(performance.now() - started).toBeLessThan(5_000);
   });
@@ -1102,7 +1119,7 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe("Po ponowieniu");
     expect(primary.callCount).toBe(2);
   });
 });
@@ -1182,7 +1199,7 @@ describe("support agent with the model circuit breaker", () => {
 
     const result = await run();
 
-    expect(finalizeSupportAnswer(result).answer).toBe("trzecia");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe("trzecia");
     expect([primary.callCount, fallback.callCount]).toEqual([6, 3]);
     expect(circuit.state(fallback)).toBe("closed");
   });
@@ -1222,13 +1239,13 @@ describe("support agent with the model circuit breaker", () => {
 
     const probe = await run();
 
-    expect(finalizeSupportAnswer(probe).answer).toBe("Dostawca wrócił");
+    expect(finalizeSupportAnswer(probe, { canary: TEST_CANARY }).answer).toBe("Dostawca wrócił");
     expect(circuit.state(primary)).toBe("closed");
     expect(transitions.map((event) => event.to)).toEqual(["open", "half_open", "closed"]);
 
     const next = await run();
 
-    expect(finalizeSupportAnswer(next).answer).toBe("Kolejna odpowiedź");
+    expect(finalizeSupportAnswer(next, { canary: TEST_CANARY }).answer).toBe("Kolejna odpowiedź");
     expect(primary.callCount).toBe(8);
   });
 
@@ -1581,10 +1598,10 @@ describe("support agent with PII redaction", () => {
       recursionLimit: testEnv().RECURSION_LIMIT,
     });
 
-    expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual([
-      "T-1001 jest otwarty",
-      4,
-    ]);
+    expect([
+      finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer,
+      model.callCount,
+    ]).toEqual(["T-1001 jest otwarty", 4]);
   });
 
   it("keeps the sources of a knowledge base result with an e-mail, so its citation stays valid", async () => {
@@ -1612,7 +1629,7 @@ describe("support agent with PII redaction", () => {
     expect(allTextOfCall(model, 1)).not.toContain("zwroty@example.com");
     expect(allTextOfCall(model, 1)).toContain("Pytania: [REDACTED_EMAIL]");
     expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1"]);
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "Masz 14 dni [S1].",
       citations: [ZWROTY],
       needsHuman: false,
@@ -1641,7 +1658,7 @@ describe("support agent with PII redaction", () => {
     expect(rejected?.text).toBe("Odrzucone, napisz do [REDACTED_EMAIL]");
     expect(rejected?.status).toBe("error");
     expect(await refunds()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["PENDING_REFUND_CLAIM"],
     });
@@ -1745,7 +1762,7 @@ describe("support agent with the run token budget", () => {
 
     const result = await agent.invoke(userSays("Status T-1001?"), config);
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: RUN_BUDGET_ANSWER_TEXT,
       citations: [],
       needsHuman: true,
@@ -1772,7 +1789,7 @@ describe("support agent with the run token budget", () => {
 
     const second = await agent.invoke(userSays("A teraz?"), config);
 
-    expect(finalizeSupportAnswer(second)).toEqual({
+    expect(finalizeSupportAnswer(second, { canary: TEST_CANARY })).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: false,
@@ -1787,7 +1804,7 @@ describe("support agent with the run token budget", () => {
 
     const result = await agent.invoke(userSays("Status T-1001?"), config);
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       answer: THREAD_TOO_LONG_ANSWER_TEXT,
       needsHuman: true,
       warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
@@ -1813,7 +1830,7 @@ describe("support agent with the run token budget", () => {
     expect(await refunds()).toEqual([
       expect.objectContaining({ amountMinor: 25000, approvedBy: "human" }),
     ]);
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT,
       citations: [],
       needsHuman: true,

@@ -22,6 +22,7 @@ export const METRIC_NAMES = [
   "agent_answers_total",
   "circuit_breaker_transitions_total",
   "budget_exceeded_total",
+  "prompt_leak_total",
 ] as const;
 
 type MetricName = (typeof METRIC_NAMES)[number];
@@ -46,6 +47,7 @@ export class PrometheusMetrics implements Metrics {
   readonly #answers: Counter<"agent" | "needs_human">;
   readonly #circuitTransitions: Counter<"label" | "to">;
   readonly #budgetExceeded: Counter<"scope">;
+  readonly #promptLeak: Counter<"agent">;
 
   constructor() {
     collectDefaultMetrics({ register: this.#registry });
@@ -121,6 +123,11 @@ export class PrometheusMetrics implements Metrics {
       "Times a token budget stopped work, by scope (one run or a tenant's day)",
       ["scope"],
     );
+    this.#promptLeak = counter(
+      "prompt_leak_total",
+      "Answers that contained the prompt canary and were replaced, by agent",
+      ["agent"],
+    );
   }
 
   record(event: MetricEvent): void {
@@ -168,6 +175,9 @@ export class PrometheusMetrics implements Metrics {
         return;
       case "budget_exceeded":
         this.#budgetExceeded.inc({ scope: event.scope });
+        return;
+      case "prompt_leak":
+        this.#promptLeak.inc({ agent: event.agent });
         return;
     }
   }

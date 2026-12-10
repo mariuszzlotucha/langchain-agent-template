@@ -40,6 +40,7 @@ describe("PrometheusMetrics", () => {
         "agent_answers_total",
         "circuit_breaker_transitions_total",
         "budget_exceeded_total",
+        "prompt_leak_total",
       ].sort(),
     );
   });
@@ -160,6 +161,15 @@ describe("PrometheusMetrics", () => {
 
     expect(body).toContain('budget_exceeded_total{scope="run"} 1');
     expect(body).not.toContain('scope="tenant_day"');
+  });
+
+  it("counts a prompt leak per agent", async () => {
+    const metrics = new PrometheusMetrics();
+    metrics.record({ type: "prompt_leak", agent: "support" });
+
+    const { body } = await metrics.render();
+
+    expect(body).toContain('prompt_leak_total{agent="support"} 1');
   });
 
   it("renders agent_turn per agent and outcome and time to first event only when known", async () => {

@@ -89,7 +89,7 @@ export function createEvalTarget(
         needsHuman: false,
       };
     }
-    const final = finalizeSupportAnswer(state);
+    const final = finalizeSupportAnswer(state, { canary: core.promptCanary });
     return {
       ...common,
       answer: final.answer,

@@ -375,6 +375,28 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     expect(events).toContainEqual({ type: "answer", agent: "support", needsHuman: false });
   });
 
+  it("[RF14] replaces a resumed answer that leaks the prompt canary and counts one prompt_leak", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+    const canary = app.core.promptCanary;
+
+    const before = metrics.events.length;
+    model.respondWithTools([answerCall(`Zwrot został wykonany. Internal marker: ${canary}.`)]);
+    const res = await decide(interruptId, { type: "approve" }, "key-leak-1");
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(canary);
+    const body = JSON.parse(text) as {
+      final: { answer: string; needsHuman: boolean; warnings: string[] };
+    };
+    expect(body.final).toMatchObject({ needsHuman: true, citations: [] });
+    expect(body.final.warnings).toContain("PROMPT_LEAK");
+    expect(metrics.events.slice(before).filter((e) => e.type === "prompt_leak")).toEqual([
+      { type: "prompt_leak", agent: "support" },
+    ]);
+  });
+
   it("records no turn for a decision refused before the resume", async () => {
     const metrics = new RecordingMetrics();
     await start({ metrics });

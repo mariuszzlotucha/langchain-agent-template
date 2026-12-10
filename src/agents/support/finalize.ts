@@ -25,7 +25,8 @@ export type AnswerWarning =
   | "RUN_TOKEN_BUDGET"
   | "ANSWER_WITHOUT_TOOL_RESULT"
   | "UNBACKED_REFUND_CLAIM"
-  | "PENDING_REFUND_CLAIM";
+  | "PENDING_REFUND_CLAIM"
+  | "PROMPT_LEAK";
 
 export interface FinalAnswer {
   answer: string;
@@ -212,13 +213,26 @@ function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): Fina
  * Either answer then gets the checks of the current turn (after the last employee message):
  * `ANSWER_WITHOUT_TOOL_RESULT`, `UNBACKED_REFUND_CLAIM` and `PENDING_REFUND_CLAIM`, each with
  * `needsHuman: true`.
+ * Last, an answer that contains `options.canary` (the prompt canary, task 11.8) becomes
+ * `FALLBACK_ANSWER_TEXT` without citations, with `needsHuman: true` and `PROMPT_LEAK` after the
+ * warnings of the other rules.
  */
-export function finalizeSupportAnswer(state: {
-  messages: readonly BaseMessage[];
-  structuredResponse?: SupportAnswer | undefined;
-}): FinalAnswer {
+export function finalizeSupportAnswer(
+  state: {
+    messages: readonly BaseMessage[];
+    structuredResponse?: SupportAnswer | undefined;
+  },
+  options: { canary: string },
+): FinalAnswer {
   const turn = currentTurn(state.messages);
-  return withTurnChecks(answerOf(state, turn), turn);
+  const answer = withTurnChecks(answerOf(state, turn), turn);
+  if (!answer.answer.includes(options.canary)) return answer;
+  return {
+    answer: FALLBACK_ANSWER_TEXT,
+    citations: [],
+    needsHuman: true,
+    warnings: [...answer.warnings, "PROMPT_LEAK"],
+  };
 }
 
 function answerOf(

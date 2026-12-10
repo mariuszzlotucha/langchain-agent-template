@@ -25,7 +25,7 @@ export class ChatService {
    * `timeToFirstEventMs: null`; an answer also records `structured_output` and `answer`.
    */
   async reply(message: string, identity: Identity, requestId: string): Promise<ChatResponse> {
-    const { env, logger, supportAgent, tracing, usage, ports } = this.core;
+    const { env, logger, supportAgent, tracing, usage, ports, promptCanary } = this.core;
     const started = performance.now();
     let result: SupportTurn | undefined;
     let turnOutcome: TurnOutcome = "error";
@@ -42,6 +42,7 @@ export class ChatService {
           metrics: ports.metrics,
           usageLedger: ports.usageLedger,
           clock: ports.clock,
+          canary: promptCanary,
         },
         message,
         {
