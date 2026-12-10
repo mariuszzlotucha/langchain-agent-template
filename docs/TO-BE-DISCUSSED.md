@@ -49,6 +49,7 @@ Pozycje odrzucone są w `docs/REJECTED.md`.
 | T29 | Klasa ryzyka AI Act i umowa powierzenia z dostawcą modelu | Nota o klasie (ograniczone ryzyko) i tabela podmiotów przetwarzających w `docs/DANE-I-RETENCJA.md`; OpenRouter tylko bez zbierania danych | Przed pierwszym wdrożeniem z danymi klientów | Dział prawny |
 | T30 | Limit żądań na tenanta albo globalny przy wycieku klucza API | Drugi licznik na tenanta (`RATE_LIMIT_TENANT_PER_MINUTE`) w tym samym guardzie; limit na klucz dopiero z wieloma kluczami | Przed wdrożeniem z więcej niż jednym klientem API albo po pierwszym alercie kosztu | Zespół |
 | T31 | Licencja repozytorium a warunki CodeQL | Zostać bez licencji i używać CodeQL zgodnie z dokumentacją GitHuba, do czasu decyzji o licencji szablonu | Przy decyzji o licencji szablonu albo przed użyciem szablonu w prywatnym repozytorium | Właściciel repozytorium |
+| T32 | Czas pełnej listy w checku `mutation` | Rozstrzygnięte 2026-12-10: opcja 1, `timeout-minutes: 195`; podział na równoległe joby dopiero po pomiarze kosztu | Gdy PR z pełną listą (config, lockfile, Dependabot) zaczną blokować pracę | Właściciel repozytorium |
 
 Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest rozstrzygnięte, a zadanie 11.17 musi dodać audyt `expired` przy usuwaniu rozmów, bo usuwanie kasuje też czekające zatwierdzenia. T3, T6, T12 oraz techniczne części T7 i T11 są już w planie (tabela na końcu). T14 można zatwierdzić od razu. Pozostałe punkty czekają na pomiar albo na zdarzenie z kolumny „Kiedy zdecydować”.
 
@@ -662,6 +663,26 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 
 ---
 
+## T32. Czas pełnej listy w checku `mutation`
+
+- **Pytanie:** jak długo może trwać job `mutation`, gdy mutuje całą listę kluczowych modułów, i czy dzielić go na równoległe joby?
+- **Kontekst:**
+  - źródło: zmiana `mutation-testing` (S-32), sprawdzenie ręczne 2.4 i ustalenie F2 z `context/changes/mutation-testing/reviews/impl-review.md`;
+  - po F2 cała lista biegnie w każdym PR, który zmienia `mutation-baseline.json`, config Strykera lub Vitest, `mutation-modules.txt`, `scripts/mutation-modules.mjs`, `package-lock.json` albo `.github/workflows/mutation.yml`. Dotyczy to też cotygodniowych PR Dependabota z lockfile;
+  - pomiar w CI (run `48545009317`, PR #65): po 58 min job miał 781 z 1361 mutantów (46%) i przerwał go limit 60 min. Pełna lista na `ubuntu-latest` trwa więc około 2 h 10 min. Lokalnie, na 8 rdzeniach: 67 min;
+  - GitHub pozwala na najwyżej 360 min na job na runnerze hostowanym. Repozytorium jest publiczne, więc minuty Actions są bezpłatne.
+- **Opcje:**
+  1. Jeden job z `timeout-minutes: 195` (czas × 1,5, reguła z planu). PR z pełną listą czeka około 2 h.
+  2. To samo, ale `package-lock.json` nie wymusza pełnej listy. PR Dependabota nie czekają, ale podbicie Strykera albo Vitest w lockfile przechodzi bez mutacji.
+  3. Macierz kilku jobów (np. 4 części listy po ~35 min) i job zbierający wynik. Szybciej, ale zmienia projekt workflow, jego testy i nazwę wymaganego checku.
+- **Rekomendacja:**
+  - **Wybór:** opcja 1 (decyzja właściciela z 2026-12-10).
+  - **Dlaczego:** najprostsza i zgodna z regułą z planu. PR z pełną listą są rzadkie (config, lockfile), a minuty Actions w publicznym repozytorium nic nie kosztują. Opcja 3 wymaga nowego projektu checku, zanim wiadomo, czy czas przeszkadza.
+  - **Zmiana w planie:** brak zadania. `timeout-minutes: 195` w `.github/workflows/mutation.yml` w zmianie `mutation-testing`.
+  - **Wrócić, gdy:** PR z pełną listą zaczną blokować pracę (np. czekające PR Dependabota), lista modułów urośnie tak, że przebieg zbliży się do 195 min, albo repozytorium stanie się prywatne i minuty zaczną kosztować.
+
+---
+
 ## Zmiany w planie po przyjęciu rekomendacji
 
 | Punkt | Zadania | Zmiana | Status |
@@ -689,5 +710,6 @@ Kolejność: najpierw T5 i część prawna T7, bo blokują wdrożenie. T23 jest 
 | T29 | 11.17, 11.20 | Sekcje „Podmioty przetwarzające” i „Klasa ryzyka AI Act” w `docs/DANE-I-RETENCJA.md`; ustawienia prywatności OpenRoutera w runbooku | Czeka na dział prawny |
 | T30 | 10.4 | `RATE_LIMIT_TENANT_PER_MINUTE` i drugi `hit` na tenanta w `RateLimitGuard`; test dwóch użytkowników jednego tenanta w `tests/unit/api/rate-limit.test.ts` | Czeka na decyzję |
 | T31 | brak (S-30 jest poza `docs/plan-implementacji/`) | Przy opcji 2: plik `LICENSE` i pole `license` w `package.json`. Przy opcji 3: inne narzędzie w jobie `sast` (`.github/workflows/security.yml`) i bramka dopasowana do jego pliku SARIF | Czeka na decyzję. Opcja 1 to stan po zmianie `security-scans-in-ci` |
+| T32 | brak (S-32 jest poza `docs/plan-implementacji/`) | `timeout-minutes: 195` na jobie `mutation` w `.github/workflows/mutation.yml` | Zrealizowane (2026-12-10) w zmianie `mutation-testing`: opcja 1 |
 
 Pozostałe rekomendacje nie zmieniają planu albo czekają na pomiar.

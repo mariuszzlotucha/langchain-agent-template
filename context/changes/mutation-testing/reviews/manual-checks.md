@@ -38,3 +38,18 @@ Wynik: zgodny z planem. 4 mutanty Survived, `--check` kończy się kodem 1 dla t
 ## 3.2 i 3.3 przeniesione na po merge'u
 
 Decyzja właściciela z 2026-12-10, po F2 z przeglądu. Próbne PR z gałęzi od `mutation-testing` mają w diffie do `main` cały config (`mutation-baseline.json`, `stryker.config.mjs`, `mutation.yml`), więc każdy mutowałby całą listę. PR z samym `.md` nie dostałby statusu `skipped`. 3.2 i 3.3 robimy po merge'u PR #65, z gałęzi od `main`, razem z 3.4.
+
+## 2.4 Pełna lista w CI i `timeout-minutes`
+
+Po F2 PR #65 zmienia config (`mutation-baseline.json`, `stryker.config.mjs`, `mutation.yml`), więc job `mutation` mutuje całą listę zamiast mieć status `skipped`. To jest pełny przebieg, którego wymaga 2.4.
+
+Przebieg 1, run `48545009317` (commit `4bb0f8d`, limit 60 min):
+
+```text
+changes   success  12:23:30 → 12:23:35
+mutation  cancelled 12:23:38 → 13:23:54
+13:23:47 Mutation testing 46% (elapsed: ~58m, remaining: ~1h 8m) 781/1361 tested (88 survived, 9 timed out)
+13:23:51 ##[error]The operation was canceled.
+```
+
+Ekstrapolacja: ~2 h 10 min (≈130 min) na pełną listę na `ubuntu-latest`. 130 × 1,5 = 195, więc `timeout-minutes: 195` (decyzja właściciela, `docs/TO-BE-DISCUSSED.md`, T32). Wynik pełnego przebiegu z nowym limitem: niżej.
