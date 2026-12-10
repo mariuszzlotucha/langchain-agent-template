@@ -13,3 +13,11 @@ export function secondsUntilNextUtcDay(date: Date): number {
   const dayStart = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
   return Math.ceil((dayStart + DAY_MS - date.getTime()) / 1000);
 }
+
+/** Próba checku mutation (zmiana mutation-testing, krok 3.2): nieprzetestowana gałąź. Nie do merge'u. */
+export function isLateInUtcDay(date: Date, hours = 22): boolean {
+  if (date.getUTCHours() >= hours) {
+    return secondsUntilNextUtcDay(date) <= (24 - hours) * 3600;
+  }
+  return false;
+}
