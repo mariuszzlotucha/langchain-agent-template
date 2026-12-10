@@ -11,11 +11,10 @@ import {
   owaspStatusErrors,
   quotedTestNames,
   repoFileReader,
+  THREAT_MODEL_DOC,
   uncitedCoveredRows,
   unknownBoldReferences,
 } from "../../support/threat-model-doc.js";
-
-const DOC = "docs/THREAT-MODEL.md";
 
 /** In-memory reader: a path absent from the map is a missing file. */
 const mapReader =
@@ -24,7 +23,7 @@ const mapReader =
     files[path];
 
 describe("docs/THREAT-MODEL.md", () => {
-  const doc = readFileSync(join(REPO_ROOT, DOC), "utf8");
+  const doc = readFileSync(join(REPO_ROOT, THREAT_MODEL_DOC), "utf8");
   const read = repoFileReader(REPO_ROOT);
 
   it("every path in backticks exists", () => {
@@ -202,6 +201,52 @@ describe("OWASP map checks", () => {
     expect(errors[0]).toContain("LLM03");
     expect(errors[0]).toContain("**Zwrot zły**");
   });
+
+  it("reports a map row without a bold reference", () => {
+    const rows = complete.map((row) =>
+      row.replace("| LLM08 Ryzyko | pokryte | **Zwrot**", "| LLM08 Ryzyko | pokryte | zwrot"),
+    );
+    expect(unknownBoldReferences(sampleDoc(rows))).toEqual([
+      "docs/THREAT-MODEL.md:21: LLM08: no bold threat or boundary in the safeguard column",
+    ]);
+  });
+
+  it("reports a row whose cells a pipe has shifted, and reads a row without the closing pipe", () => {
+    const rows = complete.map((row) =>
+      row.startsWith("| LLM02")
+        ? row.replace("**Zwrot**", "**Zwrot** `a|b`")
+        : row.startsWith("| LLM03")
+          ? row.replace(/ \|$/, "")
+          : row,
+    );
+    const doc = sampleDoc(rows);
+    expect(owaspRowErrors(doc)).toEqual([
+      'docs/THREAT-MODEL.md:15: LLM02: 6 cells, expected 5 (a "|" inside a cell?)',
+    ]);
+    expect(missingGapPlaces(doc, placesReader)).toEqual([]);
+  });
+
+  it("reports a covered row that cites only an integration test", () => {
+    const rows = complete.map((row) =>
+      row.startsWith("| LLM06")
+        ? row.replace("tests/a.test.ts", "tests/integration/a.test.ts")
+        : row,
+    );
+    const errors = uncitedCoveredRows(sampleDoc(rows));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("LLM06");
+    expect(errors[0]).toContain("npm test");
+  });
+
+  it("checks the gap column of the threat table, and not numbers like 1.11.2", () => {
+    const doc = sampleDoc(complete).replace(
+      "| Zwrot | x | x | x | — |",
+      "| Zwrot | x | x | x | Wersja 1.11.2, T-1001, RF14. Decyzja: T999. |",
+    );
+    expect(missingGapPlaces(doc, placesReader)).toEqual([
+      'docs/THREAT-MODEL.md:9: threat „Zwrot”: T999 has no "## T999." in docs/TO-BE-DISCUSSED.md',
+    ]);
+  });
 });
 
 describe("threat model checks", () => {
@@ -234,6 +279,28 @@ describe("threat model checks", () => {
     expect(errors[0]).toContain("tests/x.test.ts");
   });
 
+  it("reports a name that is only the prefix of a longer test name", () => {
+    const doc = "test „pins every action” w `tests/x.test.ts`.";
+    const source = 'it("pins every action to a full commit SHA")';
+    expect(missingTestNames(doc, mapReader({ "tests/x.test.ts": source }))).toEqual([
+      "docs/THREAT-MODEL.md:1: test „pins every action” is not in tests/x.test.ts",
+    ]);
+  });
+
+  it("accepts a name after a test.each placeholder, and not after plain text", () => {
+    const doc = "testy „keeps t1” i „gone” w `tests/x.test.ts`.";
+    const source = 'it.each(rows)("%s: keeps t1"); it("not gone")';
+    expect(missingTestNames(doc, mapReader({ "tests/x.test.ts": source }))).toEqual([
+      "docs/THREAT-MODEL.md:1: test „gone” is not in tests/x.test.ts",
+    ]);
+  });
+
+  it("accepts a name in single quotes, backticks and a test.each row", () => {
+    const doc = "testy „a”, „b” i „c” w `tests/x.test.ts`.";
+    const source = 'it(\'a\'); it(`b`); test.each([["c", 1]])("%s")';
+    expect(missingTestNames(doc, mapReader({ "tests/x.test.ts": source }))).toEqual([]);
+  });
+
   it("accepts a name that is in its test file", () => {
     const doc = "test „exists” w `tests/x.test.ts`.";
     expect(missingTestNames(doc, mapReader({ "tests/x.test.ts": 'it("exists")' }))).toEqual([]);
@@ -244,6 +311,13 @@ describe("threat model checks", () => {
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("„A”");
     expect(errors[0]).toContain("tests/gone.test.ts");
+  });
+
+  it("checks a path with a line suffix or an anchor without the suffix", () => {
+    const doc = "`src/gone.ts:12`, `src/a.ts:3`, `src/a.ts#L3`";
+    expect(missingPaths(doc, mapReader({ "src/a.ts": "" }))).toEqual([
+      "docs/THREAT-MODEL.md:1: path src/gone.ts does not exist",
+    ]);
   });
 
   it("reports every missing path with its line, and only paths under known roots", () => {
