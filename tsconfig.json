@@ -20,5 +20,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "evals", "scripts", "vitest.config.ts"]
+  "include": ["src", "tests", "evals", "scripts", "vitest.config.ts", "vitest.stryker.config.ts"]
 }

@@ -13,3 +13,7 @@ tools/code-reviewer/evals/results/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# StrykerJS (npm run test:mutation)
+reports/
+.stryker-tmp/

@@ -401,10 +401,10 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Automated
 
-- [ ] 1.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
-- [ ] 1.2 Test listy przechodzi: `npx vitest run --project unit tests/unit/scripts/mutation-modules.test.ts`
-- [ ] 1.3 Mutacja jednego pliku kończy się kodem 0 i raportem: `npm run test:mutation -- --mutate src/domain/usage-day.ts` tworzy `reports/mutation/mutation.json`
-- [ ] 1.4 Pełny przebieg `npm run test:mutation` kończy się kodem 0 przy ustawionym `break`, a `--check` na jego raporcie kończy się kodem 0
+- [x] 1.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
+- [x] 1.2 Test listy przechodzi: `npx vitest run --project unit tests/unit/scripts/mutation-modules.test.ts`
+- [x] 1.3 Mutacja jednego pliku kończy się kodem 0 i raportem: `npm run test:mutation -- --mutate src/domain/usage-day.ts` tworzy `reports/mutation/mutation.json`
+- [x] 1.4 Pełny przebieg `npm run test:mutation` kończy się kodem 0 przy ustawionym `break`, a `--check` na jego raporcie kończy się kodem 0
 
 #### Manual
 

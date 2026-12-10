@@ -1,0 +1,36 @@
+# Kluczowe moduły mutowane przez Strykera (npm run test:mutation) i check `mutation` w PR.
+# Jedna ścieżka względem korzenia repo w wierszu. Wiersz z `/` na końcu to katalog z plikami *.ts
+# na dowolnej głębokości. Pliki *.test.ts nigdy nie pasują. Reguły: scripts/mutation-modules.mjs.
+# Nowy plik na liście dostaje wpis w mutation-baseline.json w tym samym PR.
+
+# Domena
+src/domain/
+
+# Zatwierdzenia
+src/config/refund-policy.ts
+src/workflows/refund.workflow.ts
+src/agents/support/approval-ttl.ts
+src/agents/support/approval-policy.ts
+src/agents/support/approvals.ts
+src/agents/support/approval-description.ts
+src/agents/support/refund-approval.ts
+src/tools/request-refund.tool.ts
+src/api/conversations/approvals.service.ts
+
+# Metryki i zużycie
+src/adapters/prometheus-metrics.ts
+src/api/metrics/metrics.controller.ts
+src/api/common/metrics/
+src/observability/run-usage.ts
+src/observability/model-usage.ts
+src/observability/model-prices.ts
+src/observability/token-estimate.ts
+src/agents/support/turn-usage.ts
+src/agents/support/turn-stats.ts
+
+# Budżety
+src/middleware/run-token-budget.ts
+src/middleware/run-limit-reset.ts
+src/api/common/budget/
+src/tools/context-budget.ts
+src/adapters/in-memory-usage-ledger.ts
