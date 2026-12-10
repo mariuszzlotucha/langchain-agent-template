@@ -304,9 +304,9 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Automated
 
-- [x] 1.1 Test parsera najpierw FAIL, potem PASS
-- [x] 1.2 Testy na próbkach z błędem sprawdzają komunikat z nazwą i plikiem
-- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Test parsera najpierw FAIL, potem PASS — d957f8f
+- [x] 1.2 Testy na próbkach z błędem sprawdzają komunikat z nazwą i plikiem — d957f8f
+- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test` — d957f8f
 
 #### Manual
 
@@ -316,11 +316,11 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Automated
 
-- [ ] 2.1 Zadanie 11.29 istnieje raz w etapie 11
-- [ ] 2.2 T33 ma sekcję i dwa wiersze tabel
-- [ ] 2.3 R64–R66 są w `docs/REJECTED.md`
-- [ ] 2.4 Źródło OWASP jest w `docs/ZRODLA.md`
-- [ ] 2.5 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 2.1 Zadanie 11.29 istnieje raz w etapie 11
+- [x] 2.2 T33 ma sekcję i dwa wiersze tabel
+- [x] 2.3 R64–R66 są w `docs/REJECTED.md`
+- [x] 2.4 Źródło OWASP jest w `docs/ZRODLA.md`
+- [x] 2.5 Bramka: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 

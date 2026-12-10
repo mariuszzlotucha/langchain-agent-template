@@ -170,6 +170,7 @@ Nowe migracje: `004_index_versions` (11.4), `005_lexical_search` (11.6), `006_kb
 | 11.26 | Pakiet decyzji przy zatwierdzeniu i eval zgodności odpowiedzi ze skutkiem | 5.3, 7.5, 11.15, 11.19, 11.22, 11.23 |
 | 11.27 | Limit czasu SQL, uzasadnienie sędziego przed werdyktem, bezpieczne logi błędów, ścisły TypeScript, cache w obrazie | 0.1, 4.1, 7.1, 8.1, 10.9, 11.10, 11.15 |
 | 11.28 | Agent-recenzent PR i wymagany check `ai-review` (osobny pakiet `tools/code-reviewer/` na AI SDK 7) | — (job `check` w `ci.yml`, `dependabot.yml`) |
+| 11.29 | Luki z mapy OWASP LLM Top 10 | 3.2, 5.2, 10.6, 11.21 |
 
 Po etapie 11 działa:
 - `/metrics`, dashboard w Grafanie i alerty w Prometheusie;
@@ -2091,3 +2092,65 @@ Zasady:
 - [ ] **Step 7:** Właściciel ustawia ruleset `main` z wymaganymi `check` i `ai-review`.
 
 Commity: jeden na fazę zmiany, w formacie Conventional Commits ze scope `zadanie-11-28-ai-review`: `feat` pakiet (p1), `ci` wymagany check (p2), `test` evale (p3), `docs` dokumentacja (p4).
+
+## Zadanie 11.29: Luki z mapy OWASP LLM Top 10
+
+Źródło: mapa „OWASP LLM Top 10 (2025)” w `docs/THREAT-MODEL.md`, zmiana `llm-threat-model` (S-31). Zadanie zbiera luki z mapy, które nie wymagają decyzji. Pięć części nie zależy od siebie ani od innych zadań etapu 11. Strumień zdarzeń `token` przed walidacją odpowiedzi czeka na decyzję w T33. Czego nie robimy: `docs/REJECTED.md`, R64–R66.
+
+**Files:**
+- Create (testy): `tests/unit/config/package-pins.test.ts`, `tools/code-reviewer/tests/action-pins.test.ts`, `tests/unit/agents/support-tools-policy.test.ts`
+- Modify: `src/retrieval/citations.ts`, `README.md` (sekcja 1.4, akapit o strumieniu rozmowy)
+- Modify: `src/ingestion/ingest.ts`, `scripts/ingest.ts`, `src/ports/audit-log.ts` (komentarz z nowym typem zdarzenia)
+- Modify (testy): `tests/unit/retrieval/citations.test.ts`, `tests/unit/ingestion/ingest.test.ts`
+
+**Interfaces:**
+- Consumes: `APPROVAL_POLICY` (`src/agents/support/approval-policy.ts`), `createSupportTools` (`src/agents/support/support.tools.ts`), `TOOL_NAMES` (`src/tools/tool-names.ts`), `SUPPORT_ANSWER_TOOL` (`src/agents/support/support.schema.ts`), `loadSteps` (`tools/code-reviewer/tests/helpers/workflow-steps.ts`, zadanie 11.28), `AuditLog`, `PgAuditLog`, `InMemoryAuditLog`, `Clock`, `hmacId` (1.2), `ingestDocuments` (3.2).
+- Produces i zmienia:
+
+```ts
+// tests/unit/config/package-pins.test.ts
+const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+// tools/code-reviewer/tests/action-pins.test.ts — a local path "./…" or a full commit SHA
+const PINNED_ACTION = /^[\w.-]+\/[\w.-]+(?:\/[\w./-]+)?@[0-9a-f]{40}$/;
+
+// src/retrieval/citations.ts
+function safeSourceUrl(url: string | undefined): string | undefined;
+// `new URL(url)` with protocol "http:" or "https:" → url; anything else or a parse error → undefined
+// sourcesById keeps the source and drops only its url; SourceRefSchema keeps `url: z.string().optional()`
+
+// src/ingestion/ingest.ts
+interface IngestReport {
+  // fields from 3.2 unchanged, plus:
+  sourcesAdded: number;   // sources without any chunk in the index before this run
+  sourcesChanged: number; // sources that had chunks and got at least one inserted or deleted chunk
+}
+function ingestDocuments(
+  deps: { vectorIndex: VectorIndex; embeddings: EmbeddingsInterface; auditLog: AuditLog; clock: Clock },
+  input: { tenantId: string; documents: readonly SourceDocument[]; indexVersion: string; actorUserIdHash: string },
+): Promise<IngestReport>;
+// after deleteMissingSources, one entry:
+// { type: "ingestion.completed", tenantId, actorUserIdHash, subjectId: indexVersion,
+//   details: { indexVersion, sourcesAdded, sourcesChanged, sourcesDeleted, chunksInserted, chunksDeleted }, at: clock.now() }
+// scripts/ingest.ts: required `--actor <id>`, actorUserIdHash = hmacId(actor, env.REDACTION_HMAC_SECRET), PgAuditLog(pool), systemClock
+```
+
+Zasady:
+- **LLM03, wersje.** Test czyta `package.json` i sprawdza każdą wartość w `dependencies` i `devDependencies`. Pasuje tylko dokładna wersja (`EXACT_VERSION`). `^`, `~`, `*`, `latest`, `x` i zakresy dają FAIL. Komunikat wymienia wszystkie złe pakiety naraz. Pakiet `tools/code-reviewer/` ma własny `package.json` i tu go nie sprawdzamy.
+- **LLM03, akcje.** Test bierze kroki z `loadSteps` dla każdego pliku `.github/workflows/*.yml` i `.github/actions/*/action.yml` (lista z `readdirSync`, nie wpisana na sztywno). Każde `uses:` to ścieżka lokalna `./…` albo `PINNED_ACTION`. Tag (`@v7`) albo gałąź (`@main`) dają FAIL. `uses:` na poziomie joba (workflow wielokrotnego użytku) sprawdzamy tak samo, choć dziś żaden workflow go nie ma. Test jest w `tools/code-reviewer/`, więc zmiana uruchamia `npm run review:check`. Testy SHA w `tools/code-reviewer/tests/security-workflow.test.ts` i `mutation-workflow.test.ts` zostają.
+- **LLM06, lista narzędzi.** Test buduje narzędzia przez `createSupportTools` z `refund` i bez niego. Z `refund` nazwy to dokładnie `search_knowledge_base`, `get_ticket`, `request_refund`, bez `refund` to dwie pierwsze. Narzędzie structured output `support_answer` (`SUPPORT_ANSWER_TOOL`) dodaje `createAgent`, a nie `createSupportTools`, więc test wymienia je osobno jako wyjątek bez wpisu w polityce. Test ma stałą listę narzędzi zapisu (`request_refund`) i sprawdza, że każde ma wpis w `APPROVAL_POLICY`, a polityka nie ma wpisu dla narzędzia spoza listy. Nowe narzędzie bez zmiany testu albo narzędzie zapisu bez wpisu w polityce daje FAIL.
+- **LLM05, adres źródła.** Nie dawać `z.url()` w `SourceRefSchema`: `sourcesById` parsuje cały artefakt (`ArtifactSchema.safeParse`), więc jeden zły adres usunąłby wszystkie źródła tury i cytaty do nich dostałyby `UNKNOWN_CITATION`. `safeSourceUrl` działa po parsowaniu, na jednym źródle.
+- **LLM05, kontrakt klienta.** Akapit w README, sekcja 1.4, przy opisie strumienia rozmowy: `answer` w `final` i tekst zdarzeń `token` to niezaufany tekst modelu. Klient pokazuje go jako zwykły tekst albo Markdown bez surowego HTML. `url` źródła ma tylko `http` albo `https`. Tekst `token` klient zastępuje treścią `final` (T33, opcja 1).
+- **LLM04, audyt ingestion.** Zdarzenie mówi, kto i co wgrał do bazy wiedzy. W `details` są tylko liczby i wersja indeksu, bez treści dokumentów i bez nazw plików. Zapis audytu jest po ostatniej zmianie indeksu, więc bieg przerwany błędem nie zostawia wpisu. Komentarz `AuditEntry.type` w `src/ports/audit-log.ts` wymienia `ingestion.completed`.
+- **Bez blokady równoległej ingestion.** Każda operacja `PgVectorIndex` ma własną transakcję (`withTransaction` w `src/adapters/pg-vector-index.ts`), więc `pg_advisory_xact_lock` nie objąłby całego biegu. Wyścig dwóch biegów to sprawa niezawodności, nie LLM04. Zostaje ryzykiem szczątkowym w `docs/THREAT-MODEL.md`, a komentarz `ingestDocuments` już mówi o jednym biegu naraz.
+
+- [ ] **Step 1: Napisz testy, które na razie nie przechodzą.**
+  - `package-pins`: test na prawdziwym `package.json` i test funkcji sprawdzającej na próbce `{ a: "1.2.3", b: "^1.2.3", c: "~1.0.0", d: "latest", e: "1.2.3-rc.1" }` → błędy dla `b`, `c`, `d`.
+  - `action-pins`: test na prawdziwych plikach i test na próbkach: `actions/checkout@v7` → błąd; `github/codeql-action/init@<40 hex>` → bez błędu; `./.github/actions/ai-reviewer` → bez błędu.
+  - `support-tools-policy`: lista z `refund` i bez niego; każde narzędzie zapisu ma wpis w `APPROVAL_POLICY`.
+  - `citations`: źródło z `url: "javascript:alert(1)"` → w `collectTurnSources` bez `url`, a cytat do niego przechodzi `validateCitations` bez ostrzeżenia; źródło z `https://example.com/a` zachowuje `url`; `url: "nie adres"` → bez `url`.
+  - `ingest`: bieg z `InMemoryAuditLog` i stałym zegarem zapisuje jedno zdarzenie `ingestion.completed` z liczbami równymi raportowi. Pierwszy bieg na fixturach: `sourcesAdded` = 2, `sourcesChanged` = 0. Drugi bieg bez zmian: oba 0 i drugie zdarzenie. Pusta lista dokumentów → błąd i brak zdarzenia.
+- [ ] **Step 2:** Run `npm test && npm run review:check` → FAIL tylko w `citations` i `ingest` (testy list i wersji przechodzą od razu na obecnym stanie; sprawdź, że padają po celowym zepsuciu wersji, SHA albo listy narzędzi, i cofnij zmianę).
+- [ ] **Step 3:** Zaimplementuj `safeSourceUrl`, pola raportu, zdarzenie audytu, `--actor` w `scripts/ingest.ts` i akapit w README.
+- [ ] **Step 4:** Run `npm run typecheck && npm run lint && npm test && npm run review:check` → PASS. `npm run test:integration` nie jest potrzebne: `PgAuditLog` i migracje się nie zmieniają.
+- [ ] **Step 5: Sprawdź ręcznie** (z bazą): `npm run db:setup`, potem `npm run ingest -- --dir tests/fixtures/kb --tenant t1 --actor ops` → raport JSON z `sourcesAdded` i `sourcesChanged`. `SELECT type, details FROM audit_events WHERE type = 'ingestion.completed'` → jeden wiersz z tymi samymi liczbami i `actor_id_hash` zamiast `ops`. Wynik do `plan.md` zmiany.
+- [ ] **Step 6: Commit** — `feat(security): luki z mapy OWASP LLM Top 10 (zadanie 11.29)`
