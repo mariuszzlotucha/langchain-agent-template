@@ -67,3 +67,49 @@ Done in 91 minutes and 49 seconds.
 Log `changes` wybrał całą listę, zgodnie z diffem (PR zmienia pliki-wyzwalacze), a krok porównania wyników bazowych przeszedł (na `main` nie ma jeszcze `mutation-baseline.json`). Podsumowanie joba zawiera tabelę `## Mutation score`. 92 × 1,5 = 138, więc `timeout-minutes: 140`.
 
 Wynik: zgodny z planem, z jedną różnicą. PR tej zmiany nie ma `mutation` w stanie `skipped`, bo po F2 zmiana configu wymusza pełną listę. Szkicowy PR dotykający całej listy nie był potrzebny: pełny przebieg zrobił sam PR #65. `sast` na PR #65: pass.
+
+## 3.2 Próbny PR z nieprzetestowaną zmianą: czerwony
+
+Po merge'u #65, gałąź `trial/mutation-red` od `main` (`e981736`), PR #66 (draft). Dodaje do `src/domain/usage-day.ts` funkcję `isLateInUtcDay` bez testów. Run `48617225403`:
+
+```text
+changes:  No value in mutation-baseline.json went down
+          Changed key modules: src/domain/usage-day.ts
+mutation: > stryker run --mutate src/domain/usage-day.ts
+          ERROR Final mutation score 31.58 under breaking threshold 55, setting exit code to 1 (failure).
+          Done in 1 minute and 29 seconds.
+          | `src/domain/usage-day.ts` | 22 | 6 | 0 | 0 | 13 | 31.58 | 100.00 | 95.00 | **below threshold** |
+check `mutation`: fail (2m8s)
+```
+
+Wynik: zgodny z planem. Check czerwony, podsumowanie pokazuje plik poniżej progu. PR zamknięty bez merge'a, gałąź usunięta.
+
+## 3.3 Próbny PR z samym `.md`: skipped
+
+Gałąź `trial/mutation-skip` od `main` (`e981736`), PR #67 (draft). Zmienia tylko komentarz w `docs/TO-BE-DISCUSSED.md`. Run `48617259416`:
+
+```text
+changes:  No value in mutation-baseline.json went down
+          Changed key modules: none
+check `mutation`: skipping
+```
+
+Wynik: zgodny z planem. PR zamknięty bez merge'a, gałąź usunięta.
+
+## 3.4 Ruleset `main` wymaga `mutation`
+
+Za potwierdzeniem właściciela z 2026-12-10. Dopisano `mutation` i, zgodnie z F4 z `reviews/impl-review.md`, przywrócono `ai-review` (zdjęty 2026-12-05 21:15). Oba z `integration_id: 15368`. Zmiana przez `gh api -X PUT repos/{owner}/{repo}/rulesets/28815750`. Pozostałe reguły, `enforcement`, `conditions` i `bypass_actors` są bez zmian (`diff` przed i po).
+
+Przed:
+
+```json
+{"parameters":{"do_not_enforce_on_create":false,"required_status_checks":[{"context":"check","integration_id":15368},{"context":"integration","integration_id":15368},{"context":"sast","integration_id":15368},{"context":"secret-scan","integration_id":15368}],"strict_required_status_checks_policy":false},"type":"required_status_checks"}
+```
+
+Po:
+
+```json
+{"parameters":{"do_not_enforce_on_create":false,"required_status_checks":[{"context":"check","integration_id":15368},{"context":"integration","integration_id":15368},{"context":"sast","integration_id":15368},{"context":"secret-scan","integration_id":15368},{"context":"ai-review","integration_id":15368},{"context":"mutation","integration_id":15368}],"strict_required_status_checks_policy":false},"type":"required_status_checks"}
+```
+
+Uwaga: `ai-review` wymaga kredytu na OpenRouterze. Przy wyczerpanym kredycie job kończy się `error` i blokuje merge, aż kredyt zostanie doładowany i ktoś doda etykietę `ai-cr:review` (README §5.2).

@@ -431,6 +431,6 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Manual
 
-- [ ] 3.2 Próbny PR z gałęzi od `mutation-testing` z nieprzetestowaną zmianą w `src/domain/usage-day.ts` ma czerwony check `mutation` z plikiem poniżej progu; zamknięty bez merge'a
-- [ ] 3.3 Próbny PR z gałęzi od `mutation-testing` z samym `.md` ma check `mutation` w stanie `skipped`
-- [ ] 3.4 Po merge'u ruleset `main` wymaga `mutation`, potwierdzone JSON-em z `gh api` w commicie archiwizacji
+- [x] 3.2 Próbny PR z gałęzi od `mutation-testing` z nieprzetestowaną zmianą w `src/domain/usage-day.ts` ma czerwony check `mutation` z plikiem poniżej progu; zamknięty bez merge'a — `reviews/manual-checks.md`
+- [x] 3.3 Próbny PR z gałęzi od `mutation-testing` z samym `.md` ma check `mutation` w stanie `skipped` — `reviews/manual-checks.md`
+- [x] 3.4 Po merge'u ruleset `main` wymaga `mutation`, potwierdzone JSON-em z `gh api` w commicie archiwizacji — `reviews/manual-checks.md`
