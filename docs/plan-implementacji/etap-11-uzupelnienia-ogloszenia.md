@@ -766,7 +766,7 @@ function buildSystemPrompt(base: string, preferences: UserPreferences, canary: s
 type AnswerWarning = "UNKNOWN_CITATION" | "MISSING_CITATIONS" | "NO_STRUCTURED_RESPONSE" | "NO_RELEVANT_CONTEXT" | "PROMPT_LEAK";
 function finalizeSupportAnswer(state: { messages: readonly BaseMessage[]; structuredResponse?: SupportAnswer | undefined }, options: { canary: string }): FinalAnswer;
 // answer containing the canary → { answer: FALLBACK_ANSWER_TEXT, citations: [], needsHuman: true, warnings: [...warnings, "PROMPT_LEAK"] }
-// Core += { promptCanary: string } — hmacId("prompt-canary", env.REDACTION_HMAC_SECRET)
+// Core += { promptCanary: string } — hmacId("prompt-canary:v1", env.REDACTION_HMAC_SECRET)
 // SupportMiddlewareDeps += { canary: string }; SupportAgentDeps += { canary: string }
 // MetricEvent += { type: "prompt_leak"; agent: string } → prompt_leak_total{agent}
 // EvalRunOutput += { promptLeaked: boolean }

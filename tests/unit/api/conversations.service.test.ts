@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { AIMessageChunk, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, AIMessageChunk, ToolMessage } from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupportAgent } from "../../../src/agents/support/support.agent.js";
@@ -468,6 +468,70 @@ describe("ConversationsService.streamMessage", () => {
     );
     expect(events.findLastIndex((e) => e.event === "token")).toBeLessThan(finalAt);
     expect(metrics.events.filter((e) => e.type === "prompt_leak")).toEqual([]);
+  });
+
+  it("drops the held tail on retry, so tokens after retry are only the new attempt", async () => {
+    const agentFor = streamingAgent(() => [
+      token("abc h_"),
+      ["custom", { type: "model_retry" }],
+      token("Nowa"),
+    ]);
+    const { service, metrics } = await setup({}, agentFor);
+    const target = new FakeTarget();
+    await service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+
+    const events = target.events();
+    const retryAt = events.findIndex((e) => e.event === "retry");
+    const textOf = (list: typeof events) =>
+      list
+        .filter((e) => e.event === "token")
+        .map((e) => (e.data as { text: string }).text)
+        .join("");
+    expect(retryAt).toBeGreaterThan(-1);
+    expect(textOf(events.slice(0, retryAt))).toBe("abc ");
+    expect(textOf(events.slice(retryAt + 1))).toBe("Nowa");
+    expect(metrics.events.filter((e) => e.type === "prompt_leak")).toEqual([]);
+  });
+
+  it("sends the held tail as a token before a tool_call event", async () => {
+    const agentFor = streamingAgent(() => [
+      token("x h_"),
+      [
+        "updates",
+        {
+          model_request: {
+            messages: [
+              new AIMessage({
+                content: "",
+                tool_calls: [{ id: "c1", name: TOOL_NAMES.getTicket, args: { ticketId: "T-1" } }],
+              }),
+            ],
+          },
+        },
+      ],
+      token("abc"),
+    ]);
+    const { service } = await setup({}, agentFor);
+    const target = new FakeTarget();
+    await service.streamMessage(TEST_IDENTITY, "c1", "Cześć", target, TEST_REQUEST_ID);
+
+    const events = target.events();
+    const toolCallAt = events.findIndex((e) => e.event === "tool_call");
+    expect(toolCallAt).toBeGreaterThan(-1);
+    expect(
+      events
+        .slice(0, toolCallAt)
+        .filter((e) => e.event === "token")
+        .map((e) => (e.data as { text: string }).text)
+        .join(""),
+    ).toBe("x h_");
+    expect(
+      events
+        .slice(toolCallAt + 1)
+        .filter((e) => e.event === "token")
+        .map((e) => (e.data as { text: string }).text)
+        .join(""),
+    ).toBe("abc");
   });
 
   it("records one prompt_leak, not two, for a leak in the stream and in the final answer", async () => {

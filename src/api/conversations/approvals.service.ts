@@ -284,7 +284,9 @@ export class ApprovalsService {
         waiting.length > 0
           ? {
               status: "awaiting_approval",
-              approvals: waiting.map(redactApprovalForView),
+              approvals: waiting.map((approval) =>
+                redactApprovalForView(approval, { canary: promptCanary }),
+              ),
               usage: turnUsage,
             }
           : {

@@ -125,7 +125,7 @@ export class PrometheusMetrics implements Metrics {
     );
     this.#promptLeak = counter(
       "prompt_leak_total",
-      "Answers that contained the prompt canary and were replaced, by agent",
+      "Turns that leaked the prompt canary in the stream or the answer, by agent",
       ["agent"],
     );
   }

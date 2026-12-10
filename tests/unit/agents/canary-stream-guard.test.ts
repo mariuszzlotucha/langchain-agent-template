@@ -70,4 +70,24 @@ describe("createCanaryStreamGuard", () => {
     expect(guard.flush()).toBe("");
     expect(guard.leaked).toBe(true);
   });
+
+  it("drops the held tail on discard and starts the next push from fresh text", () => {
+    const guard = createCanaryStreamGuard(TEST_CANARY);
+
+    expect(guard.push("abc h_")).toBe("abc ");
+    guard.discard();
+    expect(guard.flush()).toBe("");
+    expect(guard.push("Nowa")).toBe("Nowa");
+    expect(guard.leaked).toBe(false);
+  });
+
+  it("keeps the leak and stays silent after discard", () => {
+    const guard = createCanaryStreamGuard(TEST_CANARY);
+    guard.push(TEST_CANARY);
+    guard.discard();
+
+    expect(guard.leaked).toBe(true);
+    expect(guard.push("zwykły tekst")).toBe("");
+    expect(guard.flush()).toBe("");
+  });
 });

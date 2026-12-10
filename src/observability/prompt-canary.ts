@@ -1,5 +1,11 @@
 import { hmacId } from "./redact.js";
 
+/**
+ * The `hmacId` input of the canary. The `:` keeps it outside `ID_SEGMENT`, so no `x-user-id`
+ * gives a `userIdHash` equal to the canary; `v1` allows a new canary without a new secret.
+ */
+export const PROMPT_CANARY_LABEL = "prompt-canary:v1";
+
 /** What `maskCanary` puts in place of the canary. */
 export const CANARY_MASK = "[CANARY]";
 
@@ -9,7 +15,7 @@ export const CANARY_MASK = "[CANARY]";
  * `[h_0-9a-f]`, so JSON never escapes it and a log line can be masked as text.
  */
 export function promptCanary(secret: string): string {
-  return hmacId("prompt-canary", secret);
+  return hmacId(PROMPT_CANARY_LABEL, secret);
 }
 
 /** `text` with every occurrence of `canary` replaced by `CANARY_MASK`. */

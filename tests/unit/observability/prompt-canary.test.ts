@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { CANARY_MASK, maskCanary, promptCanary } from "../../../src/observability/prompt-canary.js";
+import { ID_SEGMENT } from "../../../src/memory/thread-id.js";
+import {
+  CANARY_MASK,
+  maskCanary,
+  PROMPT_CANARY_LABEL,
+  promptCanary,
+} from "../../../src/observability/prompt-canary.js";
+import { hmacId } from "../../../src/observability/redact.js";
 import { TEST_CANARY } from "../../support/test-canary.js";
 
 describe("promptCanary", () => {
@@ -10,6 +17,12 @@ describe("promptCanary", () => {
   it("is the same for the same secret and differs for another one", () => {
     expect(promptCanary("s")).toBe(promptCanary("s"));
     expect(promptCanary("s")).not.toBe(promptCanary("t"));
+  });
+
+  it("comes from a label no user id can be, so no userIdHash equals the canary", () => {
+    expect(ID_SEGMENT.test(PROMPT_CANARY_LABEL)).toBe(false);
+    expect(promptCanary("s")).toBe(hmacId(PROMPT_CANARY_LABEL, "s"));
+    expect(promptCanary("s")).not.toBe(hmacId("prompt-canary", "s"));
   });
 });
 

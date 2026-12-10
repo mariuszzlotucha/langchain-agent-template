@@ -4,6 +4,8 @@ export interface CanaryStreamGuard {
   push(text: string): string;
   /** The held tail at the end of the stream, `""` after a leak. Clears the tail. */
   flush(): string;
+  /** Drops the held tail without sending it (a failed model attempt); keeps `leaked`. */
+  discard(): void;
   /** The streamed text contained the canary. */
   readonly leaked: boolean;
 }
@@ -36,6 +38,9 @@ export function createCanaryStreamGuard(canary: string): CanaryStreamGuard {
       const tail = held;
       held = "";
       return tail;
+    },
+    discard(): void {
+      held = "";
     },
     get leaked() {
       return leaked;

@@ -52,8 +52,9 @@ export class ConversationsService {
    * message: the check runs under the lease, so a decision cannot resume the thread meanwhile.
    * A run that ends on an interrupt sends `approval_required`, `usage` and `done`, without `final`;
    * an answer ends with `usage`, `final` and `done`. `token` events pass a canary guard (task
-   * 11.8): text that may start the prompt canary is held and sent as the last `token` before
-   * `usage`; after a leak no `token` goes out for the rest of the turn, also after `retry`.
+   * 11.8): text that may start the prompt canary is held and sent as a `token` before the next
+   * event other than `token` (before `usage` at the end of the stream); `retry` drops it instead.
+   * After a leak no `token` goes out for the rest of the turn, also after `retry`.
    * From the stream on, a run error is an `error` event, then `done`. A client disconnect aborts
    * the run, also one before `writer.open()`. Every path after acquiring the lease releases it and
    * logs one `conversation turn`; the earlier 401, 403, 429, 400 and 409 are logged by the
@@ -145,7 +146,16 @@ export class ConversationsService {
               if (events.some((event) => event.type === "approval_required")) interrupted = true;
               if (writer.closed) return;
               for (const event of events) {
+                if (event.type === "retry") {
+                  // The client drops the failed attempt's text; its held tail goes with it.
+                  guard.discard();
+                  sendEvent(event);
+                  continue;
+                }
                 if (event.type !== "token") {
+                  // The held tail belongs before this event; after a leak `flush` gives "".
+                  const tail = guard.flush();
+                  if (tail !== "") sendEvent({ type: "token", data: { text: tail } });
                   sendEvent(event);
                   continue;
                 }
@@ -275,7 +285,8 @@ export class ConversationsService {
             ticketNow = { status: ticket.status, remainingMinor: remainingRefundableMinor(ticket) };
           }
         }
-        return { ...redactApprovalForView(approval), ticketNow, expiresAt, expired };
+        const view = redactApprovalForView(approval, { canary: promptCanary });
+        return { ...view, ticketNow, expiresAt, expired };
       }),
     );
     return {

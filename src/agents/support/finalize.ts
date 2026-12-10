@@ -213,7 +213,8 @@ function withTurnChecks(answer: FinalAnswer, turn: readonly BaseMessage[]): Fina
  * Either answer then gets the checks of the current turn (after the last employee message):
  * `ANSWER_WITHOUT_TOOL_RESULT`, `UNBACKED_REFUND_CLAIM` and `PENDING_REFUND_CLAIM`, each with
  * `needsHuman: true`.
- * Last, an answer that contains `options.canary` (the prompt canary, task 11.8) becomes
+ * Last, an answer that contains `options.canary` (the prompt canary, task 11.8), checked on the
+ * AI text before the cut, becomes
  * `FALLBACK_ANSWER_TEXT` without citations, with `needsHuman: true` and `PROMPT_LEAK` after the
  * warnings of the other rules.
  */
@@ -225,8 +226,10 @@ export function finalizeSupportAnswer(
   options: { canary: string },
 ): FinalAnswer {
   const turn = currentTurn(state.messages);
-  const answer = withTurnChecks(answerOf(state, turn), turn);
-  if (!answer.answer.includes(options.canary)) return answer;
+  const { answer: drafted, fullText } = answerOf(state, turn);
+  const answer = withTurnChecks(drafted, turn);
+  // `fullText`, not the cut answer: a canary across `SUPPORT_ANSWER_MAX_CHARS` is still a leak.
+  if (!fullText.includes(options.canary)) return answer;
   return {
     answer: FALLBACK_ANSWER_TEXT,
     citations: [],
@@ -235,10 +238,19 @@ export function finalizeSupportAnswer(
   };
 }
 
+/** The answer and its text before any cut: the canary check reads `fullText`. */
+interface DraftedAnswer {
+  answer: FinalAnswer;
+  fullText: string;
+}
+
+/** `answer` whose text was not cut. */
+const whole = (answer: FinalAnswer): DraftedAnswer => ({ answer, fullText: answer.answer });
+
 function answerOf(
   state: { messages: readonly BaseMessage[]; structuredResponse?: SupportAnswer | undefined },
   turn: readonly BaseMessage[],
-): FinalAnswer {
+): DraftedAnswer {
   const noContext = turnSearchOutcome(state.messages) === "no_context";
   const structured = state.structuredResponse;
   if (structured) {
@@ -248,30 +260,30 @@ function answerOf(
       collectTurnSources(state.messages).size > 0,
     );
     const contextMissing = noContext && citations.length === 0;
-    return {
+    return whole({
       answer: structured.answer,
       citations,
       needsHuman: structured.needsHuman || warnings.length > 0 || contextMissing,
       warnings: contextMissing ? [...warnings, "NO_RELEVANT_CONTEXT"] : warnings,
-    };
+    });
   }
   const budgetAnswer = runBudgetAnswer(turn);
   if (budgetAnswer !== undefined) {
-    return {
+    return whole({
       answer: budgetAnswer,
       citations: [],
       needsHuman: true,
       warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
-    };
+    });
   }
   const toolError = endingToolError(turn);
   if (toolError !== undefined) {
-    return {
+    return whole({
       answer: TOOL_LIMIT_ANSWER_TEXT,
       citations: [],
       needsHuman: true,
       warnings: ["NO_STRUCTURED_RESPONSE", toolError],
-    };
+    });
   }
   const warnings: AnswerWarning[] = noContext
     ? ["NO_STRUCTURED_RESPONSE", "NO_RELEVANT_CONTEXT"]
@@ -280,7 +292,10 @@ function answerOf(
   const lastAi = state.messages
     .slice(lastHuman + 1)
     .findLast((message) => AIMessage.isInstance(message));
-  const text = (lastAi?.text.trim() ?? "").slice(0, SUPPORT_ANSWER_MAX_CHARS);
-  if (text !== "") return { answer: text, citations: [], needsHuman: noContext, warnings };
-  return { answer: FALLBACK_ANSWER_TEXT, citations: [], needsHuman: true, warnings };
+  const fullText = lastAi?.text.trim() ?? "";
+  const text = fullText.slice(0, SUPPORT_ANSWER_MAX_CHARS);
+  if (text !== "") {
+    return { answer: { answer: text, citations: [], needsHuman: noContext, warnings }, fullText };
+  }
+  return whole({ answer: FALLBACK_ANSWER_TEXT, citations: [], needsHuman: true, warnings });
 }
