@@ -408,8 +408,8 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Manual
 
-- [ ] 1.5 `reviews/mutation-baseline.md` ma wynik każdego pliku z listy, łączny czas i uzasadnienie `break`
-- [ ] 1.6 Celowe osłabienie testu daje Survived w raporcie i kod 1 z `--check`; test przywrócony
+- [x] 1.5 `reviews/mutation-baseline.md` ma wynik każdego pliku z listy, łączny czas i uzasadnienie `break` — `reviews/manual-checks.md`
+- [x] 1.6 Celowe osłabienie testu daje Survived w raporcie i kod 1 z `--check`; test przywrócony — `reviews/manual-checks.md`
 
 ### Phase 2: Workflow `mutation.yml` i jego testy
 
