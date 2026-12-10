@@ -2,15 +2,32 @@ import { fakeModel } from "@langchain/core/testing";
 import { describe, expect, it } from "vitest";
 import { InMemoryTicketRepository } from "../../../src/adapters/in-memory-ticket-repository.js";
 import { createSupportAgent } from "../../../src/agents/support/support.agent.js";
+import {
+  buildSystemPrompt,
+  SUPPORT_SYSTEM_PROMPT,
+} from "../../../src/agents/support/support.prompt.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
+import { TEST_CANARY } from "../../support/test-canary.js";
 
 describe("createSupportAgent", () => {
+  it("builds the system prompt from the support prompt and the canary", () => {
+    const agent = createSupportAgent({
+      model: fakeModel(),
+      tickets: new InMemoryTicketRepository([]),
+      retriever: staticRetriever(),
+      canary: TEST_CANARY,
+    });
+
+    expect(agent.options.systemPrompt).toBe(buildSystemPrompt(SUPPORT_SYSTEM_PROMPT, TEST_CANARY));
+  });
+
   it("orders middleware: closing dangling tool calls first, before the limits, answer retry last", () => {
     const agent = createSupportAgent({
       model: fakeModel(),
       tickets: new InMemoryTicketRepository([]),
       retriever: staticRetriever(),
+      canary: TEST_CANARY,
     });
 
     expect((agent.options.middleware ?? []).map((m) => m.name)).toEqual([
@@ -32,6 +49,7 @@ describe("createSupportAgent", () => {
       model: fakeModel(),
       tickets: new InMemoryTicketRepository([]),
       retriever: staticRetriever(),
+      canary: TEST_CANARY,
       runTokenBudget: { maxTokens: 60_000 },
     });
 
@@ -56,6 +74,7 @@ describe("createSupportAgent", () => {
       fallbackModel: fakeModel(),
       tickets: new InMemoryTicketRepository([]),
       retriever: staticRetriever(),
+      canary: TEST_CANARY,
     });
 
     const names = (agent.options.middleware ?? []).map((m) => m.name);
@@ -69,6 +88,7 @@ describe("createSupportAgent", () => {
       model: fakeModel(),
       tickets: new InMemoryTicketRepository([]),
       retriever: staticRetriever(),
+      canary: TEST_CANARY,
     });
 
     expect((agent.options.tools ?? []).map((t) => (t as { name: string }).name)).toEqual([

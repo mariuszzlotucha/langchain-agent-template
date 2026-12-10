@@ -384,10 +384,10 @@ describe("POST /v1/chat with tracing callbacks", () => {
         tenantId: "t1",
         userIdHash,
         model: testEnv().MODEL,
-        promptVersion: "support@1,multi_query@1",
+        promptVersion: "support@2,multi_query@1",
         indexVersion: testEnv().INDEX_VERSION,
       });
-      expect(start.tags).toContain("prompt:support@1,multi_query@1");
+      expect(start.tags).toContain("prompt:support@2,multi_query@1");
     }
   });
 

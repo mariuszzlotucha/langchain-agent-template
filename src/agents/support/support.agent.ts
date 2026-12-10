@@ -15,12 +15,14 @@ import type { Retriever } from "../../ports/retriever.js";
 import type { TicketRepository } from "../../ports/ticket-repository.js";
 import type { RequestRefundToolDeps } from "../../tools/request-refund.tool.js";
 import { ToolContextSchema } from "../../tools/tool-context.js";
-import { SUPPORT_SYSTEM_PROMPT } from "./support.prompt.js";
+import { buildSystemPrompt, SUPPORT_SYSTEM_PROMPT } from "./support.prompt.js";
 import { SUPPORT_ANSWER_TOOL, SupportAnswerSchema } from "./support.schema.js";
 import { createSupportTools } from "./support.tools.js";
 
 export interface SupportAgentDeps {
   model: BaseChatModel;
+  /** Prompt canary (`promptCanary`) put in the system prompt by `buildSystemPrompt`. */
+  canary: string;
   tickets: TicketRepository;
   /** Knowledge base search of `search_knowledge_base`. */
   retriever: Retriever;
@@ -90,7 +92,7 @@ export function createSupportAgent(deps: SupportAgentDeps) {
       refund: deps.refund,
       maxContextTokens: deps.maxContextTokens,
     }),
-    systemPrompt: SUPPORT_SYSTEM_PROMPT,
+    systemPrompt: buildSystemPrompt(SUPPORT_SYSTEM_PROMPT, deps.canary),
     middleware,
     responseFormat: toolStrategy(SupportAnswerSchema, { handleError: false }),
     contextSchema: ToolContextSchema,

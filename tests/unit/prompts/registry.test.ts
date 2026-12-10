@@ -2,7 +2,10 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { JUDGE_PROMPT } from "../../../evals/evaluators/groundedness.js";
 import { ALL_PROMPTS, JUDGE_PROMPT_DEFINITION } from "../../../evals/judge-prompt.js";
-import { SUPPORT_SYSTEM_PROMPT } from "../../../src/agents/support/support.prompt.js";
+import {
+  CANARY_LINE_TEMPLATE,
+  SUPPORT_SYSTEM_PROMPT,
+} from "../../../src/agents/support/support.prompt.js";
 import {
   buildClassifyMessages,
   buildDraftMessages,
@@ -62,17 +65,18 @@ describe("prompts.lock.json", () => {
 });
 
 describe("PROMPTS", () => {
-  it("has the four production prompts in version 1", () => {
+  it("has the four production prompts, support in version 2 and the rest in version 1", () => {
     expect(PROMPTS).toMatchObject({
-      support: { id: "support", version: 1 },
+      support: { id: "support", version: 2 },
       multiQuery: { id: "multi_query", version: 1 },
       triageClassify: { id: "triage_classify", version: 1 },
       triageDraft: { id: "triage_draft", version: 1 },
     });
   });
 
-  it("uses the support system prompt as the support text", () => {
-    expect(PROMPTS.support.text).toBe(SUPPORT_SYSTEM_PROMPT);
+  it("uses the support system prompt and the canary line template as the support text", () => {
+    expect(PROMPTS.support.text).toBe(`${SUPPORT_SYSTEM_PROMPT}\n${CANARY_LINE_TEMPLATE}`);
+    expect(PROMPTS.support.text).toContain(CANARY_LINE_TEMPLATE);
   });
 
   it("holds the texts the application sends, not copies of them", () => {
@@ -107,7 +111,7 @@ describe("supportRunVersions", () => {
   it("gives the model, the support and multi-query prompts and the index of the test env", () => {
     expect(supportRunVersions(testEnv())).toEqual({
       model: "openai:gpt-4.1-mini",
-      prompt: "support@1,multi_query@1",
+      prompt: "support@2,multi_query@1",
       index: "v1",
     });
   });
@@ -116,7 +120,7 @@ describe("supportRunVersions", () => {
     const env = testEnv({ MODEL: "anthropic:claude-sonnet-4-5", INDEX_VERSION: "v2" });
     expect(supportRunVersions(env)).toEqual({
       model: "anthropic:claude-sonnet-4-5",
-      prompt: "support@1,multi_query@1",
+      prompt: "support@2,multi_query@1",
       index: "v2",
     });
   });

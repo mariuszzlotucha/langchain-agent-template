@@ -26,6 +26,7 @@ import { systemClock } from "../../../src/ports/clock.js";
 import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
+import { TEST_CANARY } from "../../support/test-canary.js";
 import { testEnv } from "../../support/test-env.js";
 import { TEST_CONTEXT, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
@@ -98,6 +99,7 @@ function setup(
   agentOptions: Pick<SupportAgentDeps, "checkpointer" | "limits"> = {},
 ) {
   const agent = createSupportAgent({
+    canary: TEST_CANARY,
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
     retriever: staticRetriever(),

@@ -330,10 +330,10 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     for (const started of recording.starts) {
       expect(started.metadata).toMatchObject({
         model: testEnv().MODEL,
-        promptVersion: "support@1,multi_query@1",
+        promptVersion: "support@2,multi_query@1",
         indexVersion: testEnv().INDEX_VERSION,
       });
-      expect(started.tags).toContain("prompt:support@1,multi_query@1");
+      expect(started.tags).toContain("prompt:support@2,multi_query@1");
     }
   });
 

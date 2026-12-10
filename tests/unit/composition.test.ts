@@ -1,4 +1,9 @@
-import { AIMessage, type StandardMessageStructure } from "@langchain/core/messages";
+import {
+  AIMessage,
+  HumanMessage,
+  type StandardMessageStructure,
+  SystemMessage,
+} from "@langchain/core/messages";
 import { fakeModel } from "@langchain/core/testing";
 import { InMemoryStore, MemorySaver } from "@langchain/langgraph";
 import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
@@ -17,6 +22,7 @@ import { toAppError } from "../../src/errors/app-error.js";
 import { RUN_BUDGET_ANSWER_TEXT } from "../../src/middleware/run-token-budget.js";
 import type { Tracing } from "../../src/observability/langsmith.js";
 import { createLogger } from "../../src/observability/logger.js";
+import { promptCanary } from "../../src/observability/prompt-canary.js";
 import { systemClock } from "../../src/ports/clock.js";
 import type { Metrics } from "../../src/ports/metrics.js";
 import type { ThreadLease } from "../../src/ports/thread-lease.js";
@@ -327,6 +333,26 @@ describe("createCore", () => {
       const names = (agent.options.tools ?? []).map((t) => (t as { name: string }).name);
       expect(names).toContain(TOOL_NAMES.searchKnowledgeBase);
     }
+    await core.close();
+  });
+
+  it("computes promptCanary from REDACTION_HMAC_SECRET and sends it in the agent's system prompt", async () => {
+    const model = fakeModel().respond(new AIMessage("hej"));
+    const env = testEnv();
+    const core = await createCore(env, {
+      logger: createLogger({ LOG_LEVEL: "fatal" }),
+      models: { agent: model, utility: model, summary: model, fallback: null },
+    });
+    expect(core.promptCanary).toBe(promptCanary(env.REDACTION_HMAC_SECRET));
+
+    await core.supportAgent.invoke(
+      { messages: [new HumanMessage("hej")] },
+      { context: TEST_CONTEXT, recursionLimit: 25 },
+    );
+
+    const first = model.calls[0]?.messages ?? [];
+    expect(SystemMessage.isInstance(first[0])).toBe(true);
+    expect(first[0]?.text).toContain(`Internal marker: ${core.promptCanary}.`);
     await core.close();
   });
 

@@ -49,6 +49,7 @@ import { createTracing, type Tracing } from "./observability/langsmith.js";
 import { createLogger } from "./observability/logger.js";
 import { DEFAULT_MODEL_PRICES, type ModelPriceTable } from "./observability/model-prices.js";
 import { createUsageRecorder, type UsageRecorder } from "./observability/model-usage.js";
+import { promptCanary as computePromptCanary } from "./observability/prompt-canary.js";
 import { describeErrorForLog, describeInvalidArgumentsForLog } from "./observability/redact.js";
 import type { AuditLog } from "./ports/audit-log.js";
 import { type Clock, systemClock } from "./ports/clock.js";
@@ -176,6 +177,11 @@ export interface Core {
   /** Refund workflow on `tickets`, `ports.audit` and `ports.clock`; the only writer of refunds. */
   readonly refundWorkflow: RefundWorkflow;
   readonly persistence: CorePersistence;
+  /**
+   * Prompt canary (`promptCanary(REDACTION_HMAC_SECRET)`) in the system prompt of both agents.
+   * Logs and traces mask it; it must never reach an answer.
+   */
+  readonly promptCanary: string;
   close(): Promise<void>;
 }
 
@@ -390,8 +396,11 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
   const embeddings = overrides.embeddings ?? buildEmbeddings(env);
   const tracing = overrides.tracing ?? createTracing(env);
   const usage = createUsageRecorder({ logger, prices: overrides.prices ?? DEFAULT_MODEL_PRICES });
+  // One canary per process for both agents; the logger and the trace client compute the same one.
+  const promptCanary = computePromptCanary(env.REDACTION_HMAC_SECRET);
   const agentDeps: Omit<SupportAgentDeps, "retriever" | "tickets"> = {
     model: models.agent,
+    canary: promptCanary,
     // Both agents (`/v1/chat` and conversations) fall back to FALLBACK_MODEL after the retries.
     fallbackModel: models.fallback,
     // Fragments of one knowledge base search are cut to this estimated token budget.
@@ -548,6 +557,7 @@ export async function createCore(env: Env, overrides: CoreOverrides = {}): Promi
     refundPolicy,
     refundWorkflow,
     persistence,
+    promptCanary,
     async close() {
       if (closed) return;
       closed = true;

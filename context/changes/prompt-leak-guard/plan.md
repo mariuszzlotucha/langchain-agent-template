@@ -381,9 +381,9 @@ Brak migracji bazy. Zmiana promptu na v2 zmienia `promptVersion` w metadanych tr
 
 #### Automated
 
-- [ ] 1.1 Testy fazy 1 najpierw nie przechodzą: `npm test`
-- [ ] 1.2 Lock zgodny z rejestrem: `npm run prompts:lock` bez zmian po drugim uruchomieniu
-- [ ] 1.3 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 1.1 Testy fazy 1 najpierw nie przechodzą: `npm test`
+- [x] 1.2 Lock zgodny z rejestrem: `npm run prompts:lock` bez zmian po drugim uruchomieniu
+- [x] 1.3 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
 
 ### Phase 2: Odpowiedź końcowa, GET i metryka
 

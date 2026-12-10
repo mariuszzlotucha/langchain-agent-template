@@ -32,6 +32,7 @@ import { TOOL_NAMES } from "../../../src/tools/tool-names.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
 import { RecordingCallbackHandler } from "../../support/recording-callbacks.js";
+import { TEST_CANARY } from "../../support/test-canary.js";
 import { testEnv } from "../../support/test-env.js";
 import { TEST_CONTEXT, TEST_IDENTITY, TEST_REQUEST_ID } from "../../support/test-identity.js";
 
@@ -124,6 +125,7 @@ const cost = (input: number, output: number) => (input * 0.4 + output * 1.6) / 1
 
 function setup(model: BaseChatModel, usage = recorder(), logger = quietLogger) {
   const agent = createSupportAgent({
+    canary: TEST_CANARY,
     model,
     tickets: new InMemoryTicketRepository(seedTickets("t1")),
     retriever: staticRetriever(),
@@ -328,6 +330,7 @@ describe("askSupportAgent", () => {
     const model = fakeModel().respond(askTicket("c1")).respond(finalAnswer("T-1001 jest otwarty"));
     const recording = new RecordingCallbackHandler();
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       tickets: new InMemoryTicketRepository(seedTickets("t1")),
       retriever: staticRetriever(),
