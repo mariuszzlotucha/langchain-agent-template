@@ -259,6 +259,7 @@ describe("selectForPr", () => {
         "mutation-baseline.json",
         "stryker.config.mjs",
         "vitest.stryker.config.ts",
+        "vitest.config.ts",
         "mutation-modules.txt",
         "scripts/mutation-modules.mjs",
         "package-lock.json",
