@@ -81,14 +81,13 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Changed key modules: ${files:-none}"
 
-  # A whole-list run on ubuntu-latest takes about 130 min: the CI measurement (plan Manual 2.4, run 48545009317) reached
-  # 46% of 1361 mutants in 58 min before the old 60 min limit stopped it. 195 = 130 x 1.5, as the plan sets it.
-  # Splitting into parallel jobs: docs/TO-BE-DISCUSSED.md, T32.
+  # A whole-list run on ubuntu-latest took 92 min (plan Manual 2.4, run 48556259792: 1361 mutants, score 82.59).
+  # 140 = 92 x 1.5, rounded up, as the plan sets it. Splitting into parallel jobs: docs/TO-BE-DISCUSSED.md, T32.
   mutation:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 195
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

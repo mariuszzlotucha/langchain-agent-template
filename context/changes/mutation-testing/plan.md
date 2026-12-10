@@ -421,7 +421,7 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Manual
 
-- [ ] 2.4 PR tej zmiany ma `mutation` w stanie `skipped` i zielony `sast`; szkicowy PR dotykający całej listy ma pełny przebieg w CI z tabelą w podsumowaniu, a jego czas × 1,5 ustala `timeout-minutes`
+- [x] 2.4 PR tej zmiany ma `mutation` w stanie `skipped` i zielony `sast`; szkicowy PR dotykający całej listy ma pełny przebieg w CI z tabelą w podsumowaniu, a jego czas × 1,5 ustala `timeout-minutes` — `reviews/manual-checks.md`
 
 ### Phase 3: Dokumentacja i wdrożenie checku
 

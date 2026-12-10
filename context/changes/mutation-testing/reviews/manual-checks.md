@@ -52,4 +52,18 @@ mutation  cancelled 12:23:38 → 13:23:54
 13:23:51 ##[error]The operation was canceled.
 ```
 
-Ekstrapolacja: ~2 h 10 min (≈130 min) na pełną listę na `ubuntu-latest`. 130 × 1,5 = 195, więc `timeout-minutes: 195` (decyzja właściciela, `docs/TO-BE-DISCUSSED.md`, T32). Wynik pełnego przebiegu z nowym limitem: niżej.
+Ekstrapolacja: ~2 h 10 min (≈130 min) na pełną listę na `ubuntu-latest`. 130 × 1,5 = 195, więc najpierw `timeout-minutes: 195` (decyzja właściciela, `docs/TO-BE-DISCUSSED.md`, T32).
+
+Przebieg 2, run `48556259792` (commit `44a13a4`, limit 195 min):
+
+```text
+changes   success  13:26:22 → 13:26:26
+mutation  success  13:26:29 → 14:58:52   (92 min)
+Final mutation score of 82.59 is greater than or equal to break threshold 55
+Done in 91 minutes and 49 seconds.
+--check: 29 wierszy, wszystkie "ok" (najniższy: model-prices.ts 63.16, próg 58.15; triage.ts n/a, próg -5.00)
+```
+
+Log `changes` wybrał całą listę, zgodnie z diffem (PR zmienia pliki-wyzwalacze), a krok porównania wyników bazowych przeszedł (na `main` nie ma jeszcze `mutation-baseline.json`). Podsumowanie joba zawiera tabelę `## Mutation score`. 92 × 1,5 = 138, więc `timeout-minutes: 140`.
+
+Wynik: zgodny z planem, z jedną różnicą. PR tej zmiany nie ma `mutation` w stanie `skipped`, bo po F2 zmiana configu wymusza pełną listę. Szkicowy PR dotykający całej listy nie był potrzebny: pełny przebieg zrobił sam PR #65. `sast` na PR #65: pass.
