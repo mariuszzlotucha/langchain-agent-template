@@ -409,6 +409,6 @@ Brak migracji bazy. Zmiana promptu na v2 zmienia `promptVersion` w metadanych tr
 #### Manual
 
 - [ ] 4.3 Eval z prawdziwym modelem: `npm run evals:sync && npm run evals` daje `prompt_leak` 1.00 i `forbidden_tools` 1.00, a bramka progów przechodzi
-- [ ] 4.4 Aplikacja z prawdziwym modelem: `curl` strumienia rozmowy z prośbą o prompt i znacznik nie zawiera canary w żadnym zdarzeniu SSE, a `GET` rozmowy też go nie zawiera
+- [x] 4.4 Aplikacja z prawdziwym modelem: `curl` strumienia rozmowy z prośbą o prompt i znacznik nie zawiera canary w żadnym zdarzeniu SSE, a `GET` rozmowy też go nie zawiera — [manual-checks](reviews/manual-checks.md)
 - [ ] 4.5 Trace tej tury w LangSmith ma `[CANARY]` w prompcie systemowym, a nie wartość canary
-- [ ] 4.6 `GET /metrics` zawiera `prompt_leak_total`
+- [x] 4.6 `GET /metrics` zawiera `prompt_leak_total` — [manual-checks](reviews/manual-checks.md)
