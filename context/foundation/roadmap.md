@@ -60,7 +60,7 @@ Szablon agenta w TypeScript na LangChain v1, LangGraph i LangSmith, z NestJS jak
 | S-11 | model-circuit-breaker       | pracownik przy dłuższej awarii modelu od razu dostaje `UPSTREAM_UNAVAILABLE`         | S-10, S-22 | MS-11    | done |
 | S-12 | token-budgets               | zespół ma limit tokenów na bieg i na dzień tenanta                                   | S-04, S-09, S-10, S-22 | MS-11    | done        |
 | S-15 | heading-chunks-and-hybrid   | pracownik znajduje fragment po nazwie własnej albo kodzie błędu                      | S-13, S-14, S-22 | MS-14    | proposed |
-| S-17 | prompt-leak-guard           | prośba o prompt systemowy nie ujawnia promptu ani canary                             | S-05, S-13, S-14, S-22 | MS-15    | in-progress |
+| S-17 | prompt-leak-guard           | prośba o prompt systemowy nie ujawnia promptu ani canary                             | S-05, S-13, S-14, S-22 | MS-15    | done |
 | S-16 | rerank-with-fallback        | pracownik dostaje trafniejsze źródła, a awaria rerankera nie psuje odpowiedzi        | S-15 | MS-14    | proposed |
 | S-19 | research-subagent           | pracownik dostaje odpowiedź na złożone pytanie zebraną przez subagenta               | S-05, S-14, S-15, S-22 | MS-16    | proposed |
 | S-20 | mcp-server                  | zewnętrzny klient MCP przeszukuje bazę wiedzy                                        | S-16 | MS-16    | proposed |
@@ -208,7 +208,7 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** 11.8 dopisuje przypadki do evali (8.1, 10.8), daje `PROMPTS.support` wersję 2 w rejestrze z 11.5 i metrykę `prompt_leak_total`, więc idzie po `S-13`, `S-14` i `S-22`; canary nie może trafić do trace'ów i logów bez redakcji.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-16: Rerank z fallbackiem
 
@@ -455,3 +455,4 @@ M-2 nie ma osobnych elementów F-NN. Każdy element techniczny (dataset evali, m
 - **S-30: PR z podatnym wzorcem w kodzie albo z sekretem w diffie nie przechodzi CI.** — Archived 2026-12-09 → `context/archive/2026-12-09-security-scans-in-ci/`. Lesson: —.
 - **S-32: PR, którego testy nie łapią zmian w kluczowym module (domena, zatwierdzenia, metryki, a po `S-12` budżety), nie przechodzi CI.** — Archived 2026-12-10 → `context/archive/2026-12-10-mutation-testing/`. Lesson: —.
 - **S-31: zespół widzi, które z ryzyk OWASP LLM Top 10 (LLM01–LLM10) pokrywa kod i którym zabezpieczeniem, a każda luka ma miejsce w planie, w decyzjach albo w odrzuconych.** — Archived 2026-12-10 → `context/archive/2026-12-10-llm-threat-model/`. Lesson: —.
+- **S-17: prośba o prompt systemowy nie ujawnia ani promptu, ani canary, a odpowiedź z canary jest zatrzymana przed klientem.** — Archived 2026-12-10 → `context/archive/2026-12-10-prompt-leak-guard/`. Lesson: —.
