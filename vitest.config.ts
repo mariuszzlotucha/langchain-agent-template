@@ -1,18 +1,23 @@
 import { defineConfig } from "vitest/config";
 
+/** Settings shared with vitest.stryker.config.ts, so both keep LangSmith tracing off. */
+export const sharedTestSettings = {
+  environment: "node",
+  passWithNoTests: true,
+  testTimeout: 10_000,
+  // Any of these set to "true" in the shell or CI makes @langchain/core add its default tracer,
+  // which sends raw test data to LangSmith without the anonymizer. Projects inherit this.
+  env: {
+    LANGSMITH_TRACING: "false",
+    LANGSMITH_TRACING_V2: "false",
+    LANGCHAIN_TRACING: "false",
+    LANGCHAIN_TRACING_V2: "false",
+  },
+};
+
 export default defineConfig({
   test: {
-    environment: "node",
-    passWithNoTests: true,
-    testTimeout: 10_000,
-    // Any of these set to "true" in the shell or CI makes @langchain/core add its default tracer,
-    // which sends raw test data to LangSmith without the anonymizer. Projects inherit this.
-    env: {
-      LANGSMITH_TRACING: "false",
-      LANGSMITH_TRACING_V2: "false",
-      LANGCHAIN_TRACING: "false",
-      LANGCHAIN_TRACING_V2: "false",
-    },
+    ...sharedTestSettings,
     projects: [
       {
         extends: true,

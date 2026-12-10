@@ -1,0 +1,124 @@
+# .github/workflows/mutation.yml — mutation testing (StrykerJS) of the key modules changed by a pull request to main.
+# The key modules are listed in mutation-modules.txt; the rules of the list (which changed paths match it) and of the
+# per-file thresholds live in one place, scripts/mutation-modules.mjs, which both jobs run. `npm run test:mutation`
+# runs the same rules locally.
+#
+# changes  — first checks that no value in mutation-baseline.json went down against the base branch (baselines only
+#   go up). Then selects the changed files of the pull request (base...head) that are on the list, or the whole list
+#   when the PR changes the configuration of the check (TRIGGER_PATHS in scripts/mutation-modules.mjs: the baseline,
+#   the Stryker and Vitest configs, the list, the rules, the lockfile, this workflow). It answers run=false only
+#   when the diff succeeded and nothing is selected; an error of git or node fails the job.
+# mutation — Stryker on the selected files only. It fails when a file scores more than 5 points below its baseline
+#   in mutation-baseline.json, has no baseline, has no valid mutants but a positive baseline, or is missing from the
+#   report, when the whole run is below the global `break` of stryker.config.mjs, or when there is no report. The
+#   table of per-file scores goes to the job summary, also when the check is red.
+#
+# The trigger has no path filters: a workflow skipped by a path filter never reports, so a required check would stay
+# pending. A pull request that changes no key module skips the job `mutation` by its job-level `if:`, and a skipped
+# job reports `skipped`, which satisfies a required check. The `if:` fails safe: the job runs unless `changes`
+# answers `false`, and with an empty list of files it fails instead of passing.
+name: Mutation
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the older run: only the newest head is worth mutating.
+concurrency:
+  group: mutation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      files: ${{ steps.select.outputs.files }}
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # No cache and no `npm ci`: scripts/mutation-modules.mjs has no dependencies.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # Before the select step on purpose: when a baseline went down, the select step never runs, the job has no
+      # outputs, and the job `mutation` runs and fails on the empty list. The required check is `mutation`, so a red
+      # `changes` alone would not block the merge. A base branch without mutation-baseline.json (the PR that adds it)
+      # has nothing to compare; any other error of git fails the step.
+      - name: Check that baselines only go up
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          base="$RUNNER_TEMP/base-mutation-baseline.json"
+          listed=$(git ls-tree --name-only "origin/$BASE_REF" -- mutation-baseline.json)
+          if [ -n "$listed" ]; then
+            git show "origin/$BASE_REF:mutation-baseline.json" > "$base"
+          else
+            echo "No mutation-baseline.json on origin/$BASE_REF"
+          fi
+          node scripts/mutation-modules.mjs --compare-baseline "$base"
+
+      # pipefail: a failed `git diff` fails the step instead of looking like an empty list.
+      # core.quotePath=false: git prints non-ASCII paths as they are, not quoted, so they can match the list.
+      - name: Select changed key modules
+        id: select
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          files=$(git -c core.quotePath=false diff --name-only --diff-filter=d "origin/$BASE_REF...HEAD" | node scripts/mutation-modules.mjs --filter)
+          run=true
+          if [ -z "$files" ]; then run=false; fi
+          echo "files=$files" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Changed key modules: ${files:-none}"
+
+  # A whole-list run on ubuntu-latest took 92 min (plan Manual 2.4, run 48556259792: 1361 mutants, score 82.59).
+  # 140 = 92 x 1.5, rounded up, as the plan sets it. Splitting into parallel jobs: docs/TO-BE-DISCUSSED.md, T32.
+  mutation:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+
+      # One step, not two: steps have no `if:`, so a separate summary step would not run after a red Stryker.
+      # Stryker and the per-file check both run; the step fails when either of them fails.
+      - name: Run Stryker on the changed key modules
+        env:
+          FILES: ${{ needs.changes.outputs.files }}
+        run: |
+          if [ -z "$FILES" ]; then
+            echo "::error::No files to mutate: the changes job gave an empty list or failed"
+            exit 1
+          fi
+          stryker=0
+          npm run test:mutation -- --mutate "$FILES" || stryker=$?
+          check=0
+          table=$(node scripts/mutation-modules.mjs --check reports/mutation/mutation.json --files "$FILES") || check=$?
+          echo "$table"
+          {
+            echo "## Mutation score"
+            echo
+            if [ -n "$table" ]; then echo "$table"; else echo "No per-file scores: the mutation report is missing or invalid."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$stryker" -ne 0 ]; then echo "::error::Stryker exited with code $stryker"; fi
+          if [ "$check" -ne 0 ]; then echo "::error::The per-file mutation check exited with code $check"; fi
+          if [ "$stryker" -ne 0 ] || [ "$check" -ne 0 ]; then exit 1; fi
