@@ -1,27 +1,47 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   checkScores,
+  compareBaselines,
+  expandModules,
   MARGIN,
   type MutationReport,
   mutateGlobs,
   readModules,
   selectChanged,
+  selectForPr,
+  TRIGGER_PATHS,
 } from "../../../scripts/mutation-modules.mjs";
 import strykerConfig from "../../../stryker.config.mjs";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const LIST = `${ROOT}mutation-modules.txt`;
+
+let tmp: string;
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "mutation-modules-"));
+});
+afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** Writes empty files at the given paths under `root`, creating their directories. */
+function touch(root: string, paths: readonly string[]): void {
+  for (const path of paths) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), "");
+  }
+}
 
 /** Every `*.ts` file (not `*.test.ts`) under a directory entry, as repo-relative paths. */
 function filesUnder(dir: string): string[] {
@@ -75,7 +95,7 @@ describe("mutation-modules.txt", () => {
 
 describe("readModules and mutateGlobs", () => {
   it("skips comments and blank lines", () => {
-    const path = join(mkdtempSync(join(tmpdir(), "mutation-modules-")), "list.txt");
+    const path = join(tmp, "list.txt");
     writeFileSync(
       path,
       "# domain\n\nsrc/domain/\n  # indented comment\n  src/config/refund-policy.ts  \n",
@@ -122,26 +142,55 @@ describe("checkScores", () => {
     expect(rows.find((row) => row.file === "src/b.ts")?.ok).toBe(true);
   });
 
-  it("does not reject a file without a baseline entry", () => {
-    const { failed, rows } = checkScores(reportOf({ "src/new.ts": ["Survived"] }), {}, 5);
-    expect(failed).toEqual([]);
-    expect(rows[0]?.threshold).toBeNull();
+  it("rejects a file without a baseline entry and says why", () => {
+    const { failed, rows } = checkScores(reportOf({ "src/new.ts": ["Killed"] }), {}, 5);
+    expect(failed).toEqual(["src/new.ts"]);
+    expect(rows[0]).toMatchObject({ threshold: null, ok: false, reason: "no baseline" });
   });
 
-  it("does not reject a file without valid mutants", () => {
+  it("rejects a file without valid mutants when its baseline is positive", () => {
     const { failed, rows } = checkScores(
-      reportOf({ "src/a.ts": ["CompileError", "Ignored"] }),
+      reportOf({ "src/a.ts": ["CompileError", "RuntimeError"] }),
       { "src/a.ts": 80 },
       5,
     );
+    expect(failed).toEqual(["src/a.ts"]);
+    expect(rows[0]).toMatchObject({ score: null, ok: false, reason: "no valid mutants" });
+  });
+
+  it("accepts a file without valid mutants when its baseline is 0", () => {
+    const { failed, rows } = checkScores(
+      reportOf({ "src/a.ts": ["Ignored", "Ignored"] }),
+      { "src/a.ts": 0 },
+      5,
+    );
     expect(failed).toEqual([]);
-    expect(rows[0]?.score).toBeNull();
+    expect(rows[0]).toMatchObject({ score: null, ok: true, reason: null });
+  });
+
+  it("rejects a requested file that is missing from the report", () => {
+    const report = reportOf({ "src/a.ts": strong });
+    const baseline = { "src/a.ts": 80, "src/b.ts": 80 };
+    const { failed, rows } = checkScores(report, baseline, 5, ["src/a.ts", "./src/b.ts"]);
+    expect(failed).toEqual(["src/b.ts"]);
+    expect(rows.find((row) => row.file === "src/b.ts")).toMatchObject({
+      mutants: 0,
+      score: null,
+      baseline: 80,
+      ok: false,
+      reason: "not in report",
+    });
+  });
+
+  it("accepts a report that has every requested file", () => {
+    const report = reportOf({ "src/a.ts": strong });
+    expect(checkScores(report, { "src/a.ts": 80 }, 5, ["src/a.ts"]).failed).toEqual([]);
   });
 
   it("counts Killed and Timeout as detected and ignores errors", () => {
     const { rows } = checkScores(
       reportOf({ "src/a.ts": ["Killed", "Timeout", "Survived", "NoCoverage", "RuntimeError"] }),
-      {},
+      { "src/a.ts": 50 },
       5,
     );
     expect(rows[0]).toMatchObject({ mutants: 5, killed: 1, timeout: 1, score: 50 });
@@ -154,6 +203,111 @@ describe("checkScores", () => {
   });
 
   it("uses a margin of 5 points", () => expect(MARGIN).toBe(5));
+});
+
+describe("expandModules", () => {
+  it("lists the .ts files under a directory entry at any depth, without tests, and keeps file entries", () => {
+    touch(tmp, [
+      "src/domain/b.ts",
+      "src/domain/a.ts",
+      "src/domain/sub/c.ts",
+      "src/domain/a.test.ts",
+      "src/domain/notes.md",
+      "src/config/refund-policy.ts",
+    ]);
+    expect(expandModules(["src/domain/", "src/config/refund-policy.ts"], tmp)).toEqual([
+      "src/domain/a.ts",
+      "src/domain/b.ts",
+      "src/domain/sub/c.ts",
+      "src/config/refund-policy.ts",
+    ]);
+  });
+
+  it("fails on a directory entry that does not exist", () =>
+    expect(() => expandModules(["src/missing/"], tmp)).toThrow());
+
+  it("expands the real list to the keys of mutation-baseline.json", () => {
+    const baseline = JSON.parse(readFileSync(`${ROOT}mutation-baseline.json`, "utf8")) as object;
+    expect(expandModules(readModules(LIST), ROOT).sort()).toEqual(Object.keys(baseline).sort());
+  });
+});
+
+describe("selectForPr", () => {
+  const entries = ["src/domain/", "src/config/refund-policy.ts"];
+  beforeEach(() =>
+    touch(tmp, ["src/domain/a.ts", "src/domain/b.ts", "src/config/refund-policy.ts"]),
+  );
+
+  it("selects only the changed listed files when no trigger path changed", () =>
+    expect(selectForPr(entries, ["README.md", "src/domain/b.ts"], tmp)).toEqual([
+      "src/domain/b.ts",
+    ]));
+
+  it("selects the whole expanded list when any trigger path changed", () => {
+    for (const trigger of TRIGGER_PATHS) {
+      expect(selectForPr(entries, ["README.md", trigger], tmp), trigger).toEqual([
+        "src/domain/a.ts",
+        "src/domain/b.ts",
+        "src/config/refund-policy.ts",
+      ]);
+    }
+  });
+
+  it("has the configuration of the check as trigger paths", () =>
+    expect([...TRIGGER_PATHS].sort()).toEqual(
+      [
+        "mutation-baseline.json",
+        "stryker.config.mjs",
+        "vitest.stryker.config.ts",
+        "mutation-modules.txt",
+        "scripts/mutation-modules.mjs",
+        "package-lock.json",
+        ".github/workflows/mutation.yml",
+      ].sort(),
+    ));
+
+  it("fails on a selected path with a comma, which Stryker would split", () =>
+    expect(() => selectForPr(entries, ["src/domain/a,b.ts"], tmp)).toThrow(/comma/));
+
+  it("ignores a comma in a path that is not selected", () =>
+    expect(selectForPr(entries, ["docs/a,b.md"], tmp)).toEqual([]));
+});
+
+describe("compareBaselines", () => {
+  const expanded = ["src/a.ts", "src/b.ts"];
+
+  it("accepts equal and raised values and new keys", () =>
+    expect(
+      compareBaselines(
+        { "src/a.ts": 70, "src/b.ts": 80 },
+        { "src/a.ts": 70, "src/b.ts": 85, "src/c.ts": 1 },
+        expanded,
+      ),
+    ).toEqual([]));
+
+  it("rejects a lowered value", () =>
+    expect(
+      compareBaselines(
+        { "src/a.ts": 70, "src/b.ts": 80 },
+        { "src/a.ts": 69.99, "src/b.ts": 80 },
+        expanded,
+      ),
+    ).toEqual([{ file: "src/a.ts", base: 70, head: 69.99 }]));
+
+  it("rejects a removed key whose file is still on the list", () =>
+    expect(
+      compareBaselines({ "src/a.ts": 70, "src/b.ts": 80 }, { "src/b.ts": 80 }, expanded),
+    ).toEqual([{ file: "src/a.ts", base: 70, head: null }]));
+
+  it("accepts a removed key whose file left the list", () =>
+    expect(
+      compareBaselines({ "src/gone.ts": 70, "src/a.ts": 1 }, { "src/a.ts": 1 }, expanded),
+    ).toEqual([]));
+
+  it("rejects a value that is no longer a number", () =>
+    expect(compareBaselines({ "src/a.ts": 70 }, { "src/a.ts": "90" }, expanded)).toEqual([
+      { file: "src/a.ts", base: 70, head: null },
+    ]));
 });
 
 describe("mutation-baseline.json", () => {
@@ -179,4 +333,21 @@ describe("stryker.config.mjs", () => {
     expect(strykerConfig.thresholds.break).toBeGreaterThanOrEqual(0);
     expect(strykerConfig.thresholds.break).toBeLessThanOrEqual(100);
   });
+
+  it("has a break no stricter than the lowest per-file threshold, floored to 5 points", () => {
+    const baseline = JSON.parse(readFileSync(`${ROOT}mutation-baseline.json`, "utf8")) as Record<
+      string,
+      number
+    >;
+    // Files with valid mutants only: a baseline of 0 means no score, as for triage.ts.
+    const lowest = Math.min(
+      ...Object.values(baseline)
+        .filter((value) => value > 0)
+        .map((value) => value - MARGIN),
+    );
+    expect(strykerConfig.thresholds.break).toBe(Math.floor(lowest / 5) * 5);
+  });
+
+  it("points tsconfigFile at a file that does not exist, so Stryker leaves tsconfig.json alone", () =>
+    expect(existsSync(`${ROOT}${strykerConfig.tsconfigFile}`)).toBe(false));
 });

@@ -57,6 +57,8 @@ Kolumny:
 
 `break: 60`. Najniższy wynik pliku to 63,16 (`src/observability/model-prices.ts`). Zaokrąglony w dół do pełnych 5 punktów daje 60. Łączny wynik przebiegu to 82,59, więc pełny przebieg ma zapas ponad 22 punktów. `break` działa tylko jako bezpiecznik na cały przebieg. Właściwą bramką są progi per plik: wynik bazowy z `mutation-baseline.json` minus 5 punktów. Wartości bazowe są zaokrąglone w dół do 0,01, więc ten sam przebieg zawsze przechodzi `--check`. `break` i wartości bazowe zmieniamy tylko w górę.
 
+**Zmiana po przeglądzie implementacji (F5 w `reviews/impl-review.md`): `break: 55`.** `break: 60` był ostrzejszy od progu per plik dla `src/observability/model-prices.ts`: wynik bazowy 63,15 minus 5 punktów daje próg 58,15. PR, który zmienia tylko ten plik i dostaje wynik od 58,15 do 60, przeszedłby `--check`, ale nie `break`. Nowa reguła: `break` to najniższy próg per plik (wynik bazowy minus 5, tylko pliki z ważnymi mutantami) zaokrąglony w dół do 5 punktów. 58,15 daje 55. Pilnuje tego test w `tests/unit/scripts/mutation-modules.test.ts`. To nie jest obniżenie progu bez powodu: wartość wynika z tej samej reguły, którą od teraz stosujemy przy każdej zmianie wartości bazowych.
+
 Pliki z najniższym wynikiem, do poprawy testów w osobnej zmianie:
 
 | Plik | Wynik | Survived | NoCoverage |

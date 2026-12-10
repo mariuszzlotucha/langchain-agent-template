@@ -10,6 +10,7 @@ import { type CommandAnswer, loadSteps, runStep } from "./helpers/workflow-steps
 // (tests/unit/scripts/mutation-modules.test.ts), here only how the steps wire them.
 const WORKFLOW = ".github/workflows/mutation.yml";
 const CI_WORKFLOW = ".github/workflows/ci.yml";
+const BASELINE_STEP = "Check that baselines only go up";
 const SELECT_STEP = "Select changed key modules";
 const STRYKER_STEP = "Run Stryker on the changed key modules";
 const RULES = "scripts/mutation-modules.mjs";
@@ -50,6 +51,12 @@ interface Workflow {
 const repoPath = (file: string) => resolve(import.meta.dirname, "../../..", file);
 
 const readRepoFile = (file: string) => readFileSync(repoPath(file), "utf8");
+
+/** The real baseline: its keys are the expanded list of key modules. */
+const realBaseline = JSON.parse(readRepoFile(BASELINE)) as Record<string, number>;
+const keyModules = Object.keys(realBaseline).sort();
+/** An empty file for every key module, so the rules module can expand the list in the step's directory. */
+const keyModuleFiles = Object.fromEntries(keyModules.map((file) => [file, ""]));
 
 const workflow = parse(readRepoFile(WORKFLOW)) as Workflow;
 const jobs = Object.entries(workflow.jobs);
@@ -180,6 +187,75 @@ describe("changes job", () => {
       BASE_REF: expect.stringMatching(/^\$\{\{ github\.base_ref \}\}$/),
     });
   });
+
+  it("checks the baselines before selecting, with the base branch through env", () => {
+    // A failed baseline check must leave the job without outputs, so the required job `mutation` fails.
+    const names = (job.steps ?? []).map((step) => step.name);
+    expect(names).toContain(BASELINE_STEP);
+    expect(names.indexOf(BASELINE_STEP)).toBeLessThan(names.indexOf(SELECT_STEP));
+    const check = (job.steps ?? []).find((step) => step.name === BASELINE_STEP);
+    expect(check?.env).toEqual({
+      BASE_REF: expect.stringMatching(/^\$\{\{ github\.base_ref \}\}$/),
+    });
+  });
+});
+
+describe(BASELINE_STEP, () => {
+  // The git stub gives every call the same answer: `ls-tree` only needs a non-empty output, and `show` prints the base.
+  const check = (git: CommandAnswer, headBaseline: Record<string, number> = realBaseline) =>
+    runStep(WORKFLOW, BASELINE_STEP, {
+      env: { BASE_REF: "main" },
+      git,
+      files: {
+        [RULES]: readRepoFile(RULES),
+        [LIST]: readRepoFile(LIST),
+        [BASELINE]: JSON.stringify(headBaseline),
+        ...keyModuleFiles,
+      },
+    });
+  const withBase = (base: Record<string, number>) => ({ status: 0, stdout: JSON.stringify(base) });
+  const [first = "", second = ""] = keyModules;
+
+  it("reads the baseline of the base branch with git", () => {
+    const result = check(withBase(realBaseline));
+    expect(result.status).toBe(0);
+    expect(result.git).toEqual([
+      ["ls-tree", "--name-only", "origin/main", "--", BASELINE],
+      ["show", `origin/main:${BASELINE}`],
+    ]);
+  });
+
+  it("fails and names the file when a baseline went down", () => {
+    const lowered = { ...realBaseline, [first]: (realBaseline[first] ?? 0) - 0.01 };
+    const result = check(withBase(realBaseline), lowered);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(first);
+  });
+
+  it("fails when a listed file lost its baseline", () => {
+    const { [second]: _removed, ...rest } = realBaseline;
+    const result = check(withBase(realBaseline), rest);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(`${second}: `);
+    expect(result.stdout).toContain("removed");
+  });
+
+  it("passes when a baseline went up", () => {
+    const lowerBase = { ...realBaseline, [first]: 0 };
+    const result = check(withBase(lowerBase));
+    expect(result.status).toBe(0);
+  });
+
+  it("passes without git show when the base branch has no baseline", () => {
+    const result = check({ status: 0, stdout: "" });
+    expect(result.status).toBe(0);
+    expect(result.git).toEqual([["ls-tree", "--name-only", "origin/main", "--", BASELINE]]);
+  });
+
+  it("fails when git fails", () => {
+    const result = check({ status: 128, stderr: "fatal: Not a valid object name origin/main\n" });
+    expect(result.status).not.toBe(0);
+  });
 });
 
 describe(SELECT_STEP, () => {
@@ -187,13 +263,38 @@ describe(SELECT_STEP, () => {
     runStep(WORKFLOW, SELECT_STEP, {
       env: { BASE_REF: "main" },
       git,
-      files: { [RULES]: readRepoFile(RULES), [LIST]: readRepoFile(LIST) },
+      files: { [RULES]: readRepoFile(RULES), [LIST]: readRepoFile(LIST), ...keyModuleFiles },
     });
   const diff = (changed: string) => select({ status: 0, stdout: changed });
 
-  it("runs the diff of the pull request without deleted files", () => {
+  it("runs the diff of the pull request without deleted files and with unquoted paths", () => {
     const result = diff("src/domain/usage-day.ts\n");
-    expect(result.git).toEqual([["diff", "--name-only", "--diff-filter=d", "origin/main...HEAD"]]);
+    expect(result.git).toEqual([
+      [
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--name-only",
+        "--diff-filter=d",
+        "origin/main...HEAD",
+      ],
+    ]);
+  });
+
+  it("answers true with the whole list when the configuration of the check changed", () => {
+    for (const changed of [BASELINE, "package-lock.json", WORKFLOW, "stryker.config.mjs"]) {
+      const result = diff(`README.md\n${changed}\n`);
+      expect(result.status, changed).toBe(0);
+      expect(result.outputs.run, changed).toBe("true");
+      expect(result.outputs.files?.split(",").sort(), changed).toEqual(keyModules);
+    }
+  });
+
+  it("fails without an answer when a selected path has a comma", () => {
+    const result = diff("src/domain/a,b.ts\n");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("comma");
+    expect(result.outputs).toEqual({});
   });
 
   it("answers true with the one key module a pull request changes", () => {
@@ -268,6 +369,19 @@ describe(STRYKER_STEP, () => {
   it("passes the list of files to Stryker as --mutate", () => {
     const result = stryker(FILES, { status: 0 }, atBaseline);
     expect(result.npm).toEqual([["run", "test:mutation", "--", "--mutate", FILES]]);
+  });
+
+  it("passes the list of files to the per-file check", () => {
+    const step = loadSteps(WORKFLOW).find((candidate) => candidate.name === STRYKER_STEP);
+    expect(step?.run).toContain(`node ${RULES} --check ${REPORT} --files "$FILES"`);
+  });
+
+  it("fails when a requested file is missing from the report, though Stryker passed", () => {
+    const onlyUsageDay = report({ "src/domain/usage-day.ts": [killed, killed] });
+    const result = stryker(FILES, { status: 0 }, onlyUsageDay);
+    expect(result.status).toBe(1);
+    expect(result.summary).toContain("**not in report**");
+    expect(result.summary).toContain("`src/domain/refund.ts`");
   });
 
   it("passes with the table in the summary when every file is within its threshold", () => {

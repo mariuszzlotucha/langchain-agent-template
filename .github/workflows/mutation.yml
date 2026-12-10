@@ -3,11 +3,15 @@
 # per-file thresholds live in one place, scripts/mutation-modules.mjs, which both jobs run. `npm run test:mutation`
 # runs the same rules locally.
 #
-# changes  — the changed files of the pull request (base...head) that are on the list. It answers run=false only
-#   when the diff succeeded and no changed file is on the list; an error of git or node fails the job.
+# changes  — first checks that no value in mutation-baseline.json went down against the base branch (baselines only
+#   go up). Then selects the changed files of the pull request (base...head) that are on the list, or the whole list
+#   when the PR changes the configuration of the check (TRIGGER_PATHS in scripts/mutation-modules.mjs: the baseline,
+#   the Stryker and Vitest configs, the list, the rules, the lockfile, this workflow). It answers run=false only
+#   when the diff succeeded and nothing is selected; an error of git or node fails the job.
 # mutation — Stryker on the selected files only. It fails when a file scores more than 5 points below its baseline
-#   in mutation-baseline.json, when the whole run is below the global `break` of stryker.config.mjs, or when there
-#   is no report. The table of per-file scores goes to the job summary, also when the check is red.
+#   in mutation-baseline.json, has no baseline, has no valid mutants but a positive baseline, or is missing from the
+#   report, when the whole run is below the global `break` of stryker.config.mjs, or when there is no report. The
+#   table of per-file scores goes to the job summary, also when the check is red.
 #
 # The trigger has no path filters: a workflow skipped by a path filter never reports, so a required check would stay
 # pending. A pull request that changes no key module skips the job `mutation` by its job-level `if:`, and a skipped
@@ -44,21 +48,41 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # Before the select step on purpose: when a baseline went down, the select step never runs, the job has no
+      # outputs, and the job `mutation` runs and fails on the empty list. The required check is `mutation`, so a red
+      # `changes` alone would not block the merge. A base branch without mutation-baseline.json (the PR that adds it)
+      # has nothing to compare; any other error of git fails the step.
+      - name: Check that baselines only go up
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -o pipefail
+          base="$RUNNER_TEMP/base-mutation-baseline.json"
+          listed=$(git ls-tree --name-only "origin/$BASE_REF" -- mutation-baseline.json)
+          if [ -n "$listed" ]; then
+            git show "origin/$BASE_REF:mutation-baseline.json" > "$base"
+          else
+            echo "No mutation-baseline.json on origin/$BASE_REF"
+          fi
+          node scripts/mutation-modules.mjs --compare-baseline "$base"
+
       # pipefail: a failed `git diff` fails the step instead of looking like an empty list.
+      # core.quotePath=false: git prints non-ASCII paths as they are, not quoted, so they can match the list.
       - name: Select changed key modules
         id: select
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           set -o pipefail
-          files=$(git diff --name-only --diff-filter=d "origin/$BASE_REF...HEAD" | node scripts/mutation-modules.mjs --filter)
+          files=$(git -c core.quotePath=false diff --name-only --diff-filter=d "origin/$BASE_REF...HEAD" | node scripts/mutation-modules.mjs --filter)
           run=true
           if [ -z "$files" ]; then run=false; fi
           echo "files=$files" >> "$GITHUB_OUTPUT"
           echo "run=$run" >> "$GITHUB_OUTPUT"
           echo "Changed key modules: ${files:-none}"
 
-  # The timeout is the time of a run over the whole list on a GitHub runner, times 1.5.
+  # Provisional: 60 is the plan's starting value, not a measurement. A run over the whole list took 67 min locally on
+  # 8 cores; set this from the CI measurement of a whole-list run (plan Manual 2.4) times 1.5.
   mutation:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
@@ -88,7 +112,7 @@ jobs:
           stryker=0
           npm run test:mutation -- --mutate "$FILES" || stryker=$?
           check=0
-          table=$(node scripts/mutation-modules.mjs --check reports/mutation/mutation.json) || check=$?
+          table=$(node scripts/mutation-modules.mjs --check reports/mutation/mutation.json --files "$FILES") || check=$?
           echo "$table"
           {
             echo "## Mutation score"

@@ -4,6 +4,7 @@ declare const config: {
   vitest: { configFile: string };
   mutate: string[];
   checkers: string[];
+  tsconfigFile: string;
   ignoreStatic: boolean;
   disableBail: boolean;
   reporters: string[];

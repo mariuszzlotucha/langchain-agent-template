@@ -5,13 +5,21 @@
  *
  * CLI, run from the repo root (paths are relative to the working directory):
  *   node scripts/mutation-modules.mjs --filter < changed-paths
- *     prints the listed files among the paths from stdin, comma separated
- *   node scripts/mutation-modules.mjs --check reports/mutation/mutation.json
+ *     prints the files to mutate for the paths from stdin, comma separated: the listed files among
+ *     them, or the whole expanded list when a path of TRIGGER_PATHS changed; exit code 1 when a
+ *     selected path contains a comma
+ *   node scripts/mutation-modules.mjs --check reports/mutation/mutation.json [--files <a,b>]
  *     prints a Markdown table of per-file scores; exit code 1 when a file is more than MARGIN
- *     points below its baseline, or when the report or the baseline is missing
+ *     points below its baseline, has no baseline entry, has no valid mutants but a positive
+ *     baseline, or (with --files) a requested file has no row; also when the report or the
+ *     baseline is missing
+ *   node scripts/mutation-modules.mjs --compare-baseline <base.json>
+ *     compares <base.json> (the baseline of the base branch) with mutation-baseline.json; exit
+ *     code 1 when a value went down or a key of a listed file was removed. A missing <base.json>
+ *     passes: the base branch has no baseline yet
  */
-import { readFileSync } from "node:fs";
-import { isAbsolute, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Points a file may drop below its baseline score before the check fails. */
@@ -22,6 +30,20 @@ const BASELINE_FILE = "mutation-baseline.json";
 const TEST_FILE = /\.test\.ts$/;
 const DETECTED = new Set(["Killed", "Timeout"]);
 const UNDETECTED = new Set(["Survived", "NoCoverage"]);
+
+/**
+ * Paths that configure the check. A pull request that changes any of them mutates the whole list,
+ * so a change to the thresholds, the Stryker setup or the dependencies cannot skip the check.
+ */
+export const TRIGGER_PATHS = Object.freeze([
+  "mutation-baseline.json",
+  "stryker.config.mjs",
+  "vitest.stryker.config.ts",
+  "mutation-modules.txt",
+  "scripts/mutation-modules.mjs",
+  "package-lock.json",
+  ".github/workflows/mutation.yml",
+]);
 
 /** Entries of the list: one path per line, blank lines and `#` comments skipped. */
 export function readModules(path) {
@@ -51,6 +73,54 @@ export function selectChanged(entries, changedPaths) {
   return [...new Set(paths.filter((path) => isListed(entries, path)))];
 }
 
+/**
+ * The list as files on disk under `root`: a directory entry becomes its `*.ts` files at any depth
+ * (sorted, without `*.test.ts`), a file entry stays as it is. A missing directory throws.
+ */
+export function expandModules(entries, root) {
+  return entries.flatMap((entry) => {
+    if (!entry.endsWith("/")) return [entry];
+    if (!statSync(join(root, entry)).isDirectory()) throw new Error(`${entry} is not a directory`);
+    return readdirSync(join(root, entry), { recursive: true, encoding: "utf8" })
+      .map((name) => `${entry}${name.replaceAll("\\", "/")}`)
+      .filter((path) => path.endsWith(".ts") && !TEST_FILE.test(path))
+      .sort();
+  });
+}
+
+/**
+ * The files the PR check mutates: the whole expanded list when a path of TRIGGER_PATHS changed,
+ * otherwise the changed listed files. Throws on a selected path with a comma, because the list
+ * reaches Stryker comma separated.
+ */
+export function selectForPr(entries, changedPaths, root) {
+  const paths = changedPaths.map((path) => path.trim());
+  const selected = paths.some((path) => TRIGGER_PATHS.includes(path))
+    ? expandModules(entries, root)
+    : selectChanged(entries, paths);
+  const withComma = selected.filter((path) => path.includes(","));
+  if (withComma.length > 0) {
+    throw new Error(`a path to mutate contains a comma: ${withComma.join(" ")}`);
+  }
+  return selected;
+}
+
+/**
+ * Baseline values that went down from `base` to `head`. A key missing from `head` (or no longer a
+ * number) counts when its file is still in `expanded`; a new key never counts.
+ */
+export function compareBaselines(base, head, expanded) {
+  const offenders = [];
+  for (const [file, before] of Object.entries(base)) {
+    if (typeof before !== "number") continue;
+    const after = typeof head[file] === "number" ? head[file] : null;
+    if (after === null ? expanded.includes(file) : after < before) {
+      offenders.push({ file, base: before, head: after });
+    }
+  }
+  return offenders;
+}
+
 /** A report key as a repo-relative path with forward slashes. */
 function normalizePath(file) {
   const path = isAbsolute(file) ? relative(process.cwd(), file) : file;
@@ -72,22 +142,43 @@ function scoreFile(mutants) {
   };
 }
 
+/** Why a row fails, or null when it passes. */
+function failure(score, base, threshold) {
+  if (base === null) return "no baseline";
+  if (score === null) return base === 0 ? null : "no valid mutants";
+  return score >= threshold ? null : "below threshold";
+}
+
 /**
- * One row per file of a Stryker JSON report, compared with the baseline. A file fails when its
- * score is below `baseline - margin`. A file without a baseline entry or without valid mutants
- * has no per-file threshold: only Stryker's global `break` applies to it.
+ * One row per file of a Stryker JSON report, compared with the baseline, plus a row for every
+ * `requested` file the report does not have. The check fails closed: a file fails when its score
+ * is below `baseline - margin`, when it has no baseline entry, when it has no valid mutants but a
+ * positive baseline (only a baseline of 0 allows "no score"), or when it is missing from the report.
  */
-export function checkScores(report, baseline, margin) {
-  const rows = Object.entries(report.files)
-    .map(([file, result]) => {
-      const path = normalizePath(file);
-      const counts = scoreFile(result.mutants);
-      const base = typeof baseline[path] === "number" ? baseline[path] : null;
-      const threshold = base === null ? null : base - margin;
-      const ok = threshold === null || counts.score === null || counts.score >= threshold;
-      return { file: path, ...counts, baseline: base, threshold, ok };
-    })
-    .sort((a, b) => a.file.localeCompare(b.file));
+export function checkScores(report, baseline, margin, requested = []) {
+  const baselineOf = (path) => (typeof baseline[path] === "number" ? baseline[path] : null);
+  const rows = Object.entries(report.files).map(([file, result]) => {
+    const path = normalizePath(file);
+    const counts = scoreFile(result.mutants);
+    const base = baselineOf(path);
+    const threshold = base === null ? null : base - margin;
+    const reason = failure(counts.score, base, threshold);
+    return { file: path, ...counts, baseline: base, threshold, ok: reason === null, reason };
+  });
+  const reported = new Set(rows.map((row) => row.file));
+  for (const file of new Set(requested.map(normalizePath))) {
+    if (reported.has(file)) continue;
+    const base = baselineOf(file);
+    rows.push({
+      file,
+      ...scoreFile([]),
+      baseline: base,
+      threshold: base === null ? null : base - margin,
+      ok: false,
+      reason: "not in report",
+    });
+  }
+  rows.sort((a, b) => a.file.localeCompare(b.file));
   return { rows, failed: rows.filter((row) => !row.ok).map((row) => row.file) };
 }
 
@@ -112,7 +203,7 @@ export function formatTable(rows) {
       formatNumber(row.score),
       formatNumber(row.baseline),
       formatNumber(row.threshold),
-      row.ok ? "ok" : "**below threshold**",
+      row.ok ? "ok" : `**${row.reason}**`,
     ].join(" | "),
   );
   return [...header, ...lines.map((line) => `| ${line} |`)].join("\n");
@@ -129,32 +220,72 @@ function readJson(path, what) {
 
 function runFilter() {
   const changed = readFileSync(0, "utf8").split(/\r?\n/);
-  process.stdout.write(`${selectChanged(readModules(LIST_FILE), changed).join(",")}\n`);
+  const selected = selectForPr(readModules(LIST_FILE), changed, process.cwd());
+  process.stdout.write(`${selected.join(",")}\n`);
 }
 
-function runCheck(reportPath) {
-  if (reportPath === undefined) throw new Error("usage: --check <mutation.json>");
+const CHECK_USAGE = "usage: --check <mutation.json> [--files <a,b>]";
+
+function runCheck(args) {
+  const [reportPath, flag, files, ...rest] = args;
+  if (reportPath === undefined || reportPath.startsWith("--")) throw new Error(CHECK_USAGE);
+  if (flag !== undefined && (flag !== "--files" || files === undefined || rest.length > 0)) {
+    throw new Error(CHECK_USAGE);
+  }
+  const requested = files === undefined ? [] : files.split(",").filter((file) => file !== "");
+  if (flag !== undefined && requested.length === 0) throw new Error("--files is empty");
   const report = readJson(reportPath, "mutation report");
   const baseline = readJson(BASELINE_FILE, "baseline");
   if (report === null || typeof report.files !== "object" || report.files === null) {
     throw new Error(`mutation report ${reportPath} has no files`);
   }
-  const { rows, failed } = checkScores(report, baseline, MARGIN);
+  const { rows, failed } = checkScores(report, baseline, MARGIN, requested);
   if (rows.length === 0) throw new Error(`mutation report ${reportPath} has no mutated files`);
   process.stdout.write(`${formatTable(rows)}\n`);
   if (failed.length > 0) {
+    const reasons = rows.filter((row) => !row.ok).map((row) => `${row.file} (${row.reason})`);
     process.stdout.write(
-      `\n${failed.length} file(s) more than ${MARGIN} points below the baseline in ${BASELINE_FILE}: ${failed.join(", ")}\n`,
+      `\n${failed.length} file(s) failed the check against ${BASELINE_FILE} (margin ${MARGIN} points): ${reasons.join(", ")}\n`,
     );
     process.exitCode = 1;
   }
 }
 
+function runCompareBaseline(basePath) {
+  if (basePath === undefined) throw new Error("usage: --compare-baseline <base.json>");
+  if (!existsSync(basePath)) {
+    process.stdout.write(`No base baseline at ${basePath}: nothing to compare\n`);
+    return;
+  }
+  const base = readJson(basePath, "base baseline");
+  const head = readJson(BASELINE_FILE, "baseline");
+  const offenders = compareBaselines(
+    base,
+    head,
+    expandModules(readModules(LIST_FILE), process.cwd()),
+  );
+  if (offenders.length === 0) {
+    process.stdout.write(`No value in ${BASELINE_FILE} went down\n`);
+    return;
+  }
+  const lines = offenders.map(
+    ({ file, base: before, head: after }) =>
+      `${file}: ${before} -> ${after === null ? "removed" : after}`,
+  );
+  process.stdout.write(
+    `${offenders.length} value(s) in ${BASELINE_FILE} went down; baselines only go up:\n${lines.join("\n")}\n`,
+  );
+  process.exitCode = 1;
+}
+
 function main(args) {
   try {
     if (args[0] === "--filter") return runFilter();
-    if (args[0] === "--check") return runCheck(args[1]);
-    throw new Error("usage: --filter | --check <mutation.json>");
+    if (args[0] === "--check") return runCheck(args.slice(1));
+    if (args[0] === "--compare-baseline") return runCompareBaseline(args[1]);
+    throw new Error(
+      "usage: --filter | --check <mutation.json> [--files <a,b>] | --compare-baseline <base.json>",
+    );
   } catch (error) {
     process.stderr.write(`mutation-modules: ${error instanceof Error ? error.message : error}\n`);
     process.exitCode = 1;

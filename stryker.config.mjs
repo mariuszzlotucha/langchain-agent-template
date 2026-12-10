@@ -23,8 +23,9 @@ export default {
   reporters: ["clear-text", "progress", "json"],
   jsonReporter: { fileName: "reports/mutation/mutation.json" },
   // The real gate is the per-file threshold in mutation-baseline.json (scripts/mutation-modules.mjs
-  // --check). `break` is only a safety net for the whole run: the lowest per-file score of the
-  // first measurement, rounded down to 5 points.
+  // --check). `break` is only a safety net for the whole run: the lowest per-file threshold
+  // (baseline minus MARGIN, over files with valid mutants), rounded down to 5 points, so it is
+  // never stricter than the per-file check (model-prices.ts: 63.15 - 5 = 58.15, so 55).
   // Tylko w górę, źródło: context/changes/mutation-testing/reviews/mutation-baseline.md
-  thresholds: { high: 80, low: 60, break: 60 },
+  thresholds: { high: 80, low: 60, break: 55 },
 };
