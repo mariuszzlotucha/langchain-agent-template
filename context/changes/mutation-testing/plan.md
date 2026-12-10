@@ -415,9 +415,9 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Automated
 
-- [x] 2.1 Testy workflow przechodzą: `npm run review:check`
-- [x] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test`
-- [x] 2.3 Testy wykrywają celowe zepsucie: `continue-on-error: true` na jobie `mutation` albo `== 'true'` w `if` daje czerwony `npm run review:check`; po cofnięciu zielony
+- [x] 2.1 Testy workflow przechodzą: `npm run review:check` — 25a3b3d
+- [x] 2.2 Bramka przechodzi: `npm run typecheck && npm run lint && npm test` — 25a3b3d
+- [x] 2.3 Testy wykrywają celowe zepsucie: `continue-on-error: true` na jobie `mutation` albo `== 'true'` w `if` daje czerwony `npm run review:check`; po cofnięciu zielony — 25a3b3d
 
 #### Manual
 
@@ -427,7 +427,7 @@ Dokumentacja opisuje nowy check. Próbny PR potwierdza, że bramka może być cz
 
 #### Automated
 
-- [ ] 3.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run review:check`
+- [x] 3.1 Bramka przechodzi: `npm run typecheck && npm run lint && npm test && npm run review:check`
 
 #### Manual
 
