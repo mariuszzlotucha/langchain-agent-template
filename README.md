@@ -88,7 +88,7 @@ langchain-agent-template/
 │  │     ├─ ask.ts           # jedna tura bez strumienia (/v1/chat)
 │  │     ├─ stream.ts        # tura jako strumień: streamMode updates / messages / custom
 │  │     ├─ run-config.ts    # recursionLimit, thread_id, runName, tags, metadata, signal
-│  │     ├─ finalize.ts      # odpowiedź końcowa i ostrzeżenia (cytowania, limity, UNBACKED_REFUND_CLAIM, PENDING_REFUND_CLAIM, PROMPT_LEAK)
+│  │     ├─ finalize.ts      # odpowiedź końcowa i ostrzeżenia (cytowania, limity, UNBACKED_REFUND_CLAIM, PENDING_REFUND_CLAIM)
 │  │     ├─ approvals.ts     # czekające zatwierdzenia z przerwań HITL per_call
 │  │     ├─ approval-policy.ts      # APPROVAL_POLICY: kto podejmuje którą decyzję
 │  │     ├─ approval-description.ts # opis zwrotu dla zatwierdzającego
