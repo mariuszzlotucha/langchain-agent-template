@@ -310,7 +310,7 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Manual
 
-- [ ] 1.4 Komunikat błędu wskazuje nazwę i plik
+- [x] 1.4 Komunikat błędu wskazuje nazwę i plik — zob. `reviews/manual-checks.md`
 
 ### Phase 2: Miejsca na luki w planie, decyzjach i odrzuconych
 
@@ -324,8 +324,8 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Manual
 
-- [ ] 2.6 Zadanie 11.29 da się wykonać bez pytań
-- [ ] 2.7 T33 ma pełny format punktu T
+- [x] 2.6 Zadanie 11.29 da się wykonać bez pytań — zob. `reviews/manual-checks.md`
+- [x] 2.7 T33 ma pełny format punktu T — zob. `reviews/manual-checks.md`
 
 ### Phase 3: Mapa OWASP LLM Top 10
 
@@ -338,4 +338,4 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Manual
 
-- [ ] 3.5 Mapa czytelna dla osoby spoza projektu w 2 minuty
+- [x] 3.5 Mapa czytelna dla osoby spoza projektu w 2 minuty — zob. `reviews/manual-checks.md`
