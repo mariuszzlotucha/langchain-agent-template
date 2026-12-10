@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { SUPPORT_SYSTEM_PROMPT } from "../agents/support/support.prompt.js";
+import { CANARY_LINE_TEMPLATE, SUPPORT_SYSTEM_PROMPT } from "../agents/support/support.prompt.js";
 import type { Env } from "../config/env.js";
 import { TRIAGE_CLASSIFY_PROMPT, TRIAGE_DRAFT_PROMPT } from "../graphs/ticket-triage/prompts.js";
 import { MULTI_QUERY_PROMPT } from "../retrieval/query-transforms.js";
@@ -23,7 +23,12 @@ export const PROMPTS: Readonly<{
   triageClassify: PromptDefinition;
   triageDraft: PromptDefinition;
 }> = {
-  support: { id: "support", version: 1, text: SUPPORT_SYSTEM_PROMPT },
+  // The template, not a canary: the text the agent gets is `buildSystemPrompt` with the core's canary.
+  support: {
+    id: "support",
+    version: 2,
+    text: `${SUPPORT_SYSTEM_PROMPT}\n${CANARY_LINE_TEMPLATE}`,
+  },
   multiQuery: { id: "multi_query", version: 1, text: MULTI_QUERY_PROMPT },
   triageClassify: { id: "triage_classify", version: 1, text: TRIAGE_CLASSIFY_PROMPT },
   triageDraft: { id: "triage_draft", version: 1, text: TRIAGE_DRAFT_PROMPT },

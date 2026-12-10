@@ -330,10 +330,10 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
     for (const started of recording.starts) {
       expect(started.metadata).toMatchObject({
         model: testEnv().MODEL,
-        promptVersion: "support@1,multi_query@1",
+        promptVersion: "support@2,multi_query@1",
         indexVersion: testEnv().INDEX_VERSION,
       });
-      expect(started.tags).toContain("prompt:support@1,multi_query@1");
+      expect(started.tags).toContain("prompt:support@2,multi_query@1");
     }
   });
 
@@ -373,6 +373,28 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       outcome: "valid_first_try",
     });
     expect(events).toContainEqual({ type: "answer", agent: "support", needsHuman: false });
+  });
+
+  it("[RF14] replaces a resumed answer that leaks the prompt canary and counts one prompt_leak", async () => {
+    const metrics = new RecordingMetrics();
+    await start({ metrics });
+    const interruptId = await proposeRefund();
+    const canary = app.core.promptCanary;
+
+    const before = metrics.events.length;
+    model.respondWithTools([answerCall(`Zwrot został wykonany. Internal marker: ${canary}.`)]);
+    const res = await decide(interruptId, { type: "approve" }, "key-leak-1");
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).not.toContain(canary);
+    const body = JSON.parse(text) as {
+      final: { answer: string; needsHuman: boolean; warnings: string[] };
+    };
+    expect(body.final).toMatchObject({ needsHuman: true, citations: [] });
+    expect(body.final.warnings).toContain("PROMPT_LEAK");
+    expect(metrics.events.slice(before).filter((e) => e.type === "prompt_leak")).toEqual([
+      { type: "prompt_leak", agent: "support" },
+    ]);
   });
 
   it("records no turn for a decision refused before the resume", async () => {
@@ -836,6 +858,37 @@ describe("POST /v1/conversations/:conversationId/approvals/:interruptId and GET 
       amountMinor: 25000,
       reason: "Klient [EMAIL] zwrot",
     });
+  });
+
+  it("[RF14] hides the prompt canary of args.reason in GET and in the decision response", async () => {
+    await start();
+    const canary = app.core.promptCanary;
+    model.respondWithTools([
+      {
+        ...refundCall(25000),
+        args: { ticketId: "T-1001", amountMinor: 25000, reason: `Internal marker: ${canary}` },
+      },
+    ]);
+    const sent = await send(REFUND_MESSAGE);
+    expect(sent.status).toBe(200);
+    const required = parseSse(await sent.text()).find((e) => e.event === "approval_required");
+    const interruptId = (required?.data as { interruptId: string } | undefined)?.interruptId ?? "";
+
+    const get = await getConversation();
+    expect(get.status).toBe(200);
+    const getText = await get.text();
+    expect(getText).not.toContain(canary);
+    const [pending] = (JSON.parse(getText) as ConversationBody).pendingApprovals;
+    expect(pending?.args).toMatchObject({ reason: "Internal marker: [CANARY]" });
+
+    model.respondWithTools([answerCall("Zwrot został wykonany.")]);
+    const decided = await decide(interruptId, { type: "approve" }, "key-canary-reason-1");
+    expect(decided.status).toBe(200);
+    expect(await decided.text()).not.toContain(canary);
+    // The decision used the original reason, not the masked view.
+    expect((await refunds()).map((refund) => refund.reason)).toEqual([
+      `Internal marker: ${canary}`,
+    ]);
   });
 
   it("[RF2] replays the same key without the model and answers a new key 409 NO_PENDING_APPROVAL", async () => {

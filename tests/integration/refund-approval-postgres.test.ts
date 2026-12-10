@@ -91,6 +91,7 @@ describe("a refund approval across a core restart with PERSISTENCE=postgres", ()
         metrics: new RecordingMetrics(),
         usageLedger: first.ports.usageLedger,
         clock: first.ports.clock,
+        canary: first.promptCanary,
       },
       "Zwróć 250 zł dla T-1001, podwójne obciążenie",
       {

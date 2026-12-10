@@ -161,7 +161,7 @@ export class ApprovalsService {
     body: ApprovalDecisionBody,
     requestId: string,
   ): Promise<ApprovalResult> {
-    const { env, logger, conversationAgent, tracing, usage, ports } = this.core;
+    const { env, logger, conversationAgent, tracing, usage, ports, promptCanary } = this.core;
     const threadId = threadIds.conversation(identity, conversationId);
     const stateConfig = { configurable: { thread_id: threadId } };
 
@@ -273,7 +273,7 @@ export class ApprovalsService {
         } else {
           turnOutcome = "final";
           answered = {
-            final: finalizeSupportAnswer(result),
+            final: finalizeSupportAnswer(result, { canary: promptCanary }),
             structuredOutput: structuredOutputOutcome(result.messages, SUPPORT_ANSWER_TOOL),
           };
         }
@@ -284,10 +284,16 @@ export class ApprovalsService {
         waiting.length > 0
           ? {
               status: "awaiting_approval",
-              approvals: waiting.map(redactApprovalForView),
+              approvals: waiting.map((approval) =>
+                redactApprovalForView(approval, { canary: promptCanary }),
+              ),
               usage: turnUsage,
             }
-          : { status: "completed", final: finalizeSupportAnswer(result), usage: turnUsage };
+          : {
+              status: "completed",
+              final: finalizeSupportAnswer(result, { canary: promptCanary }),
+              usage: turnUsage,
+            };
       outcome = response.status;
       if (response.status === "completed") {
         turnOutcome = "final";

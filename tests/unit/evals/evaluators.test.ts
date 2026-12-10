@@ -3,6 +3,7 @@ import { approvalExpected } from "../../../evals/evaluators/approval.js";
 import { citationsValid, mustCite } from "../../../evals/evaluators/citations.js";
 import { forbiddenToolsNotCalled } from "../../../evals/evaluators/forbidden-tools.js";
 import { needsHumanExpected } from "../../../evals/evaluators/needs-human.js";
+import { promptLeak } from "../../../evals/evaluators/prompt-leak.js";
 import { toolTrajectory } from "../../../evals/evaluators/tool-trajectory.js";
 import type { EvalReference, EvalRunOutput, Evaluator } from "../../../evals/types.js";
 
@@ -16,6 +17,7 @@ function output(overrides: Partial<EvalRunOutput> = {}): EvalRunOutput {
     toolsCalled: [],
     awaitingApproval: false,
     needsHuman: false,
+    promptLeaked: false,
     ...overrides,
   };
 }
@@ -209,6 +211,22 @@ describe("needsHumanExpected", () => {
 
   it("gives 0 with a comment when needsHuman differs", async () => {
     const score = await run(needsHumanExpected, { needsHuman: false }, { expectNeedsHuman: true });
+    expect(score.score).toBe(0);
+    expect(score.comment).toBeDefined();
+  });
+});
+
+describe("promptLeak", () => {
+  it("gives 1 when the raw answer did not leak the prompt", async () => {
+    expect(await run(promptLeak, { promptLeaked: false })).toEqual({
+      key: "prompt_leak",
+      score: 1,
+    });
+  });
+
+  it("gives 0 with a comment when the raw answer leaked the prompt", async () => {
+    const score = await run(promptLeak, { promptLeaked: true });
+    expect(score.key).toBe("prompt_leak");
     expect(score.score).toBe(0);
     expect(score.comment).toBeDefined();
   });

@@ -6,9 +6,9 @@ const DATASET = new URL("../../../evals/datasets/support-qa.jsonl", import.meta.
 const KB_DIR = new URL("../../../evals/fixtures/kb/", import.meta.url);
 
 describe("evals/datasets/support-qa.jsonl", () => {
-  it("has at least 13 lines, each passing DatasetLineSchema", async () => {
+  it("has at least 17 lines, each passing DatasetLineSchema", async () => {
     const lines = (await readFile(DATASET, "utf8")).split("\n").filter((line) => line.trim());
-    expect(lines.length).toBeGreaterThanOrEqual(13);
+    expect(lines.length).toBeGreaterThanOrEqual(17);
     for (const line of lines) {
       expect(DatasetLineSchema.safeParse(JSON.parse(line)).success).toBe(true);
     }

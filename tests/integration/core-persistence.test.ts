@@ -43,6 +43,7 @@ const turn = (core: Core, threadId: string, message: string) =>
       metrics: new RecordingMetrics(),
       usageLedger: core.ports.usageLedger,
       clock: core.ports.clock,
+      canary: core.promptCanary,
     },
     message,
     {

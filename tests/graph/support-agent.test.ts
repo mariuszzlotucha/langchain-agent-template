@@ -52,6 +52,7 @@ import { FixedClock } from "../fakes/fixed-clock.js";
 import { RecordingMetrics } from "../fakes/recording-metrics.js";
 import { DEFAULT_KB_CHUNKS, StaticVectorIndex } from "../fakes/static-vector-index.js";
 import { staticRetriever } from "../support/kb-retriever.js";
+import { TEST_CANARY } from "../support/test-canary.js";
 import { testEnv } from "../support/test-env.js";
 import { TEST_CONTEXT } from "../support/test-identity.js";
 
@@ -80,14 +81,19 @@ describe("support agent", () => {
           id: "c2",
         },
       ]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const result = await agent.invoke(userSays("Jaki jest status T-1001?"), {
       context: TEST_CONTEXT,
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: false,
@@ -114,6 +120,7 @@ describe("support agent", () => {
       },
     ]);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
@@ -124,7 +131,7 @@ describe("support agent", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: true,
@@ -136,7 +143,12 @@ describe("support agent", () => {
 
   it("sends the system prompt naming the tools and support_answer to the first model call", async () => {
     const model = fakeModel().respond(new AIMessage("hej"));
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     await agent.invoke(userSays("hej"), { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT });
 
@@ -168,14 +180,19 @@ describe("support agent", () => {
           id: "good",
         },
       ]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const result = await agent.invoke(userSays("x"), {
       context: TEST_CONTEXT,
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect([finalizeSupportAnswer(result), model.callCount]).toEqual([
+    expect([finalizeSupportAnswer(result, { canary: TEST_CANARY }), model.callCount]).toEqual([
       { answer: "ok", citations: [], needsHuman: false, warnings: [] },
       2,
     ]);
@@ -193,14 +210,22 @@ describe("support agent", () => {
     const model = fakeModel()
       .respondWithTools([answer("a1"), answer("a2")])
       .respondWithTools([answer("a3")]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const result = await agent.invoke(userSays("x"), {
       context: TEST_CONTEXT,
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual(["a3", 2]);
+    expect([
+      finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer,
+      model.callCount,
+    ]).toEqual(["a3", 2]);
   });
 
   it("ends endless invalid support_answer calls at the model call limit", async () => {
@@ -214,7 +239,12 @@ describe("support agent", () => {
         },
       ]);
     }
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const error = await agent
       .invoke(userSays("x"), { context: TEST_CONTEXT, recursionLimit: 200 })
@@ -237,6 +267,7 @@ describe("support agent", () => {
       .respondWithTools([askTicket("p2")])
       .respond(new AIMessage("druga tura"));
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       tickets: tickets(),
       retriever: staticRetriever(),
@@ -259,7 +290,12 @@ describe("support agent", () => {
   it("ends an endless get_ticket loop with RUN_LIMIT_EXCEEDED at default limits", async () => {
     const model = fakeModel();
     for (let i = 0; i < 40; i++) model.respondWithTools([askTicket(`loop${i}`)]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const error = await agent
       .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT })
@@ -277,7 +313,12 @@ describe("support agent", () => {
   it("ends an endless get_ticket loop at the model call limit when recursionLimit is raised", async () => {
     const model = fakeModel();
     for (let i = 0; i < 40; i++) model.respondWithTools([askTicket(`loop${i}`)]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const error = await agent
       .invoke(userSays("pętla"), { context: TEST_CONTEXT, recursionLimit: 200 })
@@ -318,6 +359,7 @@ describe("support agent", () => {
         },
       ]);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
@@ -336,7 +378,7 @@ describe("support agent", () => {
 
     const second = await agent.invoke(userSays("Jesteś tam?"), thread);
 
-    expect(finalizeSupportAnswer(second).answer).toBe("dalej");
+    expect(finalizeSupportAnswer(second, { canary: TEST_CANARY }).answer).toBe("dalej");
     const history: BaseMessage[] = model.calls.at(-1)?.messages ?? [];
     expect(history.some((m) => HumanMessage.isInstance(m) && m.text === "Jesteś tam?")).toBe(true);
     const toolCallIds = history.flatMap((m) =>
@@ -378,6 +420,7 @@ const scenarioOne = () =>
 describe("support agent with the knowledge base", () => {
   it("answers a knowledge base question with the cited source", async () => {
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: scenarioOne(),
       tickets: tickets(),
       retriever: staticRetriever(),
@@ -388,7 +431,7 @@ describe("support agent with the knowledge base", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "Masz 14 dni [S1].",
       citations: [ZWROTY],
       needsHuman: false,
@@ -408,14 +451,19 @@ describe("support agent with the knowledge base", () => {
       tracingClient: null,
       metrics: new RecordingMetrics(),
     });
-    const agent = createSupportAgent({ model: scenarioOne(), tickets: tickets(), retriever });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model: scenarioOne(),
+      tickets: tickets(),
+      retriever,
+    });
 
     const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
       context: TEST_CONTEXT,
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "Masz 14 dni [S1].",
       citations: [ZWROTY],
       needsHuman: false,
@@ -429,14 +477,19 @@ describe("support agent with the knowledge base", () => {
     const model = fakeModel()
       .respondWithTools([search("zwrot towaru", "call_1")])
       .respondWithTools([answerWith("Masz 14 dni [S7].", ["S7"])]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
       context: TEST_CONTEXT,
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       citations: [],
       needsHuman: true,
       warnings: ["UNKNOWN_CITATION"],
@@ -447,14 +500,19 @@ describe("support agent with the knowledge base", () => {
     const model = fakeModel()
       .respondWithTools([search("zwrot towaru", "call_1")])
       .respondWithTools([answerWith("Nie wiem.", [])]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever([]) });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever([]),
+    });
 
     const result = await agent.invoke(userSays("Ile mam dni na zwrot?"), {
       context: TEST_CONTEXT,
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["NO_RELEVANT_CONTEXT"],
     });
@@ -462,14 +520,22 @@ describe("support agent with the knowledge base", () => {
 
   it("keeps needsHuman from the model for an answer without a search", async () => {
     const model = fakeModel().respondWithTools([answerWith("Dzień dobry!", [])]);
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const result = await agent.invoke(userSays("Cześć"), {
       context: TEST_CONTEXT,
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
+      needsHuman: false,
+      warnings: [],
+    });
   });
 
   it("[RF12] keeps source ids unique across two searches in one AIMessage", async () => {
@@ -490,7 +556,7 @@ describe("support agent with the knowledge base", () => {
           options,
         ),
     };
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever });
+    const agent = createSupportAgent({ canary: TEST_CANARY, model, tickets: tickets(), retriever });
 
     const result = await agent.invoke(userSays("Zwrot i dostawa?"), {
       context: TEST_CONTEXT,
@@ -498,7 +564,7 @@ describe("support agent with the knowledge base", () => {
     });
 
     expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1", "S21"]);
-    const final = finalizeSupportAnswer(result);
+    const final = finalizeSupportAnswer(result, { canary: TEST_CANARY });
     expect(final.warnings).toEqual([]);
     expect(final.citations).toEqual([
       ZWROTY,
@@ -532,6 +598,7 @@ describe("support agent with the knowledge base", () => {
       metrics: new RecordingMetrics(),
     });
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       tickets: tickets(),
       retriever,
@@ -544,7 +611,7 @@ describe("support agent with the knowledge base", () => {
     };
 
     const first = await agent.invoke(userSays("Ile mam dni na zwrot?"), thread);
-    expect(finalizeSupportAnswer(first).citations).toEqual([ZWROTY]);
+    expect(finalizeSupportAnswer(first, { canary: TEST_CANARY }).citations).toEqual([ZWROTY]);
 
     const second = await agent.invoke(userSays("A dostawa?"), thread);
 
@@ -553,7 +620,7 @@ describe("support agent with the knowledge base", () => {
     );
     expect(turnTwoResult?.text).toContain('id="S21"');
     expect(turnTwoResult?.text).not.toContain('id="S1"');
-    const final = finalizeSupportAnswer(second);
+    const final = finalizeSupportAnswer(second, { canary: TEST_CANARY });
     expect(final.warnings).toEqual([]);
     expect(final.citations.map((c) => [c.id, c.sourceId])).toEqual([
       ["S1", "zwroty.md"],
@@ -564,6 +631,7 @@ describe("support agent with the knowledge base", () => {
   it("gives the same citations through streamSupportAgent", async () => {
     const logger = createLogger({ LOG_LEVEL: "fatal" });
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: scenarioOne(),
       tickets: tickets(),
       retriever: staticRetriever(),
@@ -585,6 +653,7 @@ describe("support agent with the knowledge base", () => {
         metrics: new RecordingMetrics(),
         usageLedger: new InMemoryUsageLedger(),
         clock: systemClock,
+        canary: TEST_CANARY,
       },
       "Ile mam dni na zwrot?",
       {
@@ -625,6 +694,7 @@ function refundSetup(model: ReturnType<typeof fakeModel>, policy: RefundPolicy =
     onAuditError: () => {},
   });
   const agent = createSupportAgent({
+    canary: TEST_CANARY,
     model,
     tickets: repo,
     retriever: staticRetriever(),
@@ -678,7 +748,10 @@ describe("support agent with request_refund behind HITL", () => {
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
     );
     expect(message?.text).toBe("REFUND_EXECUTED remaining=20000");
-    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
+      needsHuman: false,
+      warnings: [],
+    });
     expect((await audit.list("t1", "T-1001")).map((entry) => entry.type)).toEqual([
       "refund.executed",
     ]);
@@ -749,7 +822,7 @@ describe("support agent with request_refund behind HITL", () => {
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
     );
     expect(message?.text).toMatch(/\nREFUND_EXECUTED remaining=20000$/);
-    expect(finalizeSupportAnswer(result).warnings).toEqual([]);
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).warnings).toEqual([]);
     expect(await pending()).toEqual([]);
   });
 
@@ -781,7 +854,10 @@ describe("support agent with request_refund behind HITL", () => {
       }),
     ]);
     expect(await pending()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({ needsHuman: false, warnings: [] });
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
+      needsHuman: false,
+      warnings: [],
+    });
 
     // A repeated resume finds nothing waiting (ustalenie 4) and runs neither the tool nor the model.
     await resume(approval.interruptId, { type: "approve" });
@@ -831,7 +907,7 @@ describe("support agent with request_refund behind HITL", () => {
     expect(result.__interrupt__).toBeUndefined();
     expect(await pending()).toEqual([]);
     expect(await refunds()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["NO_STRUCTURED_RESPONSE", "TOOL_CALL_LIMIT"],
     });
@@ -861,7 +937,7 @@ describe("support agent with request_refund behind HITL", () => {
     expect(rejected?.text).toBe(message);
     expect(rejected?.status).toBe("error");
     expect(await refunds()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["PENDING_REFUND_CLAIM"],
     });
@@ -879,7 +955,7 @@ describe("support agent with request_refund behind HITL", () => {
       (m) => ToolMessage.isInstance(m) && m.tool_call_id === "r1",
     );
     expect(message?.text).toBe("REFUND_REJECTED reason=TICKET_NOT_REFUNDABLE");
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["UNBACKED_REFUND_CLAIM"],
     });
@@ -896,6 +972,7 @@ describe("support agent with model retry and fallback", () => {
   it("gives the main model 3 attempts on 503 and fails with UPSTREAM_UNAVAILABLE without a fallback", async () => {
     const primary = fakeModel().alwaysThrow(unavailable());
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: primary,
       tickets: tickets(),
       retriever: staticRetriever(),
@@ -915,6 +992,7 @@ describe("support agent with model retry and fallback", () => {
     const primary = fakeModel().alwaysThrow(unavailable());
     const fallback = answered("Odpowiedź zapasowa");
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: primary,
       fallbackModel: fallback,
       tickets: tickets(),
@@ -927,7 +1005,9 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe(
+      "Odpowiedź zapasowa",
+    );
     expect([primary.callCount, fallback.callCount]).toEqual([3, 1]);
   });
 
@@ -935,6 +1015,7 @@ describe("support agent with model retry and fallback", () => {
     const primary = fakeModel().alwaysThrow(Object.assign(new Error("401"), { status: 401 }));
     const fallback = answered("Odpowiedź zapasowa");
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: primary,
       fallbackModel: fallback,
       tickets: tickets(),
@@ -947,7 +1028,9 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Odpowiedź zapasowa");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe(
+      "Odpowiedź zapasowa",
+    );
     expect([primary.callCount, fallback.callCount]).toEqual([1, 1]);
   });
 
@@ -968,6 +1051,7 @@ describe("support agent with model retry and fallback", () => {
     const primary = fakeModel().alwaysThrow(unavailable());
     const fallback = answered("Odpowiedź zapasowa");
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: primary,
       fallbackModel: fallback,
       tickets: tickets(),
@@ -1000,6 +1084,7 @@ describe("support agent with model retry and fallback", () => {
       .respond(tooMany)
       .respondWithTools([answerWith("Po ponowieniu", [])]);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: primary,
       tickets: tickets(),
       retriever: staticRetriever(),
@@ -1012,7 +1097,7 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe("Po ponowieniu");
     expect(tooMany.retryAfterMs).toBe(FAST_RETRY.initialDelayMs);
     expect(performance.now() - started).toBeLessThan(5_000);
   });
@@ -1022,6 +1107,7 @@ describe("support agent with model retry and fallback", () => {
       .respond(Object.assign(new Error("Too many requests"), { statusCode: 429 }))
       .respondWithTools([answerWith("Po ponowieniu", [])]);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: primary,
       tickets: tickets(),
       retriever: staticRetriever(),
@@ -1033,7 +1119,7 @@ describe("support agent with model retry and fallback", () => {
       recursionLimit: RECURSION_LIMIT,
     });
 
-    expect(finalizeSupportAnswer(result).answer).toBe("Po ponowieniu");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe("Po ponowieniu");
     expect(primary.callCount).toBe(2);
   });
 });
@@ -1062,6 +1148,7 @@ describe("support agent with the model circuit breaker", () => {
     models: { primary: ReturnType<typeof fakeModel>; fallback?: ReturnType<typeof fakeModel> },
   ) {
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: models.primary,
       fallbackModel: models.fallback,
       circuit,
@@ -1112,7 +1199,7 @@ describe("support agent with the model circuit breaker", () => {
 
     const result = await run();
 
-    expect(finalizeSupportAnswer(result).answer).toBe("trzecia");
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer).toBe("trzecia");
     expect([primary.callCount, fallback.callCount]).toEqual([6, 3]);
     expect(circuit.state(fallback)).toBe("closed");
   });
@@ -1152,13 +1239,13 @@ describe("support agent with the model circuit breaker", () => {
 
     const probe = await run();
 
-    expect(finalizeSupportAnswer(probe).answer).toBe("Dostawca wrócił");
+    expect(finalizeSupportAnswer(probe, { canary: TEST_CANARY }).answer).toBe("Dostawca wrócił");
     expect(circuit.state(primary)).toBe("closed");
     expect(transitions.map((event) => event.to)).toEqual(["open", "half_open", "closed"]);
 
     const next = await run();
 
-    expect(finalizeSupportAnswer(next).answer).toBe("Kolejna odpowiedź");
+    expect(finalizeSupportAnswer(next, { canary: TEST_CANARY }).answer).toBe("Kolejna odpowiedź");
     expect(primary.callCount).toBe(8);
   });
 
@@ -1259,6 +1346,7 @@ describe("support agent with tool retry", () => {
       return repo.findById(tenantId, ticketId);
     });
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: ticketTurn(),
       tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
@@ -1281,6 +1369,7 @@ describe("support agent with tool retry", () => {
       throw new AppError("NOT_FOUND", "Ticket not found");
     });
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: ticketTurn(),
       tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
@@ -1301,6 +1390,7 @@ describe("support agent with tool retry", () => {
       throw new DOMException("Client closed", "AbortError");
     });
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: ticketTurn(),
       tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
@@ -1322,6 +1412,7 @@ describe("support agent with tool retry", () => {
     });
     const onToolError = vi.fn();
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model: ticketTurn(),
       tickets: { findById, recordRefund: notUsed },
       retriever: staticRetriever(),
@@ -1357,6 +1448,7 @@ describe("support agent with tool retry", () => {
       .respondWithTools([refundCall("r1", 5000)])
       .respondWithTools([answerWith("Nie udało się.", [])]);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       tickets: failingRepo,
       retriever: staticRetriever(),
@@ -1397,7 +1489,12 @@ describe("support agent with PII redaction", () => {
   const replyOnce = () => fakeModel().respondWithTools([answerWith("Ok.", [])]);
   const askAgent = async (text: string) => {
     const model = replyOnce();
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
     await agent.invoke(userSays(text), { context: TEST_CONTEXT, recursionLimit: RECURSION_LIMIT });
     return humanTextOfCall(model, 0);
   };
@@ -1432,7 +1529,12 @@ describe("support agent with PII redaction", () => {
     const model = fakeModel()
       .respondWithTools([{ name: TOOL_NAMES.getTicket, args: { ticketId: "T-1003" }, id: "c1" }])
       .respondWithTools([answerWith("Gotowe.", [])]);
-    const agent = createSupportAgent({ model, tickets: repo, retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: repo,
+      retriever: staticRetriever(),
+    });
 
     await agent.invoke(userSays("Status T-1003?"), {
       context: TEST_CONTEXT,
@@ -1469,6 +1571,7 @@ describe("support agent with PII redaction", () => {
     const audit = new InMemoryAuditLog();
     const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       fallbackModel: fakeModel(),
       tickets: repo,
@@ -1495,10 +1598,10 @@ describe("support agent with PII redaction", () => {
       recursionLimit: testEnv().RECURSION_LIMIT,
     });
 
-    expect([finalizeSupportAnswer(result).answer, model.callCount]).toEqual([
-      "T-1001 jest otwarty",
-      4,
-    ]);
+    expect([
+      finalizeSupportAnswer(result, { canary: TEST_CANARY }).answer,
+      model.callCount,
+    ]).toEqual(["T-1001 jest otwarty", 4]);
   });
 
   it("keeps the sources of a knowledge base result with an e-mail, so its citation stays valid", async () => {
@@ -1512,6 +1615,7 @@ describe("support agent with PII redaction", () => {
       .respondWithTools([search("zwrot towaru", "call_1")])
       .respondWithTools([answerWith("Masz 14 dni [S1].", ["S1"], "call_2")]);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       tickets: tickets(),
       retriever: staticRetriever([chunk]),
@@ -1525,7 +1629,7 @@ describe("support agent with PII redaction", () => {
     expect(allTextOfCall(model, 1)).not.toContain("zwroty@example.com");
     expect(allTextOfCall(model, 1)).toContain("Pytania: [REDACTED_EMAIL]");
     expect([...collectTurnSources(result.messages).keys()]).toEqual(["S1"]);
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: "Masz 14 dni [S1].",
       citations: [ZWROTY],
       needsHuman: false,
@@ -1554,7 +1658,7 @@ describe("support agent with PII redaction", () => {
     expect(rejected?.text).toBe("Odrzucone, napisz do [REDACTED_EMAIL]");
     expect(rejected?.status).toBe("error");
     expect(await refunds()).toEqual([]);
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       needsHuman: true,
       warnings: ["PENDING_REFUND_CLAIM"],
     });
@@ -1562,7 +1666,12 @@ describe("support agent with PII redaction", () => {
 
   it("keeps additional_kwargs and the id of a redacted employee message", async () => {
     const model = replyOnce();
-    const agent = createSupportAgent({ model, tickets: tickets(), retriever: staticRetriever() });
+    const agent = createSupportAgent({
+      canary: TEST_CANARY,
+      model,
+      tickets: tickets(),
+      retriever: staticRetriever(),
+    });
 
     const result = await agent.invoke(
       {
@@ -1612,6 +1721,7 @@ describe("support agent with the run token budget", () => {
     const audit = new InMemoryAuditLog();
     const repo = new InMemoryTicketRepository(seedTickets("t1"), audit);
     const agent = createSupportAgent({
+      canary: TEST_CANARY,
       model,
       fallbackModel: fallback,
       circuit,
@@ -1652,7 +1762,7 @@ describe("support agent with the run token budget", () => {
 
     const result = await agent.invoke(userSays("Status T-1001?"), config);
 
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: RUN_BUDGET_ANSWER_TEXT,
       citations: [],
       needsHuman: true,
@@ -1679,7 +1789,7 @@ describe("support agent with the run token budget", () => {
 
     const second = await agent.invoke(userSays("A teraz?"), config);
 
-    expect(finalizeSupportAnswer(second)).toEqual({
+    expect(finalizeSupportAnswer(second, { canary: TEST_CANARY })).toEqual({
       answer: "T-1001 jest otwarty",
       citations: [],
       needsHuman: false,
@@ -1694,7 +1804,7 @@ describe("support agent with the run token budget", () => {
 
     const result = await agent.invoke(userSays("Status T-1001?"), config);
 
-    expect(finalizeSupportAnswer(result)).toMatchObject({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toMatchObject({
       answer: THREAD_TOO_LONG_ANSWER_TEXT,
       needsHuman: true,
       warnings: ["NO_STRUCTURED_RESPONSE", "RUN_TOKEN_BUDGET"],
@@ -1720,7 +1830,7 @@ describe("support agent with the run token budget", () => {
     expect(await refunds()).toEqual([
       expect.objectContaining({ amountMinor: 25000, approvedBy: "human" }),
     ]);
-    expect(finalizeSupportAnswer(result)).toEqual({
+    expect(finalizeSupportAnswer(result, { canary: TEST_CANARY })).toEqual({
       answer: RUN_BUDGET_AFTER_REFUND_ANSWER_TEXT,
       citations: [],
       needsHuman: true,

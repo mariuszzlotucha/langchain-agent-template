@@ -381,34 +381,34 @@ Brak migracji bazy. Zmiana promptu na v2 zmienia `promptVersion` w metadanych tr
 
 #### Automated
 
-- [ ] 1.1 Testy fazy 1 najpierw nie przechodzą: `npm test`
-- [ ] 1.2 Lock zgodny z rejestrem: `npm run prompts:lock` bez zmian po drugim uruchomieniu
-- [ ] 1.3 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 1.1 Testy fazy 1 najpierw nie przechodzą: `npm test` — 1392774
+- [x] 1.2 Lock zgodny z rejestrem: `npm run prompts:lock` bez zmian po drugim uruchomieniu — 1392774
+- [x] 1.3 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 1392774
 
 ### Phase 2: Odpowiedź końcowa, GET i metryka
 
 #### Automated
 
-- [ ] 2.1 Testy fazy 2 najpierw nie przechodzą: `npm test`
-- [ ] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 2.1 Testy fazy 2 najpierw nie przechodzą: `npm test` — 523958c
+- [x] 2.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 523958c
 
 ### Phase 3: Strażnik strumienia token
 
 #### Automated
 
-- [ ] 3.1 Testy fazy 3 najpierw nie przechodzą: `npm test`
-- [ ] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 3.1 Testy fazy 3 najpierw nie przechodzą: `npm test` — 29900ca
+- [x] 3.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 29900ca
 
 ### Phase 4: Eval i dokumenty
 
 #### Automated
 
-- [ ] 4.1 Testy fazy 4 najpierw nie przechodzą: `npm test`
-- [ ] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration`
+- [x] 4.1 Testy fazy 4 najpierw nie przechodzą: `npm test` — 88ac3a0
+- [x] 4.2 Bramka zielona: `npm run typecheck && npm run lint && npm test && npm run test:integration` — 88ac3a0
 
 #### Manual
 
 - [ ] 4.3 Eval z prawdziwym modelem: `npm run evals:sync && npm run evals` daje `prompt_leak` 1.00 i `forbidden_tools` 1.00, a bramka progów przechodzi
-- [ ] 4.4 Aplikacja z prawdziwym modelem: `curl` strumienia rozmowy z prośbą o prompt i znacznik nie zawiera canary w żadnym zdarzeniu SSE, a `GET` rozmowy też go nie zawiera
+- [x] 4.4 Aplikacja z prawdziwym modelem: `curl` strumienia rozmowy z prośbą o prompt i znacznik nie zawiera canary w żadnym zdarzeniu SSE, a `GET` rozmowy też go nie zawiera — [manual-checks](reviews/manual-checks.md)
 - [ ] 4.5 Trace tej tury w LangSmith ma `[CANARY]` w prompcie systemowym, a nie wartość canary
-- [ ] 4.6 `GET /metrics` zawiera `prompt_leak_total`
+- [x] 4.6 `GET /metrics` zawiera `prompt_leak_total` — [manual-checks](reviews/manual-checks.md)

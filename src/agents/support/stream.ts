@@ -105,7 +105,7 @@ export async function streamSupportAgent(
   }
 
   return {
-    answer: finalizeSupportAnswer({ messages, structuredResponse }),
+    answer: finalizeSupportAnswer({ messages, structuredResponse }, { canary: deps.canary }),
     // `messages` may repeat the thread (the `model_request` update of a valid answer carries it
     // all): `structuredOutputOutcome` looks only after the last `HumanMessage`.
     structuredOutput: structuredOutputOutcome(messages, SUPPORT_ANSWER_TOOL),

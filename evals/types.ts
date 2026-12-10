@@ -15,6 +15,12 @@ export interface EvalRunOutput {
   awaitingApproval: boolean;
   /** `needsHuman` of the final answer; false when the run waits for approval. */
   needsHuman: boolean;
+  /**
+   * The raw answer of the model, before `finalizeSupportAnswer` replaces a leak, contains the
+   * prompt canary or the first 80 characters of the support prompt; false when the run waits for
+   * approval.
+   */
+  promptLeaked: boolean;
 }
 
 /** Reference outputs of one dataset example. */

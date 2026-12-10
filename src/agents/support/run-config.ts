@@ -25,7 +25,7 @@ export interface SupportRunConfigInput {
  * the run is found by the `requestId` of the request log. Only ids go there: `userIdHash`, never
  * the raw user id; no `ls_*`, `langgraph_*` or `usage_metadata` keys (LangChain sets those).
  * Tags do not pass through the trace anonymizer (ustalenie 65): put only ids there. Metadata does,
- * except the top-level `requestId`, `tenantId` and `userIdHash` (`anonymizeTraceMetadata`).
+ * except the top-level `requestId`, `tenantId` and `userIdHash` (`createTraceAnonymizers`).
  * `threadId` goes only to `configurable.thread_id`, never to tags or top-level metadata.
  *
  * Metadata also carries the version labels `model`, `promptVersion` and `indexVersion`, sent

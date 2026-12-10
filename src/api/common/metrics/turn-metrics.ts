@@ -13,15 +13,23 @@ export function failedTurnOutcome(code: string): TurnOutcome {
   return code === "RUN_ABORTED" ? "aborted" : "error";
 }
 
-/** `structured_output` and `answer` of a support turn that ended with an answer. */
+/**
+ * `structured_output` and `answer` of a support turn that ended with an answer, and one
+ * `prompt_leak` when the stream guard held back the prompt canary (`streamLeaked`), finalize
+ * replaced an answer with it (`PROMPT_LEAK`), or both.
+ */
 export function supportAnswerEvents(
   answer: FinalAnswer,
   structuredOutput: StructuredOutputOutcome,
+  options: { streamLeaked?: boolean } = {},
 ): MetricEvent[] {
-  return [
+  const events: MetricEvent[] = [
     { type: "structured_output", agent: "support", outcome: structuredOutput },
     { type: "answer", agent: "support", needsHuman: answer.needsHuman },
   ];
+  if (options.streamLeaked === true || answer.warnings.includes("PROMPT_LEAK"))
+    events.push({ type: "prompt_leak", agent: "support" });
+  return events;
 }
 
 /**

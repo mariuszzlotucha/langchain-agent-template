@@ -1,4 +1,5 @@
 import { type Interrupt, isToolApprovalInterrupt } from "langchain";
+import { maskCanary } from "../../observability/prompt-canary.js";
 import { redactText } from "../../observability/redact.js";
 import { type ApprovalDecision, approvalPolicyFor } from "./approval-policy.js";
 import type { SupportAgent } from "./support.agent.js";
@@ -46,13 +47,29 @@ export function toPendingApprovals(interrupts: RawInterrupts): PendingApproval[]
 }
 
 /**
- * `approval` for an API response: a text `args.reason` (model text) goes through `redactText`.
- * Only for views: the decision merges edits over the original, unredacted arguments.
+ * `approval` for an API response. Text arguments and the description are model text: the prompt
+ * canary in them becomes `[CANARY]` (task 11.8), and a text `args.reason` also goes through
+ * `redactText`. `approval` itself when nothing changes. Only for views: the decision merges edits
+ * over the original, unredacted arguments.
  */
-export function redactApprovalForView(approval: PendingApproval): PendingApproval {
-  const { reason } = approval.args;
-  if (typeof reason !== "string") return approval;
-  return { ...approval, args: { ...approval.args, reason: redactText(reason) } };
+export function redactApprovalForView(
+  approval: PendingApproval,
+  options: { canary: string },
+): PendingApproval {
+  const args: Record<string, unknown> = {};
+  let changed = false;
+  for (const [key, value] of Object.entries(approval.args)) {
+    if (typeof value !== "string") {
+      args[key] = value;
+      continue;
+    }
+    const masked = maskCanary(value, options.canary);
+    args[key] = key === "reason" ? redactText(masked) : masked;
+    if (args[key] !== value) changed = true;
+  }
+  const description = maskCanary(approval.description, options.canary);
+  if (!changed && description === approval.description) return approval;
+  return { ...approval, args, description };
 }
 
 /**

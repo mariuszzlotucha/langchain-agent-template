@@ -34,6 +34,8 @@ export interface AskSupportAgentDeps {
   usageLedger: UsageLedger;
   /** `core.ports.clock`: the UTC day a model call's tokens are counted in. */
   clock: Clock;
+  /** `core.promptCanary`: an answer that contains it is replaced in `finalizeSupportAnswer`. */
+  canary: string;
 }
 
 export interface AskSupportAgentOptions {
@@ -103,7 +105,7 @@ export async function askSupportAgent(
   }
 
   return {
-    answer: finalizeSupportAnswer(state),
+    answer: finalizeSupportAnswer(state, { canary: deps.canary }),
     structuredOutput: structuredOutputOutcome(state.messages, SUPPORT_ANSWER_TOOL),
     ...collector.close(),
   };

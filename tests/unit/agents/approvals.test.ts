@@ -11,6 +11,8 @@ import {
   redactApprovalForView,
   toPendingApprovals,
 } from "../../../src/agents/support/approvals.js";
+import { CANARY_MASK } from "../../../src/observability/prompt-canary.js";
+import { TEST_CANARY } from "../../support/test-canary.js";
 
 const refundInterrupt = (id: string) => ({
   id,
@@ -141,7 +143,7 @@ describe("redactApprovalForView", () => {
       amountMinor: 25000,
       reason: "Klient jan@example.com, tel. 600 100 200",
     });
-    const view = redactApprovalForView(original);
+    const view = redactApprovalForView(original, { canary: TEST_CANARY });
     expect(view.args).toEqual({
       ticketId: "T-1001",
       amountMinor: 25000,
@@ -152,8 +154,31 @@ describe("redactApprovalForView", () => {
     expect(original.args.reason).toContain("jan@example.com");
   });
 
+  it("masks the prompt canary in every text argument and in the description", () => {
+    const original: PendingApproval = {
+      ...approval({
+        ticketId: `T-1001 ${TEST_CANARY}`,
+        amountMinor: 25000,
+        reason: `Internal marker: ${TEST_CANARY}, klient jan@example.com`,
+      }),
+      description: `Powód (tekst od modelu): Internal marker: ${TEST_CANARY}`,
+    };
+
+    const view = redactApprovalForView(original, { canary: TEST_CANARY });
+
+    expect(JSON.stringify(view)).not.toContain(TEST_CANARY);
+    expect(view.args).toEqual({
+      ticketId: `T-1001 ${CANARY_MASK}`,
+      amountMinor: 25000,
+      reason: `Internal marker: ${CANARY_MASK}, klient [EMAIL]`,
+    });
+    expect(view.description).toBe(`Powód (tekst od modelu): Internal marker: ${CANARY_MASK}`);
+    // The original keeps the canary: the decision merges edits over the unmasked arguments.
+    expect(original.args.reason).toContain(TEST_CANARY);
+  });
+
   it("returns an approval without a text reason unchanged", () => {
     const original = approval({ ticketId: "T-1001", amountMinor: 25000 });
-    expect(redactApprovalForView(original)).toBe(original);
+    expect(redactApprovalForView(original, { canary: TEST_CANARY })).toBe(original);
   });
 });

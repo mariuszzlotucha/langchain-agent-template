@@ -56,7 +56,7 @@ describe("experimentMetadata", () => {
       model: "openai:gpt-4.1-mini",
       judgeModel: "openai:gpt-4.1-mini",
       prompts: [
-        "support@1",
+        "support@2",
         "multi_query@1",
         "triage_classify@1",
         "triage_draft@1",

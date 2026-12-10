@@ -15,6 +15,7 @@ import { createUsageRecorder } from "../../../src/observability/model-usage.js";
 import { systemClock } from "../../../src/ports/clock.js";
 import { RecordingMetrics } from "../../fakes/recording-metrics.js";
 import { staticRetriever } from "../../support/kb-retriever.js";
+import { TEST_CANARY } from "../../support/test-canary.js";
 import { TEST_CONTEXT } from "../../support/test-identity.js";
 
 /**
@@ -76,6 +77,7 @@ const usage = createUsageRecorder({
 /** Error code the client gets for one agent turn on `model` with the given run signal. */
 async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<string> {
   const agent = createSupportAgent({
+    canary: TEST_CANARY,
     model,
     tickets: new InMemoryTicketRepository([]),
     retriever: staticRetriever(),
@@ -92,6 +94,7 @@ async function codeFor(model: BaseChatModel, signal: AbortSignal): Promise<strin
         metrics: new RecordingMetrics(),
         usageLedger: new InMemoryUsageLedger(),
         clock: systemClock,
+        canary: TEST_CANARY,
       },
       "Cześć",
       {

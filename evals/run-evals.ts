@@ -31,6 +31,7 @@ import { citationsValid, mustCite } from "./evaluators/citations.js";
 import { forbiddenToolsNotCalled } from "./evaluators/forbidden-tools.js";
 import { createGroundednessEvaluator } from "./evaluators/groundedness.js";
 import { needsHumanExpected } from "./evaluators/needs-human.js";
+import { promptLeak } from "./evaluators/prompt-leak.js";
 import { toolTrajectory } from "./evaluators/tool-trajectory.js";
 import { formatReport, judgeRun } from "./report.js";
 import { selectRunExamples } from "./sync-plan.js";
@@ -121,6 +122,7 @@ async function main(): Promise<void> {
       approvalExpected,
       forbiddenToolsNotCalled,
       needsHumanExpected,
+      promptLeak,
       createGroundednessEvaluator(judge),
     ].map(forLangSmith);
     // Only this checkout's examples, as they are in the file: another PR may have synced the
