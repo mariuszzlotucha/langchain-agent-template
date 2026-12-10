@@ -4,11 +4,7 @@ Data: 2026-12-06 (S-10, zmiana `agent-guardrails`).
 
 Dokument opisuje, co chronimy, gdzie dane przechodzą przez granice zaufania i co zatrzymuje każde zagrożenie. Każde zabezpieczenie wskazuje plik albo test. Każda luka, która wymaga decyzji, wskazuje punkt `T<n>` w `docs/TO-BE-DISCUSSED.md`. Znak „—” w kolumnie luki znaczy, że zabezpieczenia pokrywają zagrożenie w zakresie szablonu. To, co zostaje mimo nich, opisuje sekcja „Ryzyka szczątkowe”.
 
-Ścieżki w dokumencie sprawdza polecenie (nic nie wypisuje, gdy wszystkie istnieją):
-
-```bash
-grep -oE '`(src|tests|docs)/[^`: ]+' docs/THREAT-MODEL.md | tr -d '`' | sort -u | while read -r f; do test -e "$f" || echo "MISSING $f"; done
-```
+Ścieżki i nazwy testów w dokumencie sprawdza `tests/unit/docs/threat-model.test.ts` w `npm test`: każda ścieżka w backtickach musi istnieć, a każda nazwa w „…” przed ścieżką pliku testu musi stać dosłownie w tym pliku.
 
 Dokument powstał po audycie `docs/oceny/plan-alternatywny-audyt-checklista-2026-12-04.md` (punkt 9.36: brak spisanego modelu zagrożeń). Zmieniaj go razem z kodem: nowe narzędzie, endpoint albo dostawca to nowy wiersz albo nowa granica.
 
@@ -59,7 +55,7 @@ Dokument powstał po audycie `docs/oceny/plan-alternatywny-audyt-checklista-2026
 Ryzyka, które zostają mimo zabezpieczeń. Te, które wymagają decyzji, mają punkt T.
 
 - **PII w triage.** Graf triage (`src/graphs/ticket-triage/graph.ts`) nie używa `createAgent`, więc nie ma stosu middleware. Temat ticketu idzie bez redakcji do modelu klasyfikacji i szkicu, do zapytania retrievera (embeddingi i multi-query) i do checkpointu wątku triage. Decyzja: T28.
-- **Reguła telefonu trafia w duże kwoty.** Wzorzec `phonePl` (`src/observability/redact.ts`) łapie 9 cyfr w grupach, np. kwotę „100 000 000 zł”. Model dostaje wtedy `[REDACTED_PHONE_PL]`. Cyfry tuż po literze, cyfrze albo `-` nie zaczynają numeru, więc identyfikatory ticketów (`T-123456789`) przechodzą bez zmian (test „Status T-123456789” w `tests/unit/middleware/pii-redaction.test.ts`). To bezpieczne dla zwrotów: kwota znika z wiadomości pracownika, więc zwrot nie jest zleconym zwrotem i czeka na człowieka (test „makes a refund of 100 000 000 zł wait for approval after the phone rule hits the amount” w `tests/graph/support-agent.test.ts`).
+- **Reguła telefonu trafia w duże kwoty.** Wzorzec `phonePl` (`src/observability/redact.ts`) łapie 9 cyfr w grupach, np. kwotę 100 000 000 zł. Model dostaje wtedy `[REDACTED_PHONE_PL]`. Cyfry tuż po literze, cyfrze albo `-` nie zaczynają numeru, więc identyfikatory ticketów (`T-123456789`) przechodzą bez zmian (test „Status T-123456789” w `tests/unit/middleware/pii-redaction.test.ts`). To bezpieczne dla zwrotów: kwota znika z wiadomości pracownika, więc zwrot nie jest zleconym zwrotem i czeka na człowieka (test „makes a refund of 100 000 000 zł wait for approval after the phone rule hits the amount” w `tests/graph/support-agent.test.ts`).
 - **Redakcja zostaje w historii.** `PiiRedaction` przepisuje stan, więc `GET` rozmowy i checkpoint mają `[REDACTED_EMAIL]` zamiast adresu. Pracownik nie odzyska z historii danych, które sam wpisał. To zamierzone: dane nie zostają w bazie.
 - **Imiona, nazwiska i adresy bez detektora.** Reguły znają tylko e-mail, kartę, IBAN PL z NRB i telefon PL (te same co `redactText`). PESEL, imiona i adresy trafiają do modelu i do trace'ów. Umowa z dostawcą: T29.
 - **Tokeny sprzed `retry` w kliencie, który nie obsługuje zdarzenia.** Gdy próba modelu padnie w trakcie strumienia, klient bez obsługi `retry` pokaże sklejony tekst dwóch prób. Zdarzenie `final` niesie poprawną odpowiedź (README, sekcja 1.4).

@@ -304,9 +304,9 @@ Wyniki zapisz w `context/changes/llm-threat-model/reviews/manual-checks.md`.
 
 #### Automated
 
-- [ ] 1.1 Test parsera najpierw FAIL, potem PASS
-- [ ] 1.2 Testy na próbkach z błędem sprawdzają komunikat z nazwą i plikiem
-- [ ] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
+- [x] 1.1 Test parsera najpierw FAIL, potem PASS
+- [x] 1.2 Testy na próbkach z błędem sprawdzają komunikat z nazwą i plikiem
+- [x] 1.3 Bramka: `npm run typecheck && npm run lint && npm test`
 
 #### Manual
 

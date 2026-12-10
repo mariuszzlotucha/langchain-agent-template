@@ -1,7 +1,7 @@
 ---
 change_id: llm-threat-model
 title: Mapa OWASP LLM Top 10 na zabezpieczenia w kodzie (docs/THREAT-MODEL.md)
-status: plan_reviewed
+status: implementing
 created: 2026-12-10
 updated: 2026-12-10
 archived_at: null
